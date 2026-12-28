@@ -6,6 +6,8 @@ Unofficial familiarization trainer for practicing a Boeing 737 MAX 8 approach an
 
 ## Run
 
+Live version: [https://ming-gpu.github.io/b737-approach-trainer/](https://ming-gpu.github.io/b737-approach-trainer/)
+
 Open `index.html` directly, or serve the folder:
 
 ```sh
