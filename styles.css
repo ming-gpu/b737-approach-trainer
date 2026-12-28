@@ -323,7 +323,8 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .mcp-col:last-of-type { border-right: 0; box-shadow: none; }
 .mcp-col-at { flex: 0 0 72px; flex-direction: column; gap: 3px; padding: 0 5px; }
-.mcp-col-ap { flex: 0 0 68px; flex-direction: column; gap: 4px; padding: 0 5px; }
+.mcp-col-ap { flex: 0 0 68px; flex-direction: column; gap: 3px; padding: 0 5px; }
+.mcp-col-ap .mcp-btn { height: 16px; padding: 0 3px; font-size: 9px; }
 .mcp-col:nth-of-type(2) { flex: 1.25; }
 .mcp-col:nth-of-type(3) { flex: 1.65; }
 .mcp-col:nth-of-type(4) { flex: 1.15; }

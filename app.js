@@ -117,16 +117,25 @@
     const eh584 = routeStep(eh567, 212, 2.1);
     const rwy21 = routeStep(eh584, 212, 3.8);
     return [
-      { id: 'IPTAS', name: 'IPTAS', alt: 'FL070', pos: iptas, label: { dx: -7, dy: 2.5, anchor: 'end' } },
-      { id: 'EH582', name: 'EH582', alt: 'FL060', pos: eh582, label: { dx: -7, dy: 2.5, anchor: 'end' } },
-      { id: 'EH594', name: 'EH594', pos: eh594, label: { dx: 8, dy: -2, anchor: 'start' } },
-      { id: 'BESTI', name: 'BESTI', alt: '4000', pos: besti, label: { dx: 8, dy: 2.5, anchor: 'start' } },
-      { id: 'GILIV', name: 'GILIV', alt: '2000', pos: giliv, label: { dx: 8, dy: -2, anchor: 'start' } },
-      { id: 'EH567', name: 'EH567', pos: eh567, label: { dx: 8, dy: 2.5, anchor: 'start' } },
-      { id: 'EH584', name: 'EH584', pos: eh584, label: { dx: -7, dy: -2.5, anchor: 'end' } },
-      { id: 'RWY21', name: 'RWY21', pos: rwy21, label: { dx: -7, dy: 2.5, anchor: 'end' } }
+      { id: 'IPTAS', name: 'IPTAS', alt: 'FL070', altFt: 7000, pos: iptas, label: { dx: -7, dy: 2.5, anchor: 'end' } },
+      { id: 'EH582', name: 'EH582', alt: 'FL060', altFt: 6000, pos: eh582, label: { dx: -7, dy: 2.5, anchor: 'end' } },
+      { id: 'EH594', name: 'EH594', altFt: 5100, pos: eh594, label: { dx: 8, dy: -2, anchor: 'start' } },
+      { id: 'BESTI', name: 'BESTI', alt: '4000', altFt: 4000, pos: besti, label: { dx: 8, dy: 2.5, anchor: 'start' } },
+      { id: 'GILIV', name: 'GILIV', alt: '2000', altFt: 2000, pos: giliv, label: { dx: 8, dy: -2, anchor: 'start' } },
+      { id: 'EH567', name: 'EH567', altFt: 2000, pos: eh567, label: { dx: 8, dy: 2.5, anchor: 'start' } },
+      { id: 'EH584', name: 'EH584', altFt: 1346, pos: eh584, label: { dx: -7, dy: -2.5, anchor: 'end' } },
+      { id: 'RWY21', name: 'RWY21', altFt: 74, pos: rwy21, label: { dx: -7, dy: 2.5, anchor: 'end' } }
     ];
   })();
+
+  // EHO DME reference calibrated to the start value (distance from EH594 = 9.9 NM).
+  const EHO_REF = (() => {
+    const rwy = ROUTE_POINTS[ROUTE_POINTS.length - 1].pos;
+    const d = Math.hypot(rwy.x, rwy.y) || 1;
+    return { x: rwy.x * (START_DME / d), y: rwy.y * (START_DME / d) };
+  })();
+  const RUNWAY_ELEV = 74;
+  const START_WP_INDEX = 3; // BESTI is the first active waypoint from EH594
 
   /* ------------------------------------------------------------------------
      Checklist checks (single source of truth)
@@ -280,8 +289,15 @@
       mcp: {
         spd: START_IAS, hdg: START_HDG, alt: START_MCP_ALT, vs: START_VS, at: true,
         modes: {
-          n1: false, vnav: false, speed: true, lvlchg: false, lnav: false, hdgSel: true,
-          app: false, altHld: false, vsMode: true, cmdA: true, cmdB: false, cws: false
+          atMode: 'MCP SPD',
+          rollMode: 'HDG SEL',
+          rollArmed: null,
+          pitchMode: 'V/S',
+          pitchArmed: null,
+          cmdA: true, cmdB: false, cws: false,
+          app: false, vorloc: false,
+          locCaptured: false, gsCaptured: false,
+          altHoldAlt: null, altHoldMCP: null, vnavAltMCP: null, vsArmed: false, cwsSide: null
         }
       }
     };
@@ -291,11 +307,33 @@
   let guided = null; // replaced by resetRun()
 
   const sim = {
-    t: 0, hdg: START_HDG, ias: START_IAS, alt: START_ALT, dme: START_DME, besti: BESTI_DIST,
-    adv: 0,
-    dispHdg: START_HDG, dispIas: START_IAS, dispAlt: START_ALT, dispDme: START_DME, dispBesti: BESTI_DIST,
+    t: 0,
+    x: 0, y: 0, // NM east / north of EH594
+    alt: START_ALT, ias: START_IAS, iasRate: 0,
+    hdg: START_HDG, roll: 0, pitch: 0.9,
+    vs: START_VS, gs: 238, tas: 226, track: START_HDG,
+    n1: 56.8, manualN1: 56.8,
+    fmcSpeed: 210, activeWp: START_WP_INDEX,
+    nextDist: BESTI_DIST, dme: START_DME,
+    locDots: 0, locRate: 0, prevLocDots: 0, gsDots: 0, ilsAlong: 0,
+    cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0,
+    altAlert: 'none', modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
+    modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
     lastFrame: 0, lastDisplay: 0
   };
+
+  function resetSim() {
+    Object.assign(sim, {
+      t: 0, x: 0, y: 0, alt: START_ALT, ias: START_IAS, iasRate: 0,
+      hdg: START_HDG, roll: 0, pitch: 0.9, vs: START_VS, gs: 238, tas: 226, track: START_HDG,
+      n1: 56.8, manualN1: 56.8, fmcSpeed: 210, activeWp: START_WP_INDEX,
+      nextDist: BESTI_DIST, dme: START_DME, locDots: 0, locRate: 0, prevLocDots: 0, gsDots: 0, ilsAlong: 0,
+      cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
+      modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
+      modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
+      lastFrame: 0, lastDisplay: 0
+    });
+  }
 
   function newGuided() {
     return {
@@ -316,9 +354,12 @@
     'cockpit', 'stage', 'mcpPanel', 'mcpAt', 'mcpSpd', 'mcpHdg', 'mcpAlt', 'mcpVs',
     'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
+    'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'fdPitchBar', 'fdRollBar',
+    'pfdLocPtr', 'pfdGsPtr', 'pfdSelAltBox', 'pfdAltBox', 'pfdVsBug',
     'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
     'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
     'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'pfdIlsDev', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
+    'fmaRollArmed', 'fmaPitchArmed', 'fmaAp2', 'fmaHlAt', 'fmaHlRoll', 'fmaHlPitch', 'fmaHlAp',
     'ndRoseTicks', 'ndRings', 'ndCourse', 'ndRoute', 'ndRouteLine', 'ndRoutePoints',
     'ndFreq', 'ndCrs', 'ndDme',
     'ndWpt', 'ndWptName', 'ndWptAlt', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind', 'ndWindArrow',
@@ -498,19 +539,18 @@
   }
 
   function initStaticUi() {
-    // PFD pitch ladder (horizon at y = 138, 3.6 px per degree).
+    // PFD pitch ladder in horizon-local coordinates (y=0 is the horizon, 3.6 px/deg).
     let ladder = '';
-    for (let p = -25; p <= 25; p += 2.5) {
+    for (let p = -30; p <= 30; p += 2.5) {
       if (p === 0) continue;
-      const y = 138 - p * 3.6;
-      if (y < 32 || y > 254) continue;
+      const y = -p * 3.6;
       const absP = Math.abs(p);
       const major = Math.abs(p / 5 - Math.round(p / 5)) < 1e-6;
       if (!major) {
         ladder += `<path d="M ${(140 - 5 - 8).toFixed(1)} ${y.toFixed(1)} H 135 M 145 ${y.toFixed(1)} H ${(140 + 5 + 8).toFixed(1)}" stroke-width=".85" opacity=".6"/>`;
         continue;
       }
-      const len = absP === 10 || absP === 20 ? 32 : absP === 25 ? 24 : 20;
+      const len = absP === 10 || absP === 20 ? 32 : absP === 30 ? 22 : 20;
       const gap = 7;
       ladder += `<path d="M ${140 - gap - len} ${y.toFixed(1)} H ${140 - gap} M ${140 + gap} ${y.toFixed(1)} H ${140 + gap + len}"/>`;
       if (absP === 10 || absP === 20) {
@@ -520,6 +560,18 @@
       }
     }
     dom.pitchLadder.innerHTML = ladder;
+
+    // PFD fixed bank scale around the attitude centre.
+    let bankSvg = '<path d="M67.3 96 A84 84 0 0 1 212.7 96" fill="none" stroke-width="1.15" opacity=".9"/>';
+    [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60].forEach((deg) => {
+      const a = (deg * Math.PI) / 180;
+      const major = deg === 0 || Math.abs(deg) === 30 || Math.abs(deg) === 60;
+      const r1 = 84, r2 = major ? 75 : 79;
+      const x1 = 140 + r1 * Math.sin(a), y1 = 138 - r1 * Math.cos(a);
+      const x2 = 140 + r2 * Math.sin(a), y2 = 138 - r2 * Math.cos(a);
+      bankSvg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${major ? 1.4 : 0.85}" opacity="${major ? 0.95 : 0.7}"/>`;
+    });
+    dom.pfdBankScale.innerHTML = bankSvg;
 
     // PFD compass arc ticks (static around the arc; the group is rotated in renderPFD).
     const HCX = 140, HCY = 388, HR = 112;
@@ -620,8 +672,47 @@
   /* ------------------------------------------------------------------------
      Instrument displays
      ------------------------------------------------------------------------ */
+  function vsToY(vs) {
+    const s = [[-6000, 228], [-2000, 194], [-1000, 166], [0, 138], [1000, 110], [2000, 82], [6000, 48]];
+    if (vs <= -6000) return 228;
+    if (vs >= 6000) return 48;
+    for (let i = 0; i < s.length - 1; i++) {
+      const a = s[i], b = s[i + 1];
+      if (vs >= a[0] && vs <= b[0]) return a[1] + ((vs - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+    }
+    return 138;
+  }
+
+  function aoaFor(ias) {
+    return clamp(4.2 - (ias - 180) * 0.015, 1.5, 8);
+  }
+
+  function gammaFor(vsFpm, gsKts) {
+    const denom = Math.max(40, gsKts) * 101.27;
+    return (Math.asin(clamp(vsFpm / denom, -0.9, 0.9)) * 180) / Math.PI;
+  }
+
   function renderPFD() {
-    const ias = sim.dispIas, alt = sim.dispAlt, hdg = sim.dispHdg;
+    const ias = sim.ias, alt = sim.alt, hdg = sim.hdg;
+    const m = state.mcp, md = m.modes;
+    const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+    const selectedSpeed = vnavActive ? sim.fmcSpeed : m.spd;
+
+    // Moving artificial horizon.
+    dom.pfdHorizon.setAttribute('transform', `translate(140 138) rotate(${(-sim.roll).toFixed(2)}) translate(0 ${(sim.pitch * 3.6).toFixed(1)})`);
+    dom.pfdBankPointer.setAttribute('transform', `rotate(${sim.roll.toFixed(2)} 140 138)`);
+
+    // Flight director command bars follow the FD commands.
+    const aoa = aoaFor(ias);
+    const cmdPitch = gammaFor(sim.cmdVs, sim.gs) + aoa;
+    const pitchErr = cmdPitch - sim.pitch;
+    const rollErr = sim.cmdBank - sim.roll;
+    const showPitchFd = !md.cws && md.pitchMode && md.pitchMode !== 'CWS P';
+    const showRollFd = !md.cws && md.rollMode && md.rollMode !== 'CWS R';
+    dom.fdPitchBar.style.display = showPitchFd ? '' : 'none';
+    dom.fdRollBar.style.display = showRollFd ? '' : 'none';
+    dom.fdPitchBar.setAttribute('transform', `translate(0 ${(138 - clamp(pitchErr * 3.6 * 1.7, -70, 70)).toFixed(1)})`);
+    dom.fdRollBar.setAttribute('transform', `translate(${clamp(rollErr * 1.8, -58, 58).toFixed(1)} 0)`);
 
     // Speed tape: 3 px per knot, centered on the current airspeed.
     const SPD_PX = 3;
@@ -636,12 +727,19 @@
       if (major) spd += `<text x="53" y="${(y + 3.6).toFixed(1)}" text-anchor="end">${v}</text>`;
     }
     dom.speedTapeTicks.innerHTML = spd;
-    const spdBugY = clamp(138 - (state.mcp.spd - ias) * SPD_PX, 34, 264);
+    const trendKt = clamp(sim.iasRate * 10, -45, 45);
+    if (Math.abs(trendKt) >= 1.2) {
+      const yTip = clamp(138 - trendKt * SPD_PX, 38, 260);
+      dom.pfdSpeedTrend.setAttribute('d', `M 60 138 L 60 ${yTip.toFixed(1)} M ${(60 - 3.5).toFixed(1)} ${(yTip + (trendKt > 0 ? 4 : -4)).toFixed(1)} L 60 ${yTip.toFixed(1)} L ${(60 + 3.5).toFixed(1)} ${(yTip + (trendKt > 0 ? 4 : -4)).toFixed(1)}`);
+    } else {
+      dom.pfdSpeedTrend.setAttribute('d', '');
+    }
+    const spdBugY = clamp(138 - (selectedSpeed - ias) * SPD_PX, 34, 264);
     dom.spdBugMcp.setAttribute('transform', `translate(0 ${(spdBugY - 138).toFixed(1)})`);
     const vrefY = clamp(138 - (vrefFor(flapDisplayValue()) - ias) * SPD_PX, 34, 264);
     dom.spdBugVref.setAttribute('transform', `translate(0 ${(vrefY - 138).toFixed(1)})`);
     dom.pfdIas.textContent = String(Math.round(ias));
-    dom.pfdSelSpd.textContent = pad(state.mcp.spd, 3);
+    dom.pfdSelSpd.textContent = pad(Math.round(selectedSpeed), 3);
 
     // Altitude tape. The simulation stores true altitude; the displayed altitude follows
     // the selected pressure setting (30 ft per hPa, standard-pressure = 1013 hPa).
@@ -659,62 +757,79 @@
       if (major) altTicks += `<text x="220" y="${(y + 3.4).toFixed(1)}">${v}</text>`;
     }
     dom.altTapeTicks.innerHTML = altTicks;
-    const altBugY = clamp(138 - (state.mcp.alt - indAlt) * ALT_PX, 34, 264);
+    const altBugY = clamp(138 - (m.alt - indAlt) * ALT_PX, 34, 264);
     dom.altBug.setAttribute('transform', `translate(0 ${(altBugY - 138).toFixed(1)})`);
     const altText = String(roundTo(indAlt, 10));
     dom.pfdAlt.textContent = altText;
     dom.pfdAlt.setAttribute('font-size', altText.length > 4 ? '14.5' : '17.5');
-    dom.pfdSelAlt.textContent = String(state.mcp.alt);
+    dom.pfdSelAlt.textContent = String(m.alt);
     dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `QNH ${state.baro.capt}`;
+    const alert = sim.altAlert;
+    const flash = Math.floor(sim.t * 4) % 2 === 0;
+    dom.pfdSelAltBox.setAttribute('stroke', alert === 'acquire' ? '#f4f8fb' : 'none');
+    dom.pfdSelAltBox.setAttribute('stroke-width', alert === 'acquire' ? '1.35' : '0');
+    dom.pfdAltBox.setAttribute('stroke', alert === 'deviation' ? (flash ? '#ffb648' : '#7a5b26') : '#f4f8fb');
+    dom.pfdAltBox.setAttribute('stroke-width', alert === 'acquire' ? '2.6' : '1.8');
+    dom.pfdAlt.setAttribute('fill', alert === 'deviation' ? (flash ? '#ffb648' : '#d59a43') : '#f4f8fb');
 
-    const vs = Math.round(state.mcp.vs);
-    dom.pfdVs.textContent = (vs > 0 ? '+' : '') + vs;
-    // Vertical-speed pointer: piecewise scale matching the 6-2-1-1-2-6 labels.
-    const vsScale = [[-6000, 228], [-2000, 194], [-1000, 166], [0, 138], [1000, 110], [2000, 82], [6000, 48]];
-    let vsY = 138;
-    if (vs <= -6000) vsY = 228;
-    else if (vs >= 6000) vsY = 48;
-    else {
-      for (let i = 0; i < vsScale.length - 1; i++) {
-        const a = vsScale[i], b = vsScale[i + 1];
-        if (vs >= a[0] && vs <= b[0]) {
-          vsY = a[1] + ((vs - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
-          break;
-        }
-      }
-    }
+    // Vertical speed: actual ADIRS V/S, selected V/S bug when V/S is engaged/armed.
+    const vs = Math.round(sim.vs);
+    dom.pfdVs.textContent = Math.abs(vs) >= 400 ? ((vs > 0 ? '+' : '') + vs) : '';
+    const vsY = vsToY(vs);
     dom.pfdVsPtr.setAttribute('transform', `translate(0 ${(clamp(vsY, 38, 260) - 138).toFixed(1)})`);
+    const showVsBug = md.pitchMode === 'V/S' || md.pitchArmed === 'V/S' || md.vsArmed;
+    dom.pfdVsBug.style.display = showVsBug ? '' : 'none';
+    if (showVsBug) {
+      dom.pfdVsBug.setAttribute('transform', `translate(0 ${(clamp(vsToY(m.vs), 38, 260) - 138).toFixed(1)})`);
+    }
 
-    const tas = Math.round(ias * 1.077);
-    dom.pfdGs.textContent = `GS ${tas + 12}`;
-    const ra = alt - 74; // EHEH elevation
+    dom.pfdGs.textContent = `GS ${Math.round(sim.gs)}`;
+    const ra = alt - RUNWAY_ELEV;
     dom.pfdRa.textContent = ra > 2500 ? 'RA ---' : `RA ${Math.max(0, roundTo(ra, 10))}`;
     dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
     const flapVal = flapDisplayValue();
     dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(flapVal)}`;
     dom.pfdVref.textContent = `VREF ${vrefFor(flapVal)}`;
-    const ilsReady = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified;
-    if (dom.pfdIlsDev) dom.pfdIlsDev.style.display = ilsReady ? '' : 'none';
-    if (dom.pfdIlsScale) dom.pfdIlsScale.style.display = ilsReady ? '' : 'none';
+    dom.pfdProc.textContent = (state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified) ? 'ILS X' : 'IPTAS 2F';
 
-    // Heading arc and selected-heading bug.
+    // ILS scales and deviation pointers.
+    const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    dom.pfdIlsScale.style.display = ilsTuned ? '' : 'none';
+    dom.pfdIlsDev.style.display = ilsTuned ? '' : 'none';
+    if (ilsTuned) {
+      const loc = clamp(sim.locDots, -3, 3);
+      const gs = clamp(sim.gsDots, -2.5, 2.5);
+      dom.pfdLocPtr.setAttribute('transform', `translate(${(loc * 14).toFixed(1)} 0)`);
+      dom.pfdGsPtr.setAttribute('transform', `translate(0 ${(gs * 16).toFixed(1)})`);
+      const locPath = dom.pfdLocPtr.querySelector('path');
+      const gsPath = dom.pfdGsPtr.querySelector('path');
+      const setPtrStyle = (path, full) => {
+        if (!path) return;
+        path.setAttribute('fill', full ? '#ff4fe8' : 'none');
+        path.setAttribute('stroke', full ? '#05080b' : '#ff4fe8');
+      };
+      setPtrStyle(locPath, Math.abs(sim.locDots) <= 2.5);
+      setPtrStyle(gsPath, Math.abs(sim.gsDots) <= 2.5);
+    }
+
+    // Heading arc, selected heading bug and selected heading readout.
     dom.hdgTapeTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 140 388)`);
-    dom.pfdHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} 140 388)`);
-    dom.pfpHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
+    dom.pfdHdgBug.setAttribute('transform', `rotate(${(m.hdg - hdg).toFixed(2)} 140 388)`);
+    dom.pfpHdg.textContent = pad(mod(Math.round(m.hdg), 360), 3);
   }
 
   function activeNextWaypoint() {
-    if (sim.dispBesti > 0.05) {
-      return { wp: ROUTE_POINTS.find((p) => p.id === 'BESTI'), dist: sim.dispBesti };
-    }
-    return { wp: ROUTE_POINTS.find((p) => p.id === 'GILIV'), dist: 5.0 };
+    const wp = ROUTE_POINTS[sim.activeWp];
+    if (!wp) return null;
+    const dist = Math.hypot(wp.pos.x - sim.x, wp.pos.y - sim.y);
+    return { wp, dist };
   }
 
   function renderND() {
-    const hdg = sim.dispHdg;
+    const hdg = sim.hdg;
     const n = state.nav, md = state.mcp.modes;
-    const tas = Math.round(sim.dispIas * 1.077);
-    const gs = tas + 12;
+    const tas = Math.round(sim.tas);
+    const gs = Math.round(sim.gs);
     const trueHdgRad = ((hdg + VAR_DEG) * Math.PI) / 180;
     const sinT = Math.sin(trueHdgRad), cosT = Math.cos(trueHdgRad);
     dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
@@ -723,27 +838,22 @@
     dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
     if (dom.ndHdgBug) {
       dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
-      dom.ndHdgBug.style.display = md.hdgSel && !md.app ? '' : 'none';
+      dom.ndHdgBug.style.display = '';
     }
     dom.ndFreq.textContent = n.active;
     dom.ndCrs.textContent = `${pad(n.crs, 3)}°`;
-    dom.ndDme.textContent = sim.dispDme.toFixed(1);
+    dom.ndDme.textContent = sim.dme.toFixed(1);
     dom.ndGs.textContent = `GS ${gs}`;
     dom.ndTas.textContent = `TAS ${tas}`;
     dom.ndProc.textContent = (courseVisible && n.identified) ? 'ILS X' : 'IPTAS 2F';
-    dom.ndMode.textContent = md.app ? 'APP' : md.lnav ? 'LNAV' : md.hdgSel ? 'HDG SEL' : 'ROLL';
+    dom.ndMode.textContent = md.cws ? 'CWS R' : md.rollMode === 'LNAV' ? 'LNAV' : md.rollMode === 'VOR/LOC' ? 'VOR LOC' : md.rollMode === 'HDG SEL' ? 'HDG SEL' : 'ROLL';
     dom.ndHdgTop.textContent = pad(mod(Math.round(hdg), 360), 3);
     dom.ndWind.textContent = `${WIND_DIR}°/${WIND_SPD}`;
-    // Wind arrow points to the relative wind direction (from which it blows).
     const windRel = mod(WIND_DIR - hdg, 360);
     if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windRel - 47.7).toFixed(1)} 186.5 10)`);
 
-    // Heading-up moving map. All published approach waypoints are projected from
-    // their chart geometry in NM relative to EH594; the aircraft moves along the
-    // 064° leg toward BESTI then holds while the runway remains in view.
-    const acRad = ((64 + VAR_DEG) * Math.PI) / 180;
-    const acX = Math.sin(acRad) * sim.adv;
-    const acY = Math.cos(acRad) * sim.adv;
+    // Heading-up moving map centered on the airplane's current simulated position.
+    const acX = sim.x, acY = sim.y;
     const project = (p) => {
       const rx = p.x - acX, ry = p.y - acY;
       const right = rx * cosT - ry * sinT;
@@ -751,7 +861,7 @@
       return { x: ND_CX + right * ND_SCALE, y: ND_CY - forward * ND_SCALE };
     };
     const next = activeNextWaypoint();
-    const activeId = next.wp.id;
+    const activeId = next ? next.wp.id : '';
     const routePts = [];
     ROUTE_POINTS.forEach((wp) => {
       const s = project(wp.pos);
@@ -763,25 +873,30 @@
       }
     });
     dom.ndRouteLine.setAttribute('points', routePts.join(' '));
-    const activePos = project(next.wp.pos);
-    dom.ndWpt.setAttribute('transform', `translate(${activePos.x.toFixed(1)} ${activePos.y.toFixed(1)})`);
-    dom.ndWptName.textContent = next.wp.name;
-    if (dom.ndWptAlt) dom.ndWptAlt.textContent = next.wp.alt || '';
-    dom.ndWptDme.textContent = `${next.dist.toFixed(1)} NM`;
-    dom.ndNext.textContent = `${next.wp.name} ${next.dist.toFixed(1)} NM`;
-    dom.hudDme.textContent = `DME EHO ${sim.dispDme.toFixed(1)}`;
+    if (next) {
+      const ap = project(next.wp.pos);
+      dom.ndWpt.setAttribute('transform', `translate(${ap.x.toFixed(1)} ${ap.y.toFixed(1)})`);
+      dom.ndWptName.textContent = next.wp.name;
+      if (dom.ndWptAlt) dom.ndWptAlt.textContent = next.wp.alt || '';
+      dom.ndWptDme.textContent = `${next.dist.toFixed(1)} NM`;
+      dom.ndNext.textContent = `${next.wp.name} ${next.dist.toFixed(1)} NM`;
+    } else {
+      dom.ndWpt.setAttribute('transform', 'translate(-999 -999)');
+      dom.ndNext.textContent = '---';
+    }
+    dom.hudDme.textContent = `DME EHO ${sim.dme.toFixed(1)}`;
   }
 
   function renderDU() {
     const t = sim.t;
-    const n1a = 56.8 + Math.sin(t / 3.1) * 0.5 + Math.sin(t / 0.72) * 0.12;
-    const n1b = 56.5 + Math.sin(t / 3.4 + 1.2) * 0.5 + Math.sin(t / 0.67 + 0.5) * 0.12;
-    const egt1 = 508 + Math.sin(t / 2.3) * 3;
-    const egt2 = 504 + Math.sin(t / 2.6 + 0.8) * 3;
-    const n2a = 58.4 + Math.sin(t / 5.1) * 0.1;
-    const n2b = 58.3 + Math.sin(t / 5.4 + 0.4) * 0.1;
-    const ff1 = 1.92 + Math.sin(t / 4.2) * 0.05;
-    const ff2 = 1.84 + Math.sin(t / 4.5 + 0.6) * 0.05;
+    const n1a = clamp(sim.n1 + Math.sin(t / 3.1) * 0.16 + Math.sin(t / 0.72) * 0.04, 20, 100);
+    const n1b = clamp(sim.n1 - 0.25 + Math.sin(t / 3.4 + 1.2) * 0.16 + Math.sin(t / 0.67 + 0.5) * 0.04, 20, 100);
+    const egt1 = clamp(340 + n1a * 3.0 + Math.sin(t / 2.3) * 2, 200, 1000);
+    const egt2 = clamp(340 + n1b * 3.0 + Math.sin(t / 2.6 + 0.8) * 2, 200, 1000);
+    const n2a = clamp(45.5 + n1a * 0.235 + Math.sin(t / 5.1) * 0.05, 20, 100);
+    const n2b = clamp(45.5 + n1b * 0.235 + Math.sin(t / 5.4 + 0.4) * 0.05, 20, 100);
+    const ff1 = clamp(0.72 + n1a * 0.0215 + Math.sin(t / 4.2) * 0.02, 0.1, 10);
+    const ff2 = clamp(0.72 + n1b * 0.0215 + Math.sin(t / 4.5 + 0.6) * 0.02, 0.1, 10);
 
     const vals = { eng1: n1a, eng2: n1b, egt1, egt2, n2_1: n2a, n2_2: n2b };
     ENG_GAUGES.forEach((g) => {
@@ -826,37 +941,102 @@
      MCP + FMA
      ------------------------------------------------------------------------ */
   function renderFMA() {
-    const m = state.mcp.modes;
-    const at = !state.mcp.at ? '' : m.n1 ? 'N1' : m.speed ? 'SPEED' : 'HOLD';
-    const roll = m.app ? 'LOC' : m.lnav ? 'LNAV' : m.hdgSel ? 'HDG SEL' : 'ROLL';
-    const pitch = m.app ? 'G/S' : m.vnav ? 'VNAV PTH' : m.altHld ? 'ALT HLD' : m.vsMode ? 'V/S' : m.lvlchg ? 'LVL CHG' : '';
-    const ap = m.cmdA && m.cmdB ? 'CMD' : m.cmdA ? 'CMD A' : m.cmdB ? 'CMD B' : m.cws ? 'CWS A' : 'FD';
+    const m = state.mcp, md = m.modes;
+    const apOn = md.cmdA || md.cmdB;
+    const at = md.atMode || '';
+    const atColor = at === 'ARM' ? '#f4f8fb' : at ? '#46ff86' : '#f4f8fb';
+    const cwsRoll = !md.cws && md.rollMode === 'CWS R';
+    const cwsPitch = !md.cws && md.pitchMode === 'CWS P';
+    const roll = md.cws ? '' : (md.rollMode || '');
+    const pitch = md.cws ? '' : (md.pitchMode || '');
+    const rollArmed = md.cws ? '' : (md.rollArmed || '');
+    let pitchArmed = md.cws ? '' : (md.pitchArmed || '');
+    if (!md.cws && md.vsArmed && md.pitchMode === 'ALT HOLD' && !pitchArmed.includes('V/S')) {
+      pitchArmed = pitchArmed ? pitchArmed + ' V/S' : 'V/S';
+    }
+    let ap = '', ap2 = '', apColor = '#46ff86';
+    if (md.cws) {
+      ap = 'CWS R';
+      ap2 = 'CWS P';
+      apColor = '#ffb648';
+    } else if (apOn) {
+      if (md.locCaptured && (md.cmdA !== md.cmdB)) {
+        ap = 'SINGLE CH';
+        apColor = '#ffb648';
+      } else {
+        ap = 'CMD';
+      }
+    } else {
+      ap = 'FD';
+    }
     dom.fmaAt.textContent = at;
     dom.fmaRoll.textContent = roll;
     dom.fmaPitch.textContent = pitch;
     dom.fmaAp.textContent = ap;
-    dom.fmaAt.setAttribute('fill', state.mcp.at && (m.n1 || m.speed) ? '#46ff86' : '#f4f8fb');
-    dom.fmaRoll.setAttribute('fill', (m.app || m.lnav || m.hdgSel) ? '#46ff86' : '#f4f8fb');
-    dom.fmaPitch.setAttribute('fill', (m.app || m.vnav || m.altHld || m.vsMode || m.lvlchg) ? '#46ff86' : '#f4f8fb');
-    dom.fmaAp.setAttribute('fill', (m.cmdA || m.cmdB || m.cws) ? '#46ff86' : '#f4f8fb');
+    dom.fmaRollArmed.textContent = rollArmed;
+    dom.fmaPitchArmed.textContent = pitchArmed;
+    dom.fmaAp2.textContent = ap2;
+    dom.fmaAt.setAttribute('fill', atColor);
+    dom.fmaRoll.setAttribute('fill', cwsRoll ? '#ffb648' : (roll ? '#46ff86' : '#f4f8fb'));
+    dom.fmaPitch.setAttribute('fill', cwsPitch ? '#ffb648' : (pitch ? '#46ff86' : '#f4f8fb'));
+    dom.fmaAp.setAttribute('fill', apColor);
+    dom.fmaAp2.setAttribute('fill', apColor);
+    dom.fmaRollArmed.setAttribute('fill', '#f4f8fb');
+    dom.fmaPitchArmed.setAttribute('fill', '#f4f8fb');
+    // FCOM mode-change highlight: box the engaged mode for 10 s after engagement.
+    const sig = { at, roll, pitch, ap };
+    const hl = { at: dom.fmaHlAt, roll: dom.fmaHlRoll, pitch: dom.fmaHlPitch, ap: dom.fmaHlAp };
+    ['at', 'roll', 'pitch', 'ap'].forEach((k) => {
+      if (sim.modeSig[k] !== sig[k]) {
+        if (sig[k]) sim.modeTimes[k] = sim.t;
+        sim.modeSig[k] = sig[k];
+      }
+      const show = !!sig[k] && sim.t - sim.modeTimes[k] >= 0 && sim.t - sim.modeTimes[k] < 10;
+      hl[k].style.display = show ? '' : 'none';
+      if (show) hl[k].setAttribute('stroke', k === 'at' ? atColor : (k === 'ap' ? apColor : (sig[k] === 'CWS R' || sig[k] === 'CWS P' ? '#ffb648' : '#46ff86')));
+    });
+  }
+
+  function mcpButtonLit(key) {
+    const md = state.mcp.modes, m = state.mcp;
+    switch (key) {
+      case 'n1': return md.atMode === 'N1';
+      case 'speed': return md.atMode === 'MCP SPD';
+      case 'vnav': return md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+      case 'lvlchg': return md.pitchMode === 'MCP SPD';
+      case 'hdgSel': return md.rollMode === 'HDG SEL' && !md.cws;
+      case 'lnav': return md.rollMode === 'LNAV' && !md.cws;
+      case 'vorloc': return !md.cws && !!md.vorloc;
+      case 'app': return !!md.app;
+      case 'altHld': {
+        if (md.pitchMode !== 'ALT HOLD') return false;
+        return md.altHoldMCP == null || md.altHoldMCP !== m.alt || md.vsArmed;
+      }
+      case 'vsMode': return md.pitchMode === 'V/S' || md.pitchArmed === 'V/S' || md.vsArmed;
+      case 'cmdA': return md.cmdA;
+      case 'cmdB': return md.cmdB;
+      case 'cws': return !!md.cws && md.cwsSide === 'A';
+      case 'cwsB': return !!md.cws && md.cwsSide === 'B';
+      default: return false;
+    }
   }
 
   function renderMCP() {
-    const m = state.mcp, modes = m.modes;
-    dom.mcpSpd.textContent = pad(m.spd, 3);
+    const m = state.mcp, md = m.modes;
+    const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+    dom.mcpSpd.textContent = vnavActive ? '' : pad(m.spd, 3);
     dom.mcpHdg.textContent = pad(m.hdg, 3);
     dom.mcpAlt.textContent = String(m.alt);
-    dom.mcpVs.textContent = (m.vs > 0 ? '+' : '') + m.vs;
-
+    const vsVisible = md.pitchMode === 'V/S' || md.pitchArmed === 'V/S' || md.vsArmed;
+    dom.mcpVs.textContent = vsVisible ? ((m.vs > 0 ? '+' : '') + m.vs) : '';
     dom.mcpAt.classList.toggle('lit', m.at);
     dom.mcpAt.setAttribute('aria-pressed', String(m.at));
+    dom.mcpAt.textContent = m.at ? 'A/T ARM' : 'A/T OFF';
     $$('[data-mcp]', dom.mcpPanel).forEach((btn) => {
-      const key = btn.dataset.mcp;
-      const on = !!modes[key];
+      const on = mcpButtonLit(btn.dataset.mcp);
       btn.classList.toggle('lit', on);
       btn.setAttribute('aria-pressed', String(on));
     });
-
     const knobState = (el, rot, val, text) => {
       el.style.setProperty('--rot', rot.toFixed(1) + 'deg');
       el.setAttribute('aria-valuenow', String(val));
@@ -867,6 +1047,351 @@
     knobState(dom.mcpAltKnob, -135 + (m.alt / 41000) * 270, m.alt, `${m.alt} feet`);
     knobState(dom.mcpVsKnob, -135 + ((m.vs + 6000) / 12000) * 270, m.vs, `${m.vs} feet per minute`);
     renderFMA();
+  }
+
+  /* ------------------------------------------------------------------------
+     Flight dynamics + automatic flight (AFDS / A/T)
+     ------------------------------------------------------------------------ */
+  function angleDiff(target, current) {
+    return mod(target - current + 180, 360) - 180;
+  }
+
+  function windVec() {
+    const toTrue = ((WIND_DIR + VAR_DEG + 180) * Math.PI) / 180;
+    return { e: Math.sin(toTrue) * WIND_SPD, n: Math.cos(toTrue) * WIND_SPD };
+  }
+
+  function configDragN1() {
+    const flapIdx = flapIndexForValue(flapDisplayValue());
+    let d = (flapIdx - 3) * 0.45; // baseline flaps 5 in the scenario
+    if (state.gear.position === 'down') d += 1.2;
+    if (state.speedbrake === 'FLT') d += 4.0;
+    return d;
+  }
+
+  function n1Required(vs, ias) {
+    return 56.8 + 0.01 * (vs + 1200) + 0.06 * (ias - 210) + configDragN1();
+  }
+
+  function selectedAltTrue() {
+    const baro = state.baro.captStd ? 1013 : state.baro.capt;
+    return state.mcp.alt - (baro - TARGET_QNH) * 30;
+  }
+
+  function updateIlsGeometry() {
+    const rwy = ROUTE_POINTS[ROUTE_POINTS.length - 1].pos;
+    const inboundTrue = ((ILS_CRS + VAR_DEG) * Math.PI) / 180;
+    const outboundTrue = inboundTrue + Math.PI;
+    const outX = Math.sin(outboundTrue), outY = Math.cos(outboundTrue);
+    const dx = sim.x - rwy.x, dy = sim.y - rwy.y;
+    const along = dx * outX + dy * outY;
+    const rightX = Math.cos(inboundTrue), rightY = -Math.sin(inboundTrue);
+    const lat = dx * rightX + dy * rightY;
+    const ang = along > 1 ? (Math.atan2(lat, along) * 180) / Math.PI : (lat >= 0 ? 90 : -90);
+    sim.ilsAlong = along;
+    sim.locDots = clamp(-ang / 0.6, -3, 3);
+    const dist = Math.max(0.1, along);
+    const pathAlt = RUNWAY_ELEV + dist * Math.tan((3 * Math.PI) / 180) * 6076;
+    sim.ilsPathAlt = pathAlt;
+    const gsAngle = (Math.atan2(sim.alt - pathAlt, dist * 6076) * 180) / Math.PI;
+    sim.gsDots = clamp(gsAngle / 0.15, -3, 3);
+  }
+
+  function updateRouteProgress() {
+    let wp = ROUTE_POINTS[sim.activeWp];
+    while (wp) {
+      const d = Math.hypot(wp.pos.x - sim.x, wp.pos.y - sim.y);
+      if (d < 0.25 && sim.activeWp < ROUTE_POINTS.length - 1) {
+        sim.activeWp += 1;
+        wp = ROUTE_POINTS[sim.activeWp];
+        continue;
+      }
+      sim.nextDist = d;
+      break;
+    }
+    if (!wp) sim.nextDist = 0;
+    sim.dme = Math.hypot(sim.x - EHO_REF.x, sim.y - EHO_REF.y);
+  }
+
+  function lnavTargetHdg() {
+    const wp = ROUTE_POINTS[sim.activeWp];
+    if (!wp) return sim.hdg;
+    let target = wp;
+    const dist = Math.hypot(wp.pos.x - sim.x, wp.pos.y - sim.y);
+    if (sim.activeWp < ROUTE_POINTS.length - 1) {
+      const next = ROUTE_POINTS[sim.activeWp + 1];
+      const b1 = Math.atan2(wp.pos.x - sim.x, wp.pos.y - sim.y);
+      const b2 = Math.atan2(next.pos.x - wp.pos.x, next.pos.y - wp.pos.y);
+      const turnRad = Math.abs(angleDiff((b2 * 180) / Math.PI, (b1 * 180) / Math.PI)) * Math.PI / 180;
+      if (turnRad > 0.25) {
+        const tasMps = Math.max(50, sim.tas * 0.514444);
+        const radiusNm = (tasMps * tasMps / (9.80665 * Math.tan((25 * Math.PI) / 180))) / 1852;
+        const lead = clamp(radiusNm * Math.tan(turnRad / 2), 0.35, 3.2);
+        if (dist < lead) target = next;
+      }
+    }
+    const dx = target.pos.x - sim.x, dy = target.pos.y - sim.y;
+    const brgTrue = (Math.atan2(dx, dy) * 180) / Math.PI;
+    return mod(brgTrue - VAR_DEG, 360);
+  }
+
+  function vnavTargetVs() {
+    const wp = ROUTE_POINTS[sim.activeWp];
+    if (!wp) return 0;
+    const dist = Math.max(0.2, sim.nextDist);
+    if (wp.id === 'RWY21') {
+      const pathAlt = RUNWAY_ELEV + dist * 318.5;
+      return clamp(-sim.gs * 5.307 + (pathAlt - sim.alt) * 3, -2200, 800);
+    }
+    const targetAlt = wp.altFt != null ? wp.altFt : state.mcp.alt;
+    const timeMin = Math.max(0.25, (dist / Math.max(100, sim.gs)) * 60);
+    return clamp((targetAlt - sim.alt) / timeMin, -2500, 2500);
+  }
+
+  function updateAltitudeAlert() {
+    const m = state.mcp, md = m.modes;
+    if (md.gsCaptured || flapDisplayValue() >= 25) { sim.altAlert = 'none'; return; }
+    const diff = selectedAltTrue() - sim.alt;
+    const abs = Math.abs(diff);
+    if (abs >= 300 && abs <= 900) {
+      const toward = (diff > 0 && sim.vs > 50) || (diff < 0 && sim.vs < -50);
+      sim.altAlert = toward ? 'acquire' : 'deviation';
+    } else {
+      sim.altAlert = 'none';
+    }
+  }
+
+  function updateModeLogic() {
+    const m = state.mcp, md = m.modes;
+    const apOn = md.cmdA || md.cmdB;
+    const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    if (md.rollMode === 'LNAV' && sim.activeWp === ROUTE_POINTS.length - 1 && sim.nextDist < 0.2) {
+      md.rollMode = apOn ? 'CWS R' : null; // LNAV disconnects at the end of the active route
+    }
+
+    if (!m.at) {
+      md.atMode = '';
+    }
+    if (md.cws) {
+      md.atMode = m.at ? md.atMode : '';
+      return;
+    }
+
+    // Localizer and glideslope arming/capture (APP or VOR LOC).
+    if (!ilsTuned) {
+      if (md.locCaptured || md.gsCaptured || md.app || md.vorloc) {
+        md.locCaptured = false; md.gsCaptured = false; md.app = false; md.vorloc = false;
+        if (md.rollMode === 'VOR/LOC') md.rollMode = apOn ? 'CWS R' : null;
+        if (md.pitchMode === 'G/S') {
+          md.pitchMode = 'ALT HOLD'; md.altHoldAlt = sim.alt;
+          if (m.at) md.atMode = 'MCP SPD';
+        }
+      }
+      md.rollArmed = null; md.pitchArmed = null;
+    } else {
+      if (md.app || md.vorloc) {
+        if (!md.locCaptured) md.rollArmed = 'VOR/LOC';
+        else if (md.rollArmed === 'VOR/LOC') md.rollArmed = null;
+        if (md.app && !md.gsCaptured) md.pitchArmed = 'G/S';
+        else if (md.pitchArmed === 'G/S' && !md.app) md.pitchArmed = null;
+      } else {
+        if (md.rollArmed === 'VOR/LOC' && !md.locCaptured) md.rollArmed = null;
+        if (md.pitchArmed === 'G/S') md.pitchArmed = null;
+      }
+    }
+
+    if (ilsTuned && md.rollArmed === 'VOR/LOC' && !md.locCaptured && sim.ilsAlong > 0.3 && Math.abs(sim.locDots) <= 0.9 && Math.abs(angleDiff(sim.hdg, ILS_CRS)) < 45) {
+      md.locCaptured = true;
+      md.rollMode = 'VOR/LOC';
+      md.rollArmed = null;
+      if (md.app && !md.gsCaptured) md.pitchArmed = 'G/S';
+    }
+    if (ilsTuned && md.pitchArmed === 'G/S' && md.locCaptured && !md.gsCaptured && sim.ilsAlong > 0.3 && Math.abs(sim.gsDots) <= 0.7) {
+      md.gsCaptured = true;
+      md.pitchArmed = null;
+      md.pitchMode = 'G/S';
+      md.altHoldAlt = null;
+      md.vsArmed = false;
+      if (m.at) md.atMode = 'MCP SPD';
+      if (md.locCaptured) md.app = false;
+    }
+
+    // Automatic altitude capture and level-off (referenced to Captain's baro).
+    const selTrue = selectedAltTrue();
+    const diff = selTrue - sim.alt;
+    const absDiff = Math.abs(diff);
+    if (md.pitchMode === 'V/S' || md.pitchMode === 'MCP SPD') {
+      const movingToward = (diff > 0 && sim.vs > 20) || (diff < 0 && sim.vs < -20);
+      const band = md.pitchMode === 'V/S' ? clamp(Math.abs(sim.vs) * 0.25, 150, 500) : 300;
+      if (movingToward && absDiff <= band && absDiff > 5) {
+        md.pitchMode = 'ALT ACQ';
+        md.altHoldAlt = selTrue;
+        md.vsArmed = false;
+        if (m.at) md.atMode = 'MCP SPD';
+      }
+    }
+    if (md.pitchMode === 'ALT ACQ') {
+      if (absDiff <= 25 && Math.abs(sim.vs) <= 120) {
+        md.pitchMode = 'ALT HOLD';
+        md.altHoldAlt = selTrue;
+        md.altHoldMCP = m.alt;
+        md.vsArmed = false;
+        if (m.at && md.atMode !== 'MCP SPD') md.atMode = 'MCP SPD';
+      }
+    }
+    if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD') {
+      const movingToward = (diff > 0 && sim.vs > 20) || (diff < 0 && sim.vs < -20);
+      if (movingToward && absDiff <= 25 && Math.abs(sim.vs) <= 120) {
+        md.pitchMode = 'VNAV ALT';
+        md.altHoldAlt = selTrue;
+        md.vnavAltMCP = m.alt;
+      }
+    }
+    if (md.pitchMode === 'VNAV ALT') {
+      if (md.altHoldAlt == null) md.altHoldAlt = selTrue;
+      if (md.vnavAltMCP == null) md.vnavAltMCP = m.alt;
+      if (Math.abs(m.alt - md.vnavAltMCP) > 50) {
+        md.pitchMode = 'VNAV PTH';
+        md.altHoldAlt = null;
+        md.vnavAltMCP = null;
+        if (m.at) md.atMode = 'FMC SPD';
+      }
+    }
+    if (md.pitchMode !== 'ALT HOLD') md.altHoldMCP = null;
+    if (md.pitchMode !== 'VNAV ALT') md.vnavAltMCP = null;
+    if (md.atMode === 'RETARD' && sim.n1 <= 46) md.atMode = 'ARM';
+    if (!m.at) md.atMode = '';
+  }
+
+  function tickFlight(dtMs) {
+    const s = Math.min(0.12, dtMs / 1000);
+    if (s <= 0) return;
+    const m = state.mcp, md = m.modes;
+    updateIlsGeometry();
+    const rawLocRate = (sim.locDots - sim.prevLocDots) / s;
+    sim.locRate += (rawLocRate - sim.locRate) * Math.min(1, 6 * s);
+    sim.prevLocDots = sim.locDots;
+    updateRouteProgress();
+    updateModeLogic();
+
+    const apCmd = md.cmdA || md.cmdB;
+    const cws = !!md.cws;
+    let cmdBank = 0, cmdVs = sim.vs;
+    let hasRoll = false, hasPitch = false;
+
+    if (!cws) {
+      if (md.rollMode === 'HDG SEL') {
+        hasRoll = true;
+        const err = angleDiff(m.hdg, sim.hdg);
+        cmdBank = Math.abs(err) < 0.2 ? 0 : clamp(err * 8, -25, 25);
+      } else if (md.rollMode === 'LNAV') {
+        hasRoll = true;
+        const err = angleDiff(lnavTargetHdg(), sim.hdg);
+        cmdBank = Math.abs(err) < 0.2 ? 0 : clamp(err * 8, -25, 25);
+      } else if (md.rollMode === 'VOR/LOC') {
+        hasRoll = true;
+        cmdBank = clamp(sim.locDots * 4 + sim.locRate * 8 - angleDiff(sim.hdg, ILS_CRS) * 0.8, -25, 25);
+        if (Math.abs(cmdBank) < 0.25) cmdBank = 0;
+      }
+      const pm = md.pitchMode;
+      if (pm === 'V/S') {
+        hasPitch = true; cmdVs = m.vs;
+      } else if (pm === 'ALT ACQ') {
+        hasPitch = true;
+        const acqAlt = selectedAltTrue();
+        cmdVs = clamp((acqAlt - sim.alt) * 4.5, -1800, 1800);
+        if (Math.abs(acqAlt - sim.alt) < 2 && Math.abs(sim.vs) < 50) cmdVs = 0;
+      } else if (pm === 'ALT HOLD') {
+        hasPitch = true;
+        const hold = md.altHoldAlt != null ? md.altHoldAlt : selectedAltTrue();
+        cmdVs = clamp((hold - sim.alt) * 4, -1500, 1500);
+        if (Math.abs(hold - sim.alt) < 3 && Math.abs(sim.vs) < 40) cmdVs = 0;
+      } else if (pm === 'MCP SPD') {
+        hasPitch = true;
+        const drag = configDragN1();
+        const vsEq = ((sim.n1 - 56.8 - drag - 0.06 * (sim.ias - 210)) / 0.01) - 1200;
+        cmdVs = clamp(vsEq + (sim.ias - m.spd) * 80, -4000, 3000);
+      } else if (pm === 'VNAV PTH' || pm === 'VNAV SPD') {
+        hasPitch = true;
+        cmdVs = vnavTargetVs();
+        const vdiff = selectedAltTrue() - sim.alt;
+        if (((vdiff < 0 && cmdVs < 0) || (vdiff > 0 && cmdVs > 0)) && Math.abs(vdiff) <= 400) {
+          cmdVs = clamp(vdiff * 4.5, -1800, 1800);
+        }
+      } else if (pm === 'VNAV ALT') {
+        hasPitch = true;
+        const hold = md.altHoldAlt != null ? md.altHoldAlt : selectedAltTrue();
+        cmdVs = clamp((hold - sim.alt) * 4, -1500, 1500);
+        if (Math.abs(hold - sim.alt) < 3 && Math.abs(sim.vs) < 40) cmdVs = 0;
+      } else if (pm === 'G/S') {
+        hasPitch = true;
+        const dist = Math.max(0.3, sim.ilsAlong);
+        const pathAlt = RUNWAY_ELEV + dist * 318.5;
+        cmdVs = clamp(-sim.gs * 5.307 + (pathAlt - sim.alt) * 3, -1800, 800);
+      }
+    } else {
+      cmdBank = Math.abs(sim.roll) <= 6 ? 0 : sim.roll;
+    }
+    sim.cmdBank = cmdBank;
+    sim.cmdVs = cmdVs;
+
+    // Autothrottle thrust target.
+    let n1Cmd;
+    if (!m.at) {
+      n1Cmd = sim.manualN1;
+      md.atMode = '';
+    } else {
+      if (md.atMode === 'MCP SPD') n1Cmd = n1Required(sim.vs, sim.ias) + (m.spd - sim.ias) * 0.8;
+      else if (md.atMode === 'FMC SPD') n1Cmd = n1Required(sim.vs, sim.ias) + (sim.fmcSpeed - sim.ias) * 0.8;
+      else if (md.atMode === 'N1') n1Cmd = 78;
+      else if (md.atMode === 'RETARD' || md.atMode === 'ARM') n1Cmd = 45;
+      else n1Cmd = sim.n1;
+    }
+    n1Cmd = clamp(n1Cmd, 45, 95);
+    sim.n1 += clamp(n1Cmd - sim.n1, -8 * s, 8 * s);
+
+    // Aircraft response to AP/FD commands.
+    if (apCmd && !cws) {
+      if (hasRoll) sim.roll += clamp(cmdBank - sim.roll, -8 * s, 8 * s);
+      else { sim.roll += clamp(0 - sim.roll, -8 * s, 8 * s); }
+      if (hasPitch) sim.vs += (cmdVs - sim.vs) * Math.min(1, 2.0 * s);
+      else sim.vs += (0 - sim.vs) * Math.min(1, 0.05 * s);
+    } else if (cws) {
+      sim.roll += clamp((Math.abs(sim.roll) <= 6 ? 0 : sim.roll) - sim.roll, -7 * s, 7 * s);
+      // CWS holds the existing pitch attitude (vertical speed here).
+    } else {
+      // FD only / manual: wings gently level; existing vertical path persists.
+      sim.roll += clamp(0 - sim.roll, -3 * s, 3 * s);
+    }
+
+    // Heading from bank (coordinated turn approximation).
+    const tasMs = Math.max(30, sim.tas) * 0.514444;
+    if (Math.abs(sim.roll) > 0.08) {
+      const turnRate = ((Math.tan((sim.roll * Math.PI) / 180) * 9.80665) / tasMs) * (180 / Math.PI);
+      sim.hdg = mod(sim.hdg + turnRate * s, 360);
+    }
+
+    // Altitude and airspeed integration.
+    sim.alt = clamp(sim.alt + (sim.vs * s) / 60, RUNWAY_ELEV, 41000);
+    if (sim.alt <= RUNWAY_ELEV + 0.5 && sim.vs < 0) { sim.alt = RUNWAY_ELEV; sim.vs = 0; }
+    const iasRate = clamp(0.14 * (sim.n1 - n1Required(sim.vs, sim.ias)), -2.5, 2.5);
+    sim.iasRate += (iasRate - sim.iasRate) * Math.min(1, 2.5 * s);
+    sim.ias = clamp(sim.ias + iasRate * s, 90, 340);
+
+    // Air data, wind and ground position.
+    sim.tas = sim.ias * (1 + sim.alt * 0.0000151);
+    const hdgTrue = ((sim.hdg + VAR_DEG) * Math.PI) / 180;
+    const wind = windVec();
+    const groundE = sim.tas * Math.sin(hdgTrue) + wind.e;
+    const groundN = sim.tas * Math.cos(hdgTrue) + wind.n;
+    sim.gs = Math.hypot(groundE, groundN);
+    sim.track = mod((Math.atan2(groundE, groundN) * 180) / Math.PI - VAR_DEG, 360);
+    sim.x += (groundE * s) / 3600;
+    sim.y += (groundN * s) / 3600;
+    sim.pitch = clamp(gammaFor(sim.vs, sim.gs) + aoaFor(sim.ias), -15, 30);
+    updateIlsGeometry();
+    updateRouteProgress();
+    updateAltitudeAlert();
   }
 
   /* ------------------------------------------------------------------------
@@ -1250,7 +1775,7 @@
         <li><b>Disarm the autobrake</b> and watch the AUTO BRAKE lamp go out.</li>
         <li><b>Raise the gear</b> and watch the lights turn red in transit, then go dark.</li>
         <li><b>Sweep the flaps</b> through all nine detents and follow the pointer on the engine display (EIS).</li>
-        <li><b>Tune the MCP</b> knobs and press mode buttons — PFD bugs, FMA and FMA annunciations follow.</li>
+        <li><b>Fly the MCP</b> — turn heading, speed, altitude and V/S; engage HDG SEL, V/S, ALT HOLD, LVL CHG, VNAV or APP and watch the aircraft, PFD attitude, cues and FMA respond.</li>
         <li><b>Transfer NAV</b> away from 109.75, then try IDENT: only the EHO ILS station responds.</li>
       </ul>`;
   }
@@ -1542,9 +2067,7 @@
     clearToasts();
     state = freshState();
     guided = newGuided();
-    sim.t = 0; sim.hdg = START_HDG; sim.ias = START_IAS; sim.alt = START_ALT; sim.dme = START_DME; sim.besti = BESTI_DIST; sim.adv = 0;
-    sim.dispHdg = START_HDG; sim.dispIas = START_IAS; sim.dispAlt = START_ALT; sim.dispDme = START_DME; sim.dispBesti = BESTI_DIST;
-    sim.lastFrame = 0; sim.lastDisplay = 0;
+    resetSim();
     syncModeButtons();
     renderSoundBtn();
     startTimer();
@@ -1651,18 +2174,90 @@
     handleChange();
   }
 
+  function roundVs(v) {
+    const raw = clamp(Math.round(v), -7900, 6000);
+    return Math.abs(raw) < 1000 ? clamp(Math.round(raw / 50) * 50, -950, 950) : clamp(Math.round(raw / 100) * 100, -7900, 6000);
+  }
+
+  function distanceToActiveLeg() {
+    const wp = ROUTE_POINTS[sim.activeWp];
+    if (!wp) return 99;
+    const prev = ROUTE_POINTS[Math.max(0, sim.activeWp - 1)];
+    const vx = wp.pos.x - prev.pos.x, vy = wp.pos.y - prev.pos.y;
+    const len2 = vx * vx + vy * vy || 1;
+    const t = clamp(((sim.x - prev.pos.x) * vx + (sim.y - prev.pos.y) * vy) / len2, 0, 1);
+    const px = prev.pos.x + vx * t, py = prev.pos.y + vy * t;
+    return Math.hypot(sim.x - px, sim.y - py);
+  }
+
   function setMcpValue(key, value) {
-    const m = state.mcp;
+    const m = state.mcp, md = m.modes;
+    const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+    if (key === 'spd' && vnavActive) return; // MCP IAS/MACH selector is inoperative while the window is blank
     let v;
     if (key === 'spd') v = clamp(Math.round(value), 100, 340);
     else if (key === 'hdg') v = mod(Math.round(value), 360);
     else if (key === 'alt') v = clamp(roundTo(value, 100), 0, 41000);
-    else v = clamp(roundTo(value, 100), -6000, 6000);
+    else v = roundVs(value);
     if (m[key] === v) return;
+
+    if (key === 'vs') {
+      if (md.pitchMode === 'G/S') {
+        sound.warn();
+        toast('<b>V/S</b> — inhibited after glideslope capture.', 'warn', 2400);
+        return;
+      }
+      const holdingSelected = md.pitchMode === 'ALT HOLD' && md.altHoldMCP != null && md.altHoldMCP === m.alt;
+      if (holdingSelected && !md.vsArmed) {
+        sound.warn();
+        toast('<b>V/S</b> — inhibited while ALT HOLD is active at the selected altitude. Select a new MCP altitude first.', 'warn', 3200);
+        return;
+      }
+      m.vs = v;
+      if (md.pitchMode !== 'V/S') {
+        md.pitchMode = 'V/S';
+        md.altHoldAlt = null;
+        md.vsArmed = false;
+        if (md.pitchArmed === 'V/S') md.pitchArmed = null;
+        if (m.at && md.atMode !== 'N1' && md.atMode !== 'FMC SPD') md.atMode = 'MCP SPD';
+      }
+      sound.click();
+      renderMCP();
+      renderDisplays();
+      return;
+    }
+
+    if (key === 'alt') {
+      const oldAlt = m.alt;
+      const oldTrue = selectedAltTrue();
+      m.alt = v;
+      const newTrue = selectedAltTrue();
+      if (md.pitchMode === 'ALT HOLD') {
+        const wasHoldingSelected = md.altHoldMCP != null && md.altHoldMCP === oldAlt;
+        if (wasHoldingSelected && Math.abs(v - oldAlt) > 100 && !md.gsCaptured) {
+          // FCOM: with ALT HOLD at the selected altitude, selecting a new MCP altitude arms V/S.
+          md.vsArmed = true;
+          md.pitchArmed = md.pitchArmed === 'G/S' ? 'G/S' : 'V/S';
+        }
+      } else if (md.pitchMode === 'ALT ACQ' && Math.abs(newTrue - oldTrue) > 100) {
+        // FCOM: if a new MCP altitude is selected during ALT ACQ, V/S engages at existing V/S.
+        md.pitchMode = 'V/S';
+        md.altHoldAlt = null;
+        md.pitchArmed = md.pitchArmed === 'G/S' ? 'G/S' : null;
+        md.vsArmed = false;
+        m.vs = roundVs(sim.vs);
+        if (m.at) md.atMode = 'MCP SPD';
+      }
+      sound.click();
+      renderMCP();
+      renderDisplays();
+      return;
+    }
+
     m[key] = v;
     sound.click();
     renderMCP();
-    renderPFD();
+    renderDisplays();
   }
 
   function setAutobrake(pos) {
@@ -1693,67 +2288,238 @@
   /* ------------------------------------------------------------------------
      MCP buttons, NAV receiver actions
      ------------------------------------------------------------------------ */
-  function ensureMcpFallbacks() {
-    const md = state.mcp.modes;
-    if (!md.app && !md.lnav && !md.hdgSel) md.hdgSel = true;
-    if (!md.app && !md.vnav && !md.altHld && !md.vsMode && !md.lvlchg) md.vsMode = true;
-  }
-
   function pressMcpMode(key) {
     const m = state.mcp, md = m.modes;
+    const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+
+    // Pushing a command-mode switch while CWS is engaged returns to CMD A with that mode.
+    if (md.cws && ['n1', 'speed', 'vnav', 'lvlchg', 'hdgSel', 'lnav', 'vorloc', 'app', 'altHld', 'vsMode'].includes(key)) {
+      md.cws = false;
+      md.cwsSide = null;
+      md.cmdA = true;
+    }
+    const apOn = md.cmdA || md.cmdB;
+    const keepGsArmed = (val) => (md.pitchArmed === 'G/S' ? 'G/S' : val);
+    const fallbackPitch = () => {
+      md.pitchMode = apOn ? 'CWS P' : null;
+      md.altHoldAlt = null;
+      md.vsArmed = false;
+      if (md.pitchArmed === 'V/S') md.pitchArmed = md.app && !md.gsCaptured ? 'G/S' : null;
+      if (m.at) md.atMode = 'ARM';
+    };
+    const fallbackRoll = () => {
+      md.rollMode = apOn ? 'CWS R' : null;
+    };
+
     switch (key) {
-      case 'n1':
-        m.at = true;
-        md.n1 = true;
-        md.speed = false;
+      case 'n1': {
+        if (!m.at) { sound.warn(); toast('<b>N1</b> — A/T ARM switch is OFF.', 'warn', 2200); return; }
+        if (md.atMode === 'N1') {
+          md.atMode = 'ARM';
+        } else {
+          const compatible = md.pitchMode === 'MCP SPD' || md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+          if (!compatible) {
+            sound.warn();
+            toast(`<b>N1</b> — not compatible with ${md.pitchMode || 'the current pitch mode'}. A/T remains in ${md.atMode || 'ARM'}.`, 'warn', 2800);
+            return;
+          }
+          md.atMode = 'N1';
+        }
         break;
-      case 'speed':
-        md.speed = true; md.n1 = false; md.lvlchg = false; md.vnav = false;
+      }
+      case 'speed': {
+        if (!m.at) { sound.warn(); toast('<b>SPEED</b> — A/T ARM switch is OFF.', 'warn', 2200); return; }
+        if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') {
+          sound.warn();
+          toast('<b>SPEED</b> — MCP speed mode is not compatible with VNAV. Deselect VNAV first.', 'warn', 2800);
+          return;
+        }
+        md.atMode = md.atMode === 'MCP SPD' ? 'ARM' : 'MCP SPD';
         break;
-      case 'vnav':
-        md.vnav = true; md.speed = false; md.n1 = false; md.lvlchg = false;
-        md.altHld = false; md.vsMode = false; md.app = false;
+      }
+      case 'vnav': {
+        const active = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+        if (active) {
+          fallbackPitch();
+        } else {
+          if (md.gsCaptured) { sound.warn(); toast('<b>VNAV</b> — terminated by glideslope capture.', 'warn', 2400); return; }
+          md.pitchMode = 'VNAV PTH';
+          md.altHoldAlt = null;
+          md.vsArmed = false;
+          md.pitchArmed = keepGsArmed(null);
+          if (m.at) md.atMode = 'FMC SPD';
+        }
         break;
-      case 'lvlchg':
-        md.lvlchg = true; md.speed = false; md.n1 = false; md.vnav = false;
-        md.vsMode = false; md.altHld = false; md.app = false;
+      }
+      case 'lvlchg': {
+        if (md.gsCaptured) { sound.warn(); toast('<b>LVL CHG</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
+        if (md.pitchMode === 'MCP SPD') {
+          fallbackPitch();
+        } else {
+          if (m.at && md.atMode !== 'MCP SPD' && md.atMode !== 'FMC SPD' && md.atMode !== 'N1') {
+            m.spd = clamp(Math.round(sim.ias), 100, 340);
+          }
+          md.pitchMode = 'MCP SPD';
+          md.altHoldAlt = null;
+          md.vsArmed = false;
+          md.pitchArmed = keepGsArmed(null);
+          if (m.at) {
+            if (m.alt > sim.alt + 50) md.atMode = 'N1';
+            else if (m.alt < sim.alt - 50) md.atMode = 'RETARD';
+            else md.atMode = 'MCP SPD';
+          }
+        }
         break;
-      case 'vsMode':
-        md.vsMode = true; md.vnav = false; md.lvlchg = false; md.altHld = false; md.app = false;
+      }
+      case 'vsMode': {
+        if (md.pitchMode === 'G/S') { sound.warn(); toast('<b>V/S</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
+        if (md.pitchMode === 'V/S') {
+          fallbackPitch();
+        } else {
+          const holdingSelected = md.pitchMode === 'ALT HOLD' && md.altHoldMCP != null && md.altHoldMCP === m.alt && !md.vsArmed;
+          if (holdingSelected) {
+            sound.warn();
+            toast('<b>V/S</b> — inhibited while ALT HOLD is active at the selected altitude. Select a new MCP altitude first.', 'warn', 3200);
+            return;
+          }
+          md.pitchMode = 'V/S';
+          md.altHoldAlt = null;
+          md.vsArmed = false;
+          md.pitchArmed = keepGsArmed(null);
+          m.vs = roundVs(sim.vs);
+          if (m.at && md.atMode !== 'N1' && md.atMode !== 'FMC SPD') md.atMode = 'MCP SPD';
+        }
         break;
-      case 'altHld':
-        md.altHld = true; md.vnav = false; md.lvlchg = false; md.vsMode = false; md.app = false;
+      }
+      case 'altHld': {
+        if (md.pitchMode === 'ALT HOLD') {
+          const holdingSelected = md.altHoldMCP != null && md.altHoldMCP === m.alt;
+          if (!holdingSelected) fallbackPitch();
+          else { sound.click(); renderMCP(); renderDisplays(); return; }
+        } else {
+          if (md.gsCaptured) { sound.warn(); toast('<b>ALT HLD</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
+          const atSelected = Math.abs(sim.alt - selectedAltTrue()) <= 50;
+          md.altHoldAlt = atSelected ? selectedAltTrue() : Math.round(sim.alt / 10) * 10;
+          md.altHoldMCP = atSelected ? m.alt : null;
+          md.vnavAltMCP = null;
+          md.pitchMode = 'ALT HOLD';
+          if (md.pitchArmed === 'V/S') md.pitchArmed = null;
+          md.vsArmed = false;
+          if (m.at) md.atMode = 'MCP SPD';
+        }
         break;
-      case 'hdgSel':
-        md.hdgSel = !md.hdgSel;
-        if (md.hdgSel) { md.lnav = false; md.app = false; }
+      }
+      case 'hdgSel': {
+        if (md.rollMode === 'HDG SEL') fallbackRoll();
+        else {
+          md.rollMode = 'HDG SEL';
+          if (md.rollArmed === 'LNAV') md.rollArmed = null;
+        }
         break;
-      case 'lnav':
-        md.lnav = !md.lnav;
-        if (md.lnav) { md.hdgSel = false; md.app = false; }
+      }
+      case 'lnav': {
+        if (md.rollMode === 'LNAV') fallbackRoll();
+        else {
+          if (distanceToActiveLeg() > 3) {
+            sound.warn();
+            toast('<b>LNAV</b> — engagement criteria not met: more than 3 NM from the active route.', 'warn', 2800);
+            return;
+          }
+          md.rollMode = 'LNAV';
+          if (md.rollArmed === 'LNAV') md.rollArmed = null;
+        }
         break;
-      case 'app':
-        md.app = !md.app;
-        if (md.app) { md.lnav = false; md.hdgSel = false; }
+      }
+      case 'vorloc': {
+        if (!ilsTuned) {
+          sound.warn();
+          toast('<b>VOR LOC</b> — tune NAV1 to ILS 109.75 and set CRS 212 first.', 'warn', 2800);
+          return;
+        }
+        if (md.vorloc || (md.rollMode === 'VOR/LOC' && !md.app)) {
+          md.vorloc = false;
+          if (md.rollMode === 'VOR/LOC') {
+            md.rollMode = apOn ? 'CWS R' : null;
+            md.locCaptured = false;
+          }
+          if (!md.app && md.rollArmed === 'VOR/LOC') md.rollArmed = null;
+        } else {
+          md.app = false;
+          md.vorloc = true;
+          if (!md.locCaptured) md.rollArmed = 'VOR/LOC';
+          if (md.pitchArmed === 'G/S' && !md.gsCaptured) md.pitchArmed = null;
+        }
         break;
-      case 'cmdA':
-        if (md.cmdA) md.cmdA = false;
-        else { md.cmdA = true; md.cmdB = false; md.cws = false; }
+      }
+      case 'app': {
+        if (!ilsTuned) {
+          sound.warn();
+          toast('<b>APP</b> — tune NAV1 to ILS 109.75 and set CRS 212 first.', 'warn', 2800);
+          return;
+        }
+        if (md.locCaptured && md.gsCaptured) {
+          sound.click();
+          toast('<b>APP</b> — localizer and glideslope already captured.', 'info', 2200);
+          renderMCP(); renderDisplays();
+          return;
+        }
+        if (md.app) {
+          md.app = false;
+          if (!md.locCaptured && md.rollArmed === 'VOR/LOC') md.rollArmed = null;
+          if (!md.gsCaptured && md.pitchArmed === 'G/S') md.pitchArmed = null;
+        } else {
+          md.vorloc = false;
+          md.app = true;
+          if (!md.locCaptured) md.rollArmed = 'VOR/LOC';
+          if (!md.gsCaptured) md.pitchArmed = 'G/S';
+        }
         break;
-      case 'cmdB':
-        if (md.cmdB) md.cmdB = false;
-        else { md.cmdB = true; md.cmdA = false; md.cws = false; }
+      }
+      case 'cmdA': {
+        if (md.cmdA) {
+          md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
+          sound.warn();
+          toast('<b>Autopilot</b> — disengaged. Flight director guidance remains.', 'info', 2200);
+        } else if (md.cmdB) {
+          if (md.app || md.locCaptured) { md.cmdA = true; }
+          else { md.cmdA = true; md.cmdB = false; }
+          md.cws = false; md.cwsSide = null;
+        } else {
+          md.cmdA = true; md.cmdB = false; md.cws = false; md.cwsSide = null;
+        }
         break;
+      }
+      case 'cmdB': {
+        if (md.cmdB) {
+          md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
+          sound.warn();
+          toast('<b>Autopilot</b> — disengaged. Flight director guidance remains.', 'info', 2200);
+        } else if (md.cmdA) {
+          if (md.app || md.locCaptured) { md.cmdB = true; }
+          else { md.cmdB = true; md.cmdA = false; }
+          md.cws = false; md.cwsSide = null;
+        } else {
+          md.cmdB = true; md.cmdA = false; md.cws = false; md.cwsSide = null;
+        }
+        break;
+      }
       case 'cws':
-        md.cws = !md.cws;
-        if (md.cws) { md.cmdA = false; md.cmdB = false; }
+      case 'cwsB': {
+        const side = key === 'cws' ? 'A' : 'B';
+        if (md.cws && md.cwsSide === side) {
+          md.cws = false; md.cwsSide = null;
+        } else {
+          md.cmdA = false; md.cmdB = false;
+          md.cws = true; md.cwsSide = side;
+        }
         break;
+      }
       default:
         return;
     }
-    ensureMcpFallbacks();
     sound.click();
     renderMCP();
+    renderDisplays();
   }
 
   function stopIdentPlayback() {
@@ -1971,9 +2737,25 @@
       const btn = e.target.closest('button');
       if (!btn) return;
       if (btn.id === 'mcpAt') {
-        state.mcp.at = !state.mcp.at;
+        const m = state.mcp, md = m.modes;
+        m.at = !m.at;
+        if (!m.at) {
+          md.atMode = '';
+          sim.manualN1 = sim.n1;
+        } else if (md.pitchMode === 'MCP SPD') {
+          if (m.alt > sim.alt + 50) md.atMode = 'N1';
+          else if (m.alt < sim.alt - 50) md.atMode = 'RETARD';
+          else md.atMode = 'MCP SPD';
+        } else if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') {
+          md.atMode = 'FMC SPD';
+        } else if (md.pitchMode === 'V/S' || md.pitchMode === 'ALT HOLD' || md.pitchMode === 'ALT ACQ' || md.pitchMode === 'G/S') {
+          md.atMode = 'MCP SPD';
+        } else {
+          md.atMode = 'ARM';
+        }
         sound.click();
         renderMCP();
+        renderDisplays();
         return;
       }
       if (btn.dataset.mcp) pressMcpMode(btn.dataset.mcp);
@@ -2314,27 +3096,14 @@
       sim.t += dt / 1000;
       tickGear(dt);
       tickFlaps(dt);
+      tickFlight(dt);
     }
     if (now - sim.lastDisplay >= 45) {
       sim.lastDisplay = now;
-      const t = sim.t;
-      sim.hdg = START_HDG + Math.sin(t / 7.3) * 0.55 + Math.sin(t / 2.1) * 0.12;
-      sim.ias = START_IAS + Math.sin(t / 4.3) * 1.4 + Math.sin(t / 1.35) * 0.35;
-      // Fly the 064° leg toward BESTI at 238 kt GS and about 1,285 fpm, leveling at BESTI
-      // (4000 ft) after 3.4 NM / 51 s. The snapshot is stationary once BESTI is reached.
-      const advance = Math.min(BESTI_DIST, (t * BESTI_GS) / 3600);
-      sim.adv = advance;
-      sim.besti = Math.max(0, BESTI_DIST - advance);
-      sim.dme = START_DME + (BESTI_DME - START_DME) * (advance / BESTI_DIST);
-      sim.alt = Math.max(START_MCP_ALT, START_ALT - (START_ALT - START_MCP_ALT) * (advance / BESTI_DIST));
-      sim.dispHdg = sim.hdg;
-      sim.dispIas = sim.ias;
-      sim.dispAlt = sim.alt;
-      sim.dispDme = sim.dme;
-      sim.dispBesti = sim.besti;
       renderPFD();
       renderND();
       renderDU();
+      renderMCP();
     }
     requestAnimationFrame(tick);
   }

@@ -197,7 +197,8 @@
                 <span class="mcp-cap">HEADING</span>
               </div>
               <div class="mcp-btn-stack">
-                <button class="mcp-btn" data-mcp="app" type="button" title="Approach">APP</button>
+                <button class="mcp-btn" data-mcp="vorloc" type="button" title="VOR/LOC arm or engage">VOR LOC</button>
+                <button class="mcp-btn" data-mcp="app" type="button" title="Approach arm LOC and G/S">APP</button>
               </div>
             </div>
             <div class="mcp-col">
@@ -223,7 +224,8 @@
             <div class="mcp-col mcp-col-ap">
               <button class="mcp-btn lit" data-mcp="cmdA" type="button" title="Autopilot command A">CMD A</button>
               <button class="mcp-btn" data-mcp="cmdB" type="button" title="Autopilot command B">CMD B</button>
-              <button class="mcp-btn" data-mcp="cws" type="button" title="Control wheel steering">CWS A</button>
+              <button class="mcp-btn" data-mcp="cws" type="button" title="Control wheel steering A">CWS A</button>
+              <button class="mcp-btn" data-mcp="cwsB" type="button" title="Control wheel steering B">CWS B</button>
             </div>
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
           </div>
@@ -248,9 +250,10 @@
             <div class="display-screen">
               <svg id="pfdSvg" viewBox="0 0 280 374" role="img" aria-label="Primary flight display" font-family="B612, monospace">
                 <defs>
-                  <linearGradient id="pfdSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b69bd"/><stop offset="1" stop-color="#2d93dd"/></linearGradient>
-                  <linearGradient id="pfdGnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a6824"/><stop offset="1" stop-color="#7d5017"/></linearGradient>
-                  <clipPath id="pfdAttClip"><rect x="52" y="28" width="176" height="238"/></clipPath>
+                  <linearGradient id="pfdSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#075dab"/><stop offset="1" stop-color="#2b8bd2"/></linearGradient>
+                  <linearGradient id="pfdGnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#916121"/><stop offset="1" stop-color="#704813"/></linearGradient>
+                  <clipPath id="pfdHorizonClip"><rect x="0" y="30" width="280" height="344"/></clipPath>
+                  <clipPath id="pfdAttClip"><rect x="52" y="30" width="176" height="236"/></clipPath>
                   <clipPath id="pfdSpdClip"><rect x="20" y="34" width="42" height="230"/></clipPath>
                   <clipPath id="pfdAltClip"><rect x="210" y="34" width="40" height="230"/></clipPath>
                   <clipPath id="pfdVsClip"><rect x="258" y="34" width="22" height="230"/></clipPath>
@@ -259,36 +262,26 @@
                 <rect width="280" height="374" fill="#020406"/>
 
                 <!-- Full-screen artificial horizon, as on the 737 MAX -->
-                <rect x="0" y="0" width="280" height="138" fill="url(#pfdSky)"/>
-                <rect x="0" y="138" width="280" height="236" fill="url(#pfdGnd)"/>
-                <line x1="0" y1="138" x2="280" y2="138" stroke="#f4f8fb" stroke-width="1.2" opacity=".95"/>
+                <g clip-path="url(#pfdHorizonClip)">
+                  <g id="pfdHorizon" transform="translate(140 138) rotate(0) translate(0 0)">
+                    <rect x="-300" y="-600" width="880" height="600" fill="url(#pfdSky)"/>
+                    <rect x="-300" y="0" width="880" height="600" fill="url(#pfdGnd)"/>
+                    <line x1="-300" y1="0" x2="580" y2="0" stroke="#f4f8fb" stroke-width="1.25" opacity=".95"/>
+                    <g id="pitchLadder" stroke="#f4f8fb" stroke-width="1.05" fill="none"></g>
+                  </g>
+                </g>
 
-                <!-- Attitude symbology -->
+                <!-- Fixed bank scale, flight director bars and airplane symbol -->
                 <g clip-path="url(#pfdAttClip)">
-                  <g id="pitchLadder" stroke="#f4f8fb" stroke-width="1.05" fill="none"></g>
-                  <g stroke="#f4f8fb" fill="none" opacity=".9">
-                    <path d="M 67.3 96 A 84 84 0 0 1 212.7 96" stroke-width="1.15"/>
-                    <line x1="75.0" y1="100.5" x2="67.3" y2="96.0" stroke-width="1.5"/>
-                    <line x1="84.8" y1="82.8" x2="80.6" y2="78.6" stroke-width="1"/>
-                    <line x1="102.5" y1="73.0" x2="98.0" y2="65.3" stroke-width="1.5"/>
-                    <line x1="113.3" y1="64.7" x2="111.3" y2="59.1" stroke-width="1"/>
-                    <line x1="126.5" y1="61.2" x2="125.4" y2="55.3" stroke-width="1"/>
-                    <line x1="153.5" y1="61.2" x2="154.6" y2="55.3" stroke-width="1"/>
-                    <line x1="166.7" y1="64.7" x2="168.7" y2="59.1" stroke-width="1"/>
-                    <line x1="177.5" y1="73.0" x2="182.0" y2="65.3" stroke-width="1.5"/>
-                    <line x1="195.2" y1="82.8" x2="199.4" y2="78.6" stroke-width="1"/>
-                    <line x1="205.0" y1="100.5" x2="212.7" y2="96.0" stroke-width="1.5"/>
+                  <g id="pfdBankScale" stroke="#f4f8fb" fill="#f4f8fb"></g>
+                  <path id="pfdBankPointer" d="M140 48 L146 60 L134 60 Z" fill="#f4f8fb" stroke="#04070a" stroke-width=".8"/>
+                  <g id="fdPitchBar" transform="translate(0 138)" stroke="#ff4fe8" stroke-width="2.05" fill="none" stroke-linecap="round">
+                    <line x1="74" y1="0" x2="127" y2="0"/>
+                    <line x1="153" y1="0" x2="206" y2="0"/>
                   </g>
-                  <polygon points="140,51 134,62 146,62" fill="#f4f8fb" stroke="#04070a" stroke-width=".8"/>
-
-                  <!-- Flight director command bars -->
-                  <g stroke="#ff4fe8" stroke-width="2.05" fill="none" stroke-linecap="round">
-                    <line x1="140" y1="70" x2="140" y2="214"/>
-                    <line x1="74" y1="138" x2="127" y2="138"/>
-                    <line x1="153" y1="138" x2="206" y2="138"/>
+                  <g id="fdRollBar" transform="translate(0 0)" stroke="#ff4fe8" stroke-width="2.05" fill="none" stroke-linecap="round">
+                    <line x1="140" y1="58" x2="140" y2="218"/>
                   </g>
-
-                  <!-- Fixed aircraft symbol: black with white outline -->
                   <g fill="#05080b" stroke="#f4f8fb" stroke-width="1.45" stroke-linejoin="round">
                     <rect x="84" y="135.4" width="43" height="5.2" rx="1"/>
                     <rect x="153" y="135.4" width="43" height="5.2" rx="1"/>
@@ -299,20 +292,21 @@
 
                 <!-- ILS deviation scales (shown when the ILS is tuned) -->
                 <g id="pfdIlsScale" fill="none" stroke="#f4f8fb" stroke-width="1.15" style="display:none">
-                  <circle cx="88" cy="258" r="2.1"/><circle cx="102" cy="258" r="2.1"/><circle cx="116" cy="258" r="2.1"/>
-                  <circle cx="164" cy="258" r="2.1"/><circle cx="178" cy="258" r="2.1"/><circle cx="192" cy="258" r="2.1"/>
-                  <circle cx="204" cy="180" r="2.1"/><circle cx="204" cy="192" r="2.1"/>
-                  <circle cx="204" cy="218" r="2.1"/><circle cx="204" cy="230" r="2.1"/>
+                  <circle cx="98" cy="258" r="2.1"/><circle cx="112" cy="258" r="2.1"/><circle cx="126" cy="258" r="2.1"/>
+                  <circle cx="154" cy="258" r="2.1"/><circle cx="168" cy="258" r="2.1"/><circle cx="182" cy="258" r="2.1"/>
+                  <circle cx="204" cy="170" r="2.1"/><circle cx="204" cy="186" r="2.1"/>
+                  <circle cx="204" cy="218" r="2.1"/><circle cx="204" cy="234" r="2.1"/>
                 </g>
-                <g id="pfdIlsDev" fill="#ff4fe8" stroke="#05080b" stroke-width=".7" style="display:none">
-                  <path d="M140 253 l5 5 -5 5 -5 -5z"/>
-                  <path d="M204 199 l5 5 -5 5 -5 -5z"/>
+                <g id="pfdIlsDev" style="display:none">
+                  <g id="pfdLocPtr"><path d="M140 253 l4.5 5 -4.5 5 -4.5 -5z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
+                  <g id="pfdGsPtr"><path d="M204 197 l5 4.5 -5 4.5 -5 -4.5z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
                 </g>
 
                 <!-- Airspeed tape -->
                 <rect x="20" y="34" width="42" height="230" fill="#7d8791" opacity=".56"/>
                 <g clip-path="url(#pfdSpdClip)">
                   <g id="speedTapeTicks" font-size="10.4" font-weight="700" fill="#f4f8fb"></g>
+                  <path id="pfdSpeedTrend" d="" fill="none" stroke="#46ff86" stroke-width="1.5" stroke-linecap="round"/>
                   <g id="spdBugMcp" transform="translate(0 0)"><path d="M62 132 l-8 3 v6 l8 3z" fill="#ff4ff0" stroke="#1b0a1e" stroke-width=".6"/></g>
                   <g id="spdBugVref" transform="translate(0 0)"><path d="M20 132 l8 3 v6 l-8 3z" fill="#46ff86" stroke="#06180d" stroke-width=".6"/></g>
                 </g>
@@ -330,10 +324,10 @@
                   <g id="altBug" transform="translate(0 0)"><path d="M250 132 l7 3 v6 l-7 3z" fill="#ff4ff0" stroke="#1b0a1e" stroke-width=".6"/></g>
                 </g>
                 <line x1="210" y1="34" x2="210" y2="264" stroke="#f4f8fb" stroke-width="1" opacity=".75"/>
-                <rect x="206" y="35" width="44" height="17" rx="1.5" fill="#05080c" opacity=".88"/>
+                <rect id="pfdSelAltBox" x="206" y="35" width="44" height="17" rx="1.5" fill="#05080c" opacity=".88"/>
                 <text id="pfdSelAlt" x="228" y="48" fill="#ff4ff0" font-size="12.5" font-weight="700" text-anchor="middle">4000</text>
                 <path d="M200 128 l-10 10 10 10z" fill="#05080c" stroke="#f4f8fb" stroke-width="1.6" stroke-linejoin="round"/>
-                <rect x="200" y="121" width="48" height="34" rx="2" fill="#05080c" stroke="#f4f8fb" stroke-width="1.8"/>
+                <rect id="pfdAltBox" x="200" y="121" width="48" height="34" rx="2" fill="#05080c" stroke="#f4f8fb" stroke-width="1.8"/>
                 <text id="pfdAlt" x="224" y="146" fill="#f4f8fb" font-size="17.5" font-weight="700" text-anchor="middle">5250</text>
 
                 <!-- Vertical speed -->
@@ -349,6 +343,7 @@
                     <text x="256" y="50.5">6</text><text x="256" y="84.5">2</text><text x="256" y="112.5">1</text>
                     <text x="256" y="168.5">1</text><text x="256" y="196.5">2</text><text x="256" y="230.5">6</text>
                   </g>
+                  <g id="pfdVsBug" transform="translate(0 138)" style="display:none"><line x1="258" y1="0" x2="265" y2="0" stroke="#ff4ff0" stroke-width="2"/></g>
                   <g id="pfdVsPtr" transform="translate(0 0)"><path d="M278 133 L264 138 L278 143z" fill="#f4f8fb"/></g>
                 </g>
 
@@ -365,10 +360,11 @@
                   <circle cx="140" cy="388" r="112" fill="none" stroke="#e9f1f8" stroke-width="1.25" opacity=".9"/>
                   <g id="hdgTapeTicks" stroke="#f4f8fb" fill="#f4f8fb" font-size="7.3" font-weight="700"></g>
                   <g id="pfdHdgBug" transform="rotate(0 140 388)"><polygon points="140,266 147,277 133,277" fill="#ff4ff0" stroke="#05080c" stroke-width=".7"/></g>
+                  <polygon points="140,263 134,273 146,273" fill="#f4f8fb"/>
                 </g>
 
                 <!-- Heading readout and status strip -->
-                <text x="110" y="347" fill="#4bd8ff" font-size="7.5" font-weight="700" text-anchor="end">HDG</text>
+                <text x="112" y="347" fill="#4bd8ff" font-size="6.8" font-weight="700" text-anchor="end">SEL HDG</text>
                 <text x="170" y="347" fill="#4bd8ff" font-size="7.5" font-weight="700">MAG</text>
                 <rect x="115" y="333" width="50" height="21" rx="2" fill="#05080c" stroke="#f4f8fb" stroke-width="1.3"/>
                 <text id="pfpHdg" x="140" y="348.5" fill="#f4f8fb" font-size="14" font-weight="700" text-anchor="middle">064</text>
@@ -377,15 +373,22 @@
                 <text id="pfdRa" x="272" y="367" fill="#dbe7f1" font-size="8.5" text-anchor="end">RA ---</text>
 
                 <!-- Flight mode annunciator -->
-                <g font-size="9.6" font-weight="700" text-anchor="middle">
-                  <rect x="0" y="0" width="280" height="28" fill="#0a1926" opacity=".82"/>
-                  <line x1="70" y1="3" x2="70" y2="25" stroke="#42627a" opacity=".7"/>
-                  <line x1="140" y1="3" x2="140" y2="25" stroke="#42627a" opacity=".7"/>
-                  <line x1="210" y1="3" x2="210" y2="25" stroke="#42627a" opacity=".7"/>
-                  <text id="fmaAt" x="35" y="19" fill="#46ff86">SPEED</text>
-                  <text id="fmaRoll" x="105" y="19" fill="#46ff86">HDG SEL</text>
-                  <text id="fmaPitch" x="175" y="19" fill="#46ff86">V/S</text>
-                  <text id="fmaAp" x="245" y="19" fill="#46ff86">CMD A</text>
+                <g font-weight="700" text-anchor="middle">
+                  <rect x="0" y="0" width="280" height="32" fill="#0a1926" opacity=".88"/>
+                  <line x1="70" y1="2" x2="70" y2="30" stroke="#42627a" opacity=".7"/>
+                  <line x1="140" y1="2" x2="140" y2="30" stroke="#42627a" opacity=".7"/>
+                  <line x1="210" y1="2" x2="210" y2="30" stroke="#42627a" opacity=".7"/>
+                  <rect id="fmaHlAt" x="3" y="2" width="64" height="15" rx="1.5" fill="none" stroke="#46ff86" stroke-width="1" style="display:none"/>
+                  <rect id="fmaHlRoll" x="73" y="2" width="64" height="15" rx="1.5" fill="none" stroke="#46ff86" stroke-width="1" style="display:none"/>
+                  <rect id="fmaHlPitch" x="143" y="2" width="64" height="15" rx="1.5" fill="none" stroke="#46ff86" stroke-width="1" style="display:none"/>
+                  <rect id="fmaHlAp" x="213" y="2" width="64" height="15" rx="1.5" fill="none" stroke="#46ff86" stroke-width="1" style="display:none"/>
+                  <text id="fmaAt" x="35" y="13" fill="#46ff86" font-size="8.8">MCP SPD</text>
+                  <text id="fmaRoll" x="105" y="13" fill="#46ff86" font-size="8.8">HDG SEL</text>
+                  <text id="fmaPitch" x="175" y="13" fill="#46ff86" font-size="8.8">V/S</text>
+                  <text id="fmaAp" x="245" y="13" fill="#46ff86" font-size="8.8">CMD</text>
+                  <text id="fmaRollArmed" x="105" y="25" fill="#f4f8fb" font-size="7.8"></text>
+                  <text id="fmaPitchArmed" x="175" y="25" fill="#f4f8fb" font-size="7.8"></text>
+                  <text id="fmaAp2" x="245" y="25" fill="#f4f8fb" font-size="7.8"></text>
                 </g>
               </svg>
             </div>
