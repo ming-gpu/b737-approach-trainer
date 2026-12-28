@@ -17,11 +17,11 @@ python3 -m http.server 4173
 
 ## Scenario
 
-Example approach: **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, dusk. The trainer starts at the point where the approach checklist begins: the chart's QNH-switch fix **EH594**, on the 064° leg to BESTI.
+Example approach: **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, in low grey overcast / fog. The trainer starts at the point where the approach checklist begins: the chart's QNH-switch fix **EH594**, on the 064° leg to BESTI.
 
-- STAR IPTAS 2F: IAF `IPTAS` FL070 → `EH582` FL060 → `EH594` (switch to QNH) → `BESTI` MNM 4000 → `GILIV` 10.2 EHO, 2000 ft → `EH567` FAF 6.1 EHO, 2000 ft.
+- STAR IPTAS 2F: IAF `IPTAS` FL070 → `EH582` FL060 → `EH594` (switch to QNH) → `BESTI` MNM 4000 → `GILIV` 10.2 EHO, 2000 ft → `EH567` FAF 6.1 EHO, 2000 ft → `EH584` 4.0 EHO → `RWY 21`.
 - Trainer start: **EH594**, 3.4 NM before `BESTI`, **5100 ft AMSL on QNH 1008**, **210 KIAS**, heading **064° MAG**. This is a CDO snapshot on an approximately 3° path to cross BESTI at 4000 ft; the chart does not publish a spot altitude at EH594.
-- Initial flight state: GS ≈ 238 kt, VS -1200 fpm, MCP `210 / 064 / 4000 / -1200`, HDG SEL and V/S engaged. Both altimeters start at **STD** (about 5250 ft pressure altitude) because the first checklist action is the QNH switch; NAV1 113.60 / CRS 080, flaps 5, gear up, speed brake DOWN, autobrake OFF, start switches FLT, landing lights OFF, transponder STBY.
+- Initial flight state: GS ≈ 238 kt, VS -1200 fpm, MCP `210 / 064 / 4000 / -1200`, HDG SEL and V/S engaged. Both altimeters start at **STD** (about 5250 ft pressure altitude) because the first checklist action is the QNH switch; NAV1 113.60 / CRS 080, flaps 5, gear up, speed brake DOWN, autobrake OFF, start switches FLT, landing lights OFF, transponder **ALT**. The transponder is airborne and reporting altitude; `STBY` would be wrong here, and the approach checklist selects `TA/RA`.
 - Localizer `EHO` 109.750 MHz, final approach track / CRS 212° MAG, DME required (EHO CH34Y). FAF `EH567` at 6.1 DME EHO, 2000 ft AMSL.
 - QNH 1008 hPa (training value), VREF 148 kt (Flaps 30).
 - Procedure references: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21) and EH ENR 1.7, AIRAC AMDT 11-2026. Boeing 737 FCOM NP.21 says the approach procedure normally starts at transition level and is completed before the IAF; operator SOPs differ, and this trainer uses the EHEH QNH-switch fix as the start of the checklist. This is an unofficial training aid — always use current official charts and your operator's procedures for real flight.
@@ -46,7 +46,7 @@ Interaction:
 
 - **Knobs** (BARO CAPT/F/O, CRS, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag vertically, scroll, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking either EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH.
 - **Landing gear**: click the lever or drag it up/down. Transit takes about 2 seconds; the three green lights follow.
-- **Flaps**: drag the lever along the nine-detent gate, click a detent label, or focus the lever and use arrow keys.
+- **Flaps**: drag the lever along the nine-detent gate, click a detent label, or focus the lever and use arrow keys. The lever selects the detent immediately, while the surfaces, analog gauge and EIS flap pointer travel with realistic hydraulic delay. Normal system B timing is modelled at 25 s full travel (`UP`↔`40`) and 11 s `UP`↔`1`, consistent with the 737 maintenance-manual 11–14 s check; detent changes in between are proportioned to that travel. The approach checklist completes only after the flaps actually settle at 30 or 40.
 - **Speed brake**: click to toggle ARMED/DOWN, drag through ARMED to FLIGHT DETENT, click a detent label, or use arrow keys.
 - **Engine start switches**: click to toggle CONT/FLT, drag through all four positions, or use arrow keys/wheel. Selecting GRD runs the starter sound and springs back to OFF.
 - **Switches and buttons**: click landing lights, MCP mode buttons, NAV XFER/IDENT, and transponder modes.
@@ -56,7 +56,7 @@ Interaction:
 The three main displays follow the 737 MAX 8 layout:
 
 - **PFD**: FMA columns, full-screen attitude, translucent speed / altitude / vertical-speed tapes, ILS deviation scales, and the bottom compass arc with heading bug.
-- **ND**: heading-up map with compass arc, range rings, solid magenta STAR legs, active waypoint data, ILS course arrow when tuned, and NAV / CRS / DME / NEXT blocks.
+- **ND**: heading-up 10 NM map centered on the airplane; all published route points (`IPTAS`, `EH582`, `EH594`, `BESTI`, `GILIV`, `EH567`, `EH584`, `RWY21`) are drawn at their chart positions with solid magenta route legs, active-next waypoint data, range rings, compass arc, ILS course arrow when tuned, and NAV / CRS / DME / NEXT blocks.
 - **Engine display (EIS)**: N1, EGT and N2 arcs with digital readouts, fuel flow, oil pressure / temperature / quantity, vibration, flap position dial, and fuel quantity.
 
 The center-panel standby instrument (ISFD) is omitted to keep the unofficial trainer compact and single-screen.
@@ -71,7 +71,7 @@ At 1920×1080 (and typical 1080p browser viewports) the cockpit keeps its fixed 
 
 Below 820 px the fixed 1320×840 cockpit becomes a compact single-screen portrait board — no tabs and no scrolling. The whole panel set stays visible in one viewport:
 
-- slim runway scene strip
+- slim low-overcast strip
 - Forward Overhead (P5): landing lights + engine start side by side
 - EFIS CAPT and F/O BARO panels, with the six-column MCP underneath
 - Main Instruments: PFD, ND and engine display (EIS) in one row

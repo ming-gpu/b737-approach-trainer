@@ -41,6 +41,7 @@
   const START_DME = 9.9;
   const START_VS = -1200;
   const START_MCP_ALT = 4000;
+  const VAR_DEG = 3; // chart magnetic variation, 3°E (2025)
   const WIND_DIR = 250;
   const WIND_SPD = 12;
   const BESTI_DIST = 3.4; // EH594 to BESTI on 064° MAG
@@ -48,6 +49,14 @@
   const BESTI_GS = 238; // 210 KIAS in the descent, with wind 250°/12 nearly aft on 064°
   const FLAP_VALUES = [0, 1, 2, 5, 10, 15, 25, 30, 40];
   const FLAP_LABELS = ['UP', '1', '2', '5', '10', '15', '25', '30', '40'];
+  // Normal hydraulic flap transit with engine pumps: UP<->1 is 11-14 s
+  // (737 maintenance manual operational check) and full UP<->40 is about 25 s.
+  const FLAP_STEP_SECONDS = [11, 1, 2, 2, 2, 3, 2, 2];
+  const FLAP_TRAVEL_STOPS = FLAP_STEP_SECONDS.reduce((acc, sec) => {
+    acc.push(acc[acc.length - 1] + sec);
+    return acc;
+  }, [0]);
+  const FLAP_TRAVEL_TOTAL = FLAP_TRAVEL_STOPS[FLAP_TRAVEL_STOPS.length - 1];
   const AB_POSITIONS = ['OFF', '1', '2', '3', 'MAX', 'RTO'];
   const START_POSITIONS = ['GRD', 'OFF', 'CONT', 'FLT'];
   const SB_POSITIONS = ['DOWN', 'ARMED', 'FLT'];
@@ -55,9 +64,69 @@
   const QNH_MIN = 980;
   const QNH_MAX = 1045;
 
+  // Navigation display map: 10 NM range, heading-up, airplane symbol fixed at the map centre.
+  const ND_CX = 123;
+  const ND_CY = 180;
+  const ND_SCALE = 12; // px per NM
+
   const flapsLabel = (v) => (v === 0 ? 'UP' : String(v));
   const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'DOWN' ? 'DOWN' : 'FLIGHT DETENT');
   const vrefFor = (flaps) => (flaps >= 40 ? 146 : 148);
+
+  const flapIndexForValue = (v) => Math.max(0, FLAP_VALUES.indexOf(Number(v)));
+  const flapTravelFor = (v) => FLAP_TRAVEL_STOPS[flapIndexForValue(v)];
+
+  function flapIndexForTravel(travel) {
+    const t = clamp(travel, 0, FLAP_TRAVEL_TOTAL);
+    for (let i = 0; i < FLAP_TRAVEL_STOPS.length - 1; i++) {
+      const a = FLAP_TRAVEL_STOPS[i], b = FLAP_TRAVEL_STOPS[i + 1];
+      if (t <= b + 1e-9) return i + (t - a) / (b - a);
+    }
+    return FLAP_VALUES.length - 1;
+  }
+
+  function flapSettled(s = state) {
+    return Math.abs(s.flapPos - flapTravelFor(s.flaps)) < 1e-4;
+  }
+
+  // Digital flap indication steps through detents as the surfaces pass them.
+  function flapDisplayIndex(s = state) {
+    const actual = flapIndexForTravel(s.flapPos);
+    const rising = flapTravelFor(s.flaps) >= s.flapPos;
+    return rising ? Math.floor(actual + 1e-6) : Math.ceil(actual - 1e-6);
+  }
+
+  function flapDisplayValue(s = state) {
+    return FLAP_VALUES[clamp(flapDisplayIndex(s), 0, FLAP_VALUES.length - 1)];
+  }
+
+  // Full IPTAS 2F arrival / ILS X RWY 21 routing, in NM east/north relative to EH594.
+  // Courses are magnetic as published; VAR_DEG converts them to true geometry.
+  function routeStep(from, magneticCourse, distNm) {
+    const rad = ((magneticCourse + VAR_DEG) * Math.PI) / 180;
+    return { x: from.x + Math.sin(rad) * distNm, y: from.y + Math.cos(rad) * distNm };
+  }
+
+  const ROUTE_POINTS = (() => {
+    const eh594 = { x: 0, y: 0 };
+    const eh582 = routeStep(eh594, 269, 5.3); // reciprocal of EH582 -> EH594 089°
+    const iptas = routeStep(eh582, 283, 3.6); // reciprocal of IPTAS -> EH582 103°
+    const besti = routeStep(eh594, 64, 3.4);
+    const giliv = routeStep(besti, 122, 5.0);
+    const eh567 = routeStep(giliv, 212, 4.1);
+    const eh584 = routeStep(eh567, 212, 2.1);
+    const rwy21 = routeStep(eh584, 212, 3.8);
+    return [
+      { id: 'IPTAS', name: 'IPTAS', alt: 'FL070', pos: iptas, label: { dx: -7, dy: 2.5, anchor: 'end' } },
+      { id: 'EH582', name: 'EH582', alt: 'FL060', pos: eh582, label: { dx: -7, dy: 2.5, anchor: 'end' } },
+      { id: 'EH594', name: 'EH594', pos: eh594, label: { dx: 8, dy: -2, anchor: 'start' } },
+      { id: 'BESTI', name: 'BESTI', alt: '4000', pos: besti, label: { dx: 8, dy: 2.5, anchor: 'start' } },
+      { id: 'GILIV', name: 'GILIV', alt: '2000', pos: giliv, label: { dx: 8, dy: -2, anchor: 'start' } },
+      { id: 'EH567', name: 'EH567', pos: eh567, label: { dx: 8, dy: 2.5, anchor: 'start' } },
+      { id: 'EH584', name: 'EH584', pos: eh584, label: { dx: -7, dy: -2.5, anchor: 'end' } },
+      { id: 'RWY21', name: 'RWY21', pos: rwy21, label: { dx: -7, dy: 2.5, anchor: 'end' } }
+    ];
+  })();
 
   /* ------------------------------------------------------------------------
      Checklist checks (single source of truth)
@@ -67,7 +136,7 @@
     nav: (s) => s.nav.active === ILS_FREQ && s.nav.crs === ILS_CRS && s.nav.identified === true,
     autobrake: (s) => s.autobrake === '3',
     gear: (s) => s.gear.position === 'down' && s.gear.handle === 'down',
-    flaps: (s) => s.flaps === 30 || s.flaps === 40,
+    flaps: (s) => (s.flaps === 30 || s.flaps === 40) && flapSettled(s),
     speedbrake: (s) => s.speedbrake === 'ARMED',
     start: (s) => s.start.eng1 === 'CONT' && s.start.eng2 === 'CONT',
     lights: (s) => s.lights.left === true && s.lights.right === true,
@@ -79,7 +148,7 @@
     start: (s) => s.start.eng1 + '|' + s.start.eng2,
     speedbrake: (s) => s.speedbrake,
     gear: (s) => s.gear.handle + '|' + s.gear.position,
-    flaps: (s) => String(s.flaps)
+    flaps: (s) => s.flaps + '|' + (flapSettled(s) ? 'settled' : 'moving')
   };
 
   /* ------------------------------------------------------------------------
@@ -117,8 +186,8 @@
     {
       id: 'flaps', control: 'flaps', label: 'FLAPS', expect: '30 or 40',
       title: 'Flaps', focusExpect: 'Flaps 30 or 40 for landing',
-      instruction: 'Move the flap lever to 30 or 40. Drag the lever along the nine-detent gate, click a detent label, or use the arrow keys on the lever.',
-      hint: 'Flaps 30 is the planned setting for this approach. Click the 30 detent under the gate, or drag the flap lever right.',
+      instruction: 'Move the flap lever to 30 or 40. Drag the lever along the nine-detent gate, click a detent label, or use the arrow keys on the lever. Wait for the flaps to finish travelling before the item completes.',
+      hint: 'Flaps 30 is the planned setting for this approach. Click the 30 detent under the gate, or drag the flap lever right. Flap travel takes several seconds: watch the flap gauge and EIS pointer move, then settle at 30.',
       done: 'Flaps set for landing.'
     },
     {
@@ -145,8 +214,8 @@
     {
       id: 'transponder', control: 'transponder', label: 'TRANSPONDER', expect: 'TA/RA',
       title: 'Transponder', focusExpect: 'Mode selector TA/RA',
-      instruction: 'Turn the transponder mode selector to TA/RA. Click the knob to cycle modes, click a mode label, or drag and scroll.',
-      hint: 'TA/RA is the last mode. Click the TA/RA label beside the knob, or click the knob three times.',
+      instruction: 'The transponder is in ALT for the flight. Turn the mode selector to TA/RA for the approach. Click the knob to cycle modes, click a mode label, or drag and scroll.',
+      hint: 'TA/RA is the last mode. Click the TA/RA label beside the knob, or click the knob twice from ALT.',
       done: 'Transponder set to TA/RA.'
     }
   ];
@@ -176,8 +245,8 @@
     {
       id: 'flaps', control: 'flaps', label: 'FLAPS', expect: 'Verify 30 or 40',
       title: 'Flaps', focusExpect: 'Lever at 30 or 40',
-      instruction: 'Verify the flap lever is at 30 or 40. Click the lever — or this checklist row — to confirm.',
-      hint: 'The flap lever should sit on 30 or 40. Click the flap lever itself once to verify it without changing the detent.',
+      instruction: 'Verify the flap lever is at 30 or 40 and the flaps have settled at the selected detent. Click the lever — or this checklist row — to confirm.',
+      hint: 'The flap lever should sit on 30 or 40 and the flap gauge pointer should be stationary. Click the flap lever itself once to verify it without changing the detent.',
       done: 'Flaps verified for landing.'
     }
   ];
@@ -190,7 +259,7 @@
     start: 'both engine start switches must be in CONT',
     speedbrake: 'the speed brake lever must be in ARMED',
     gear: 'lower the gear and wait for three green',
-    flaps: 'set the flaps to 30 or 40'
+    flaps: 'set the flaps to 30 or 40 and wait for flap travel to finish'
   };
 
   /* ------------------------------------------------------------------------
@@ -203,10 +272,11 @@
       autobrake: 'OFF',
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
       flaps: 5,
+      flapPos: flapTravelFor(5),
       speedbrake: 'DOWN',
       start: { eng1: 'FLT', eng2: 'FLT' },
       lights: { left: false, right: false },
-      transponder: 'STBY',
+      transponder: 'ALT',
       mcp: {
         spd: START_IAS, hdg: START_HDG, alt: START_MCP_ALT, vs: START_VS, at: true,
         modes: {
@@ -222,6 +292,7 @@
 
   const sim = {
     t: 0, hdg: START_HDG, ias: START_IAS, alt: START_ALT, dme: START_DME, besti: BESTI_DIST,
+    adv: 0,
     dispHdg: START_HDG, dispIas: START_IAS, dispAlt: START_ALT, dispDme: START_DME, dispBesti: BESTI_DIST,
     lastFrame: 0, lastDisplay: 0
   };
@@ -248,8 +319,9 @@
     'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
     'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
     'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'pfdIlsDev', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
-    'ndRoseTicks', 'ndRings', 'ndCourse', 'ndRoute', 'ndRouteLine', 'ndGiliv', 'ndFreq', 'ndCrs', 'ndDme',
-    'ndWpt', 'ndWptName', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind', 'ndWindArrow',
+    'ndRoseTicks', 'ndRings', 'ndCourse', 'ndRoute', 'ndRouteLine', 'ndRoutePoints',
+    'ndFreq', 'ndCrs', 'ndDme',
+    'ndWpt', 'ndWptName', 'ndWptAlt', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind', 'ndWindArrow',
     'ndHdgTop', 'ndHdgBug',
     'eng1Gauge', 'eng2Gauge', 'egt1Gauge', 'egt2Gauge', 'n2_1Gauge', 'n2_2Gauge',
     'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
@@ -467,11 +539,11 @@
     }
     dom.hdgTapeTicks.innerHTML = hdgTicks;
 
-    // ND range rings.
-    dom.ndRings.innerHTML = [88, 176].map((r) => `<circle cx="123" cy="268" r="${r}"/>`).join('');
+    // ND range rings: 5 and 10 NM at 12 px/NM.
+    dom.ndRings.innerHTML = [60, 120].map((r) => `<circle cx="${ND_CX}" cy="${ND_CY}" r="${r}"/>`).join('');
 
     // ND compass arc (heading-up, rotated in renderND).
-    const cx = 123, cy = 268, R = 232;
+    const cx = ND_CX, cy = ND_CY, R = 144;
     let rose = '';
     for (let h = 0; h < 360; h += 5) {
       const a = (h * Math.PI) / 180;
@@ -488,6 +560,19 @@
       }
     }
     dom.ndRoseTicks.innerHTML = rose;
+
+    // ND route waypoint symbols and labels. The active next waypoint is drawn
+    // separately by #ndWpt so its distance readout can follow it.
+    const routePts = ROUTE_POINTS.map((wp) => {
+      const lbl = wp.label;
+      const sym = wp.id === 'RWY21'
+        ? `<path d="M-4.4 -2.5 H4.4 M-4.4 2.5 H4.4 M-1.5 -2.5 V2.5 M1.5 -2.5 V2.5" fill="none" stroke="#ff58e6" stroke-width="1.05"/>`
+        : `<path d="M0 -4 L1.2 -1.2 L4 0 L1.2 1.2 L0 4 L-1.2 1.2 L-4 0 L-1.2 -1.2Z" fill="#ff58e6" stroke="#ff7bea" stroke-width=".65"/>`;
+      return `<g class="nd-wp" data-wp="${wp.id}">${sym}<text class="nd-wp-label" x="${lbl.dx}" y="${lbl.dy}" text-anchor="${lbl.anchor}" fill="#ff7bea" font-size="8.1" font-weight="700" stroke="#020406" stroke-width="1.5" paint-order="stroke">${wp.name}</text></g>`;
+    }).join('');
+    dom.ndRoutePoints.innerHTML = routePts;
+    dom.wpGroups = {};
+    $$('.nd-wp', dom.ndRoutePoints).forEach((g) => { dom.wpGroups[g.dataset.wp] = g; });
 
     // Engine display gauges.
     dom.eng1Gauge.innerHTML = gaugeHtml(ENG_GAUGES[0]);
@@ -553,7 +638,7 @@
     dom.speedTapeTicks.innerHTML = spd;
     const spdBugY = clamp(138 - (state.mcp.spd - ias) * SPD_PX, 34, 264);
     dom.spdBugMcp.setAttribute('transform', `translate(0 ${(spdBugY - 138).toFixed(1)})`);
-    const vrefY = clamp(138 - (vrefFor(state.flaps) - ias) * SPD_PX, 34, 264);
+    const vrefY = clamp(138 - (vrefFor(flapDisplayValue()) - ias) * SPD_PX, 34, 264);
     dom.spdBugVref.setAttribute('transform', `translate(0 ${(vrefY - 138).toFixed(1)})`);
     dom.pfdIas.textContent = String(Math.round(ias));
     dom.pfdSelSpd.textContent = pad(state.mcp.spd, 3);
@@ -605,8 +690,9 @@
     const ra = alt - 74; // EHEH elevation
     dom.pfdRa.textContent = ra > 2500 ? 'RA ---' : `RA ${Math.max(0, roundTo(ra, 10))}`;
     dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
-    dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(state.flaps)}`;
-    dom.pfdVref.textContent = `VREF ${vrefFor(state.flaps)}`;
+    const flapVal = flapDisplayValue();
+    dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(flapVal)}`;
+    dom.pfdVref.textContent = `VREF ${vrefFor(flapVal)}`;
     const ilsReady = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified;
     if (dom.pfdIlsDev) dom.pfdIlsDev.style.display = ilsReady ? '' : 'none';
     if (dom.pfdIlsScale) dom.pfdIlsScale.style.display = ilsReady ? '' : 'none';
@@ -617,18 +703,26 @@
     dom.pfpHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
   }
 
+  function activeNextWaypoint() {
+    if (sim.dispBesti > 0.05) {
+      return { wp: ROUTE_POINTS.find((p) => p.id === 'BESTI'), dist: sim.dispBesti };
+    }
+    return { wp: ROUTE_POINTS.find((p) => p.id === 'GILIV'), dist: 5.0 };
+  }
+
   function renderND() {
     const hdg = sim.dispHdg;
     const n = state.nav, md = state.mcp.modes;
     const tas = Math.round(sim.dispIas * 1.077);
     const gs = tas + 12;
-    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 123 268)`);
+    const trueHdgRad = ((hdg + VAR_DEG) * Math.PI) / 180;
+    const sinT = Math.sin(trueHdgRad), cosT = Math.cos(trueHdgRad);
+    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
     const courseVisible = n.active === ILS_FREQ && n.crs === ILS_CRS;
     dom.ndCourse.style.display = courseVisible ? '' : 'none';
-    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} 123 268)`);
-    if (dom.ndRoute) dom.ndRoute.setAttribute('transform', `rotate(${(-(hdg - START_HDG)).toFixed(2)} 123 268)`);
+    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
     if (dom.ndHdgBug) {
-      dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} 123 268)`);
+      dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
       dom.ndHdgBug.style.display = md.hdgSel && !md.app ? '' : 'none';
     }
     dom.ndFreq.textContent = n.active;
@@ -636,7 +730,6 @@
     dom.ndDme.textContent = sim.dispDme.toFixed(1);
     dom.ndGs.textContent = `GS ${gs}`;
     dom.ndTas.textContent = `TAS ${tas}`;
-    dom.ndNext.textContent = `BESTI ${sim.dispBesti.toFixed(1)} NM`;
     dom.ndProc.textContent = (courseVisible && n.identified) ? 'ILS X' : 'IPTAS 2F';
     dom.ndMode.textContent = md.app ? 'APP' : md.lnav ? 'LNAV' : md.hdgSel ? 'HDG SEL' : 'ROLL';
     dom.ndHdgTop.textContent = pad(mod(Math.round(hdg), 360), 3);
@@ -645,21 +738,37 @@
     const windRel = mod(WIND_DIR - hdg, 360);
     if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windRel - 47.7).toFixed(1)} 186.5 10)`);
 
-    // Active STAR leg: EH594 -> BESTI -> GILIV. Heading-up frame, 17.6 px/NM
-    // (10 NM range). At the start BESTI is 3.4 NM ahead and GILIV lies 5.0 NM
-    // beyond it on 122°.
-    const toBesti = sim.dispBesti;
-    const NM = 17.6;
-    const bestiY = 268 - toBesti * NM;
-    const delta = ((122 - START_HDG) * Math.PI) / 180;
-    const gilivX = 123 + Math.sin(delta) * 5 * NM;
-    const gilivY = bestiY - Math.cos(delta) * 5 * NM;
-    dom.ndRouteLine.setAttribute('points', `123,268 123,${bestiY.toFixed(1)} ${gilivX.toFixed(1)},${gilivY.toFixed(1)}`);
-    dom.ndWpt.setAttribute('transform', `translate(123 ${bestiY.toFixed(1)})`);
-    dom.ndWpt.style.opacity = toBesti < 0.05 ? '0' : '1';
-    dom.ndWptName.textContent = 'BESTI';
-    dom.ndWptDme.textContent = `${toBesti.toFixed(1)} NM`;
-    dom.ndGiliv.setAttribute('transform', `translate(${gilivX.toFixed(1)} ${gilivY.toFixed(1)})`);
+    // Heading-up moving map. All published approach waypoints are projected from
+    // their chart geometry in NM relative to EH594; the aircraft moves along the
+    // 064° leg toward BESTI then holds while the runway remains in view.
+    const acRad = ((64 + VAR_DEG) * Math.PI) / 180;
+    const acX = Math.sin(acRad) * sim.adv;
+    const acY = Math.cos(acRad) * sim.adv;
+    const project = (p) => {
+      const rx = p.x - acX, ry = p.y - acY;
+      const right = rx * cosT - ry * sinT;
+      const forward = rx * sinT + ry * cosT;
+      return { x: ND_CX + right * ND_SCALE, y: ND_CY - forward * ND_SCALE };
+    };
+    const next = activeNextWaypoint();
+    const activeId = next.wp.id;
+    const routePts = [];
+    ROUTE_POINTS.forEach((wp) => {
+      const s = project(wp.pos);
+      routePts.push(`${s.x.toFixed(1)},${s.y.toFixed(1)}`);
+      const g = dom.wpGroups && dom.wpGroups[wp.id];
+      if (g) {
+        g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
+        g.style.display = wp.id === activeId ? 'none' : '';
+      }
+    });
+    dom.ndRouteLine.setAttribute('points', routePts.join(' '));
+    const activePos = project(next.wp.pos);
+    dom.ndWpt.setAttribute('transform', `translate(${activePos.x.toFixed(1)} ${activePos.y.toFixed(1)})`);
+    dom.ndWptName.textContent = next.wp.name;
+    if (dom.ndWptAlt) dom.ndWptAlt.textContent = next.wp.alt || '';
+    dom.ndWptDme.textContent = `${next.dist.toFixed(1)} NM`;
+    dom.ndNext.textContent = `${next.wp.name} ${next.dist.toFixed(1)} NM`;
     dom.hudDme.textContent = `DME EHO ${sim.dispDme.toFixed(1)}`;
   }
 
@@ -701,9 +810,9 @@
     dom.ff1.textContent = ff1.toFixed(2);
     dom.ff2.textContent = ff2.toFixed(2);
 
-    dom.duFlaps.textContent = flapsLabel(state.flaps);
-    const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
-    const rot = (idx * 315) / (FLAP_VALUES.length - 1) - 90;
+    const flapIdx = flapIndexForTravel(state.flapPos);
+    dom.duFlaps.textContent = flapsLabel(flapDisplayValue());
+    const rot = (flapIdx * 315) / (FLAP_VALUES.length - 1) - 90;
     if (dom.duFlapPtr) dom.duFlapPtr.setAttribute('transform', `rotate(${rot.toFixed(1)} 184 320)`);
   }
 
@@ -854,18 +963,36 @@
     dom.sbDownLabel.classList.toggle('active', sb === 'DOWN');
     dom.sbFltLabel.classList.toggle('active', sb === 'FLT');
 
-    // Flaps
-    const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
-    dom.flapHandle.style.setProperty('--flap-pos', ((idx / (FLAP_VALUES.length - 1)) * 100).toFixed(3));
-    dom.flapHandle.setAttribute('aria-valuenow', String(idx));
+    // Flaps: lever/selected detent (the surfaces and gauges follow state.flapPos)
+    const selIdx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
+    dom.flapHandle.style.setProperty('--flap-pos', ((selIdx / (FLAP_VALUES.length - 1)) * 100).toFixed(3));
+    dom.flapHandle.setAttribute('aria-valuenow', String(selIdx));
     dom.flapHandle.setAttribute('aria-valuetext', `Flaps ${flapsLabel(state.flaps)}`);
     dom.flapReadout.textContent = flapsLabel(state.flaps);
-    if (dom.flapGaugeValue) dom.flapGaugeValue.textContent = flapsLabel(state.flaps);
+    $$('.flap-detent', dom.flapDetents).forEach((b) => b.classList.toggle('active', Number(b.dataset.flap) === state.flaps));
+    renderFlapIndication();
+  }
+
+  function renderFlapIndication() {
+    const actualIdx = flapIndexForTravel(state.flapPos);
+    const moving = !flapSettled(state);
+    const displayed = flapDisplayValue();
+    if (dom.flapGaugeValue) dom.flapGaugeValue.textContent = flapsLabel(displayed);
     if (dom.flapNeedle) {
-      const angle = -125 + (idx / (FLAP_VALUES.length - 1)) * 250;
+      const angle = -125 + (actualIdx / (FLAP_VALUES.length - 1)) * 250;
       dom.flapNeedle.setAttribute('transform', `rotate(${angle.toFixed(1)} 80 84)`);
     }
-    $$('.flap-detent', dom.flapDetents).forEach((b) => b.classList.toggle('active', Number(b.dataset.flap) === state.flaps));
+    dom.duFlaps.textContent = flapsLabel(displayed);
+    if (dom.duFlapPtr) {
+      const rot = (actualIdx * 315) / (FLAP_VALUES.length - 1) - 90;
+      dom.duFlapPtr.setAttribute('transform', `rotate(${rot.toFixed(1)} 184 320)`);
+    }
+    if (dom.pfdFlaps) dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(displayed)}`;
+    if (dom.pfdVref) dom.pfdVref.textContent = `VREF ${vrefFor(displayed)}`;
+    const gaugePanel = dom.flapNeedle && dom.flapNeedle.closest('.flap-gauge-panel');
+    if (gaugePanel) gaugePanel.classList.toggle('moving', moving);
+    const flapSection = dom.flapHandle && dom.flapHandle.closest('.flap-section');
+    if (flapSection) flapSection.classList.toggle('moving', moving);
   }
 
   function renderControls() {
@@ -910,7 +1037,7 @@
       case 'nav': return `${s.nav.active} · ${pad(s.nav.crs, 3)}°${s.nav.identified ? ' · ID' : ''}`;
       case 'autobrake': return s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
-      case 'flaps': return `FLAPS ${flapsLabel(s.flaps)}`;
+      case 'flaps': return flapSettled(s) ? `FLAPS ${flapsLabel(s.flaps)}` : `FLAPS ${flapsLabel(flapDisplayValue(s))} · TRANSIT`;
       case 'speedbrake': return speedbrakeLabel(s.speedbrake);
       case 'start': return `E1 ${s.start.eng1} · E2 ${s.start.eng2}`;
       case 'lights': return `L ${s.lights.left ? 'ON' : 'OFF'} · R ${s.lights.right ? 'ON' : 'OFF'}`;
@@ -1108,7 +1235,7 @@
       { name: 'NAV', val: `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
       { name: 'AUTOBRAKE', val: s.autobrake, ok: s.autobrake !== 'OFF' },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
-      { name: 'FLAPS', val: flapsLabel(s.flaps), ok: s.flaps === 30 || s.flaps === 40 },
+      { name: 'FLAPS', val: flapSettled(s) ? flapsLabel(s.flaps) : `${flapsLabel(flapDisplayValue(s))}·TRANSIT`, ok: (s.flaps === 30 || s.flaps === 40) && flapSettled(s) },
       { name: 'SPD BRAKE', val: speedbrakeLabel(s.speedbrake), ok: s.speedbrake === 'ARMED' },
       { name: 'START', val: `${s.start.eng1}/${s.start.eng2}`, ok: CHECKS.start(s) },
       { name: 'LIGHTS', val: `L ${s.lights.left ? 'ON' : 'OFF'} R ${s.lights.right ? 'ON' : 'OFF'}`, ok: CHECKS.lights(s) },
@@ -1415,7 +1542,7 @@
     clearToasts();
     state = freshState();
     guided = newGuided();
-    sim.t = 0; sim.hdg = START_HDG; sim.ias = START_IAS; sim.alt = START_ALT; sim.dme = START_DME; sim.besti = BESTI_DIST;
+    sim.t = 0; sim.hdg = START_HDG; sim.ias = START_IAS; sim.alt = START_ALT; sim.dme = START_DME; sim.besti = BESTI_DIST; sim.adv = 0;
     sim.dispHdg = START_HDG; sim.dispIas = START_IAS; sim.dispAlt = START_ALT; sim.dispDme = START_DME; sim.dispBesti = BESTI_DIST;
     sim.lastFrame = 0; sim.lastDisplay = 0;
     syncModeButtons();
@@ -1711,6 +1838,22 @@
     state.flaps = v;
     sound.lever();
     handleChange();
+  }
+
+  function tickFlaps(dt) {
+    const target = flapTravelFor(state.flaps);
+    if (Math.abs(state.flapPos - target) < 1e-6) return;
+    const step = dt / 1000;
+    if (state.flapPos < target) state.flapPos = Math.min(target, state.flapPos + step);
+    else state.flapPos = Math.max(target, state.flapPos - step);
+    const settled = Math.abs(state.flapPos - target) < 1e-6;
+    if (settled) {
+      state.flapPos = target;
+      sound.clunk();
+      handleChange();
+    } else {
+      renderFlapIndication();
+    }
   }
 
   function setSpeedbrake(pos, opts) {
@@ -2170,6 +2313,7 @@
     if (dt > 0) {
       sim.t += dt / 1000;
       tickGear(dt);
+      tickFlaps(dt);
     }
     if (now - sim.lastDisplay >= 45) {
       sim.lastDisplay = now;
@@ -2179,6 +2323,7 @@
       // Fly the 064° leg toward BESTI at 238 kt GS and about 1,285 fpm, leveling at BESTI
       // (4000 ft) after 3.4 NM / 51 s. The snapshot is stationary once BESTI is reached.
       const advance = Math.min(BESTI_DIST, (t * BESTI_GS) / 3600);
+      sim.adv = advance;
       sim.besti = Math.max(0, BESTI_DIST - advance);
       sim.dme = START_DME + (BESTI_DME - START_DME) * (advance / BESTI_DIST);
       sim.alt = Math.max(START_MCP_ALT, START_ALT - (START_ALT - START_MCP_ALT) * (advance / BESTI_DIST));
