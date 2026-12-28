@@ -26,14 +26,24 @@
   /* ------------------------------------------------------------------------
      Scenario constants
      ------------------------------------------------------------------------ */
-  // Scenario: Eindhoven (EHEH) ILS X RWY 21 — LOC 109.750 EHO, final track 212° MAG.
+  // Scenario: Eindhoven (EHEH) IPTAS 2F arrival, ILS X RWY 21 — LOC 109.750 EHO, final track 212° MAG.
   // Chart reference: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21), DME required (EHO CH34Y).
+  // The STAR QNH switch fix is EH594. The trainer starts there, with STD still set,
+  // on the 064° leg to BESTI (3.4 NM ahead, MNM 4000 ft AMSL), 5100 ft AMSL at 210 KIAS.
   const TARGET_QNH = 1008;
   const ILS_FREQ = '109.75';
   const ILS_IDENT = 'EHO';
   const ILS_CRS = 212;
   const FAF_DME = 6.1; // EH567, 2000 ft AMSL at 6.1 DME EHO
-  const INITIAL_HDG = 212;
+  const START_HDG = 64;
+  const START_IAS = 210;
+  const START_ALT = 5100;
+  const START_DME = 9.9;
+  const START_VS = -1200;
+  const START_MCP_ALT = 4000;
+  const BESTI_DIST = 3.4; // EH594 to BESTI on 064° MAG
+  const BESTI_DME = 11.28; // approximate EHO DME at BESTI from chart geometry
+  const BESTI_GS = 238; // 210 KIAS in the descent, with wind 250°/12 nearly aft on 064°
   const FLAP_VALUES = [0, 1, 2, 5, 10, 15, 25, 30, 40];
   const FLAP_LABELS = ['UP', '1', '2', '5', '10', '15', '25', '30', '40'];
   const AB_POSITIONS = ['OFF', '1', '2', '3', 'MAX', 'RTO'];
@@ -77,8 +87,8 @@
     {
       id: 'baro', control: 'baro', label: 'ALTIMETERS', expect: 'QNH 1008 both',
       title: 'Altimeters', focusExpect: 'QNH 1008 hPa · CAPT and F/O',
-      instruction: 'Set both altimeter BARO knobs to 1008 hPa (QNH). Drag each knob down, scroll, or focus it and use the arrow keys. Clicking a knob pushes STD.',
-      hint: 'Both CAPT and F/O must match. Drag a knob down, scroll while hovering over it, or press the down arrow five times on each knob. If a readout says STD, rotate the knob to leave standard pressure and set QNH 1008.',
+      instruction: 'Both altimeters start at STD. At EH594 switch to QNH: set both altimeter BARO knobs to 1008 hPa. Drag each knob down, scroll, or focus it and use the arrow keys. Clicking a knob pushes STD.',
+      hint: 'Both CAPT and F/O must match and start at STD. Drag a knob down five steps, scroll down while hovering over it, or press the down arrow five times on each knob. If a readout says STD, rotate the knob to leave standard pressure and set QNH 1008.',
       done: 'Altimeters set to QNH 1008.'
     },
     {
@@ -186,7 +196,7 @@
      ------------------------------------------------------------------------ */
   function freshState() {
     return {
-      baro: { capt: 1013, fo: 1013, captStd: false, foStd: false, prevCapt: 1013, prevFo: 1013 },
+      baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: TARGET_QNH, prevFo: TARGET_QNH },
       nav: { active: '113.60', standby: '109.75', crs: 80, identified: false },
       autobrake: 'OFF',
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
@@ -196,10 +206,10 @@
       lights: { left: false, right: false },
       transponder: 'STBY',
       mcp: {
-        spd: 153, hdg: INITIAL_HDG, alt: 2400, vs: -700, at: true,
+        spd: START_IAS, hdg: START_HDG, alt: START_MCP_ALT, vs: START_VS, at: true,
         modes: {
-          n1: false, vnav: false, speed: true, lvlchg: false, lnav: false, hdgSel: false,
-          app: true, altHld: false, vsMode: false, cmdA: true, cmdB: false, cws: false
+          n1: false, vnav: false, speed: true, lvlchg: false, lnav: false, hdgSel: true,
+          app: false, altHld: false, vsMode: true, cmdA: true, cmdB: false, cws: false
         }
       }
     };
@@ -208,7 +218,11 @@
   let state = freshState();
   let guided = null; // replaced by resetRun()
 
-  const sim = { t: 0, hdg: INITIAL_HDG, ias: 176, alt: 2640, dme: 8.4, dispHdg: INITIAL_HDG, dispIas: 176, dispAlt: 2640, dispDme: 8.4, lastFrame: 0, lastDisplay: 0 };
+  const sim = {
+    t: 0, hdg: START_HDG, ias: START_IAS, alt: START_ALT, dme: START_DME, besti: BESTI_DIST,
+    dispHdg: START_HDG, dispIas: START_IAS, dispAlt: START_ALT, dispDme: START_DME, dispBesti: BESTI_DIST,
+    lastFrame: 0, lastDisplay: 0
+  };
 
   function newGuided() {
     return {
@@ -230,8 +244,9 @@
     'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
     'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs',
-    'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
-    'ndRoseTicks', 'ndRings', 'ndCourse', 'ndFreq', 'ndCrs', 'ndDme', 'ndWptDme', 'ndWpt',
+    'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'pfdIlsDev', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
+    'ndRoseTicks', 'ndRings', 'ndCourse', 'ndRoute', 'ndRouteLine', 'ndGiliv', 'ndFreq', 'ndCrs', 'ndDme',
+    'ndWpt', 'ndWptName', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind',
     'stbyIas', 'stbyAlt', 'stbyHdg',
     'eng1Gauge', 'eng2Gauge', 'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
     'gearHandle', 'gearLightNose', 'gearLightLeft', 'gearLightRight', 'gearStatus',
@@ -411,7 +426,7 @@
         <path d="${d}" fill="none" stroke="#27353f" stroke-width="5" stroke-linecap="round"/>
         <path id="${id}Arc" d="${d}" fill="none" stroke="#46ff86" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
         ${ticks}
-        <text id="${id}N1" x="${cxg}" y="${cyg + 10}" text-anchor="middle" font-family="B612, monospace" font-size="23" font-weight="700" fill="#fff">84</text>
+        <text id="${id}N1" x="${cxg}" y="${cyg + 10}" text-anchor="middle" font-family="B612, monospace" font-size="23" font-weight="700" fill="#fff">57</text>
         <text x="${cxg}" y="${cyg + 23}" text-anchor="middle" font-family="B612, monospace" font-size="8" fill="#8fa0b0">% N1</text>`;
     };
     dom.eng1Gauge.innerHTML = gaugeHtml(58, 'eng1');
@@ -471,27 +486,33 @@
     dom.spdBugVref.setAttribute('y2', vrefY.toFixed(1));
     dom.pfdIas.textContent = String(Math.round(ias));
 
-    // Altitude tape
+    // Altitude tape. The simulation stores true altitude; the displayed altitude follows
+    // the selected pressure setting (30 ft per hPa, standard-pressure = 1013 hPa).
+    const baroSelected = state.baro.captStd ? 1013 : state.baro.capt;
+    const indAlt = alt + (baroSelected - TARGET_QNH) * 30;
     let altTicks = '';
-    for (let v = Math.floor((alt - 250) / 100) * 100; v <= alt + 250; v += 100) {
+    for (let v = Math.floor((indAlt - 250) / 100) * 100; v <= indAlt + 250; v += 100) {
       if (v < 0) continue;
-      const y = 150 - (v - alt) * 0.42;
+      const y = 150 - (v - indAlt) * 0.42;
       if (y < 50 || y > 252) continue;
       altTicks += `<line x1="272" y1="${y.toFixed(1)}" x2="279" y2="${y.toFixed(1)}" stroke="#dfe8f0" stroke-width="1.1"/>`;
       altTicks += `<text x="268" y="${(y + 3.8).toFixed(1)}" text-anchor="end">${v}</text>`;
     }
     dom.altTapeTicks.innerHTML = altTicks;
-    const altBugY = clamp(150 - (state.mcp.alt - alt) * 0.42, 46, 256);
+    const altBugY = clamp(150 - (state.mcp.alt - indAlt) * 0.42, 46, 256);
     dom.altBug.setAttribute('y1', altBugY.toFixed(1));
     dom.altBug.setAttribute('y2', altBugY.toFixed(1));
-    dom.pfdAlt.textContent = String(roundTo(alt, 10));
+    dom.pfdAlt.textContent = String(roundTo(indAlt, 10));
     dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `QNH ${state.baro.capt}`;
     const vs = Math.round(state.mcp.vs);
     dom.pfdVs.textContent = (vs > 0 ? '+' : '') + vs;
-    dom.pfdRa.textContent = `RA ${Math.max(0, roundTo(alt - 160, 10))}`;
+    const ra = alt - 74; // EHEH elevation
+    dom.pfdRa.textContent = ra > 2500 ? 'RA ---' : `RA ${Math.max(0, roundTo(ra, 10))}`;
     dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
     dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(state.flaps)}`;
     dom.pfdVref.textContent = `VREF ${vrefFor(state.flaps)}`;
+    const ilsReady = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified;
+    if (dom.pfdIlsDev) dom.pfdIlsDev.style.display = ilsReady ? '' : 'none';
 
     // Heading tape
     let hdgTicks = '';
@@ -508,40 +529,58 @@
 
     // Standby instrument
     dom.stbyIas.textContent = String(Math.round(ias));
-    dom.stbyAlt.textContent = String(roundTo(alt, 10));
+    dom.stbyAlt.textContent = String(roundTo(indAlt, 10));
     dom.stbyHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
   }
 
   function renderND() {
     const hdg = sim.dispHdg;
+    const n = state.nav, md = state.mcp.modes;
+    const tas = Math.round(sim.dispIas * 1.077);
+    const gs = tas + 12;
     dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 123 256)`);
-    dom.ndCourse.setAttribute('transform', `rotate(${(state.nav.crs - hdg).toFixed(2)} 123 256)`);
-    dom.ndFreq.textContent = state.nav.active;
-    dom.ndCrs.textContent = `${pad(state.nav.crs, 3)}°`;
+    const courseVisible = n.active === ILS_FREQ && n.crs === ILS_CRS;
+    dom.ndCourse.style.display = courseVisible ? '' : 'none';
+    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} 123 256)`);
+    if (dom.ndRoute) dom.ndRoute.setAttribute('transform', `rotate(${(-(hdg - START_HDG)).toFixed(2)} 123 256)`);
+    dom.ndFreq.textContent = n.active;
+    dom.ndCrs.textContent = `${pad(n.crs, 3)}°`;
     dom.ndDme.textContent = sim.dispDme.toFixed(1);
-    // ND tracks distance to the FAF (EH567 at 6.1 DME EHO); the symbol slides down the
-    // course line as the aircraft closes on it.
-    const toFaf = Math.max(0, sim.dispDme - FAF_DME);
-    dom.ndWptDme.textContent = `${toFaf.toFixed(1)} NM`;
-    const wptY = 256 - clamp(toFaf * 18, 44, 132);
-    if (dom.ndWpt) dom.ndWpt.setAttribute('transform', `translate(0 ${(wptY - 183.5).toFixed(1)})`);
+    dom.ndGs.textContent = `GS ${gs}`;
+    dom.ndTas.textContent = `TAS ${tas}`;
+    dom.ndNext.textContent = `BESTI ${sim.dispBesti.toFixed(1)} NM`;
+    dom.ndProc.textContent = (courseVisible && n.identified) ? 'ILS X' : 'IPTAS 2F';
+    dom.ndMode.textContent = md.app ? 'APP' : md.lnav ? 'LNAV' : md.hdgSel ? 'HDG SEL' : 'ROLL';
+
+    // Active STAR leg: EH594 -> BESTI -> GILIV. Heading-up frame, 24 px/NM.
+    // At the start BESTI is 3.4 NM ahead and GILIV lies 5.0 NM beyond it on 122°.
+    const toBesti = sim.dispBesti;
+    const bestiY = 256 - toBesti * 24;
+    const gilivX = 123 + Math.sin((122 - START_HDG) * Math.PI / 180) * 5 * 24;
+    const gilivY = bestiY - Math.cos((122 - START_HDG) * Math.PI / 180) * 5 * 24;
+    dom.ndRouteLine.setAttribute('points', `123,256 123,${bestiY.toFixed(1)} ${gilivX.toFixed(1)},${gilivY.toFixed(1)}`);
+    dom.ndWpt.setAttribute('transform', `translate(123 ${bestiY.toFixed(1)})`);
+    dom.ndWpt.style.opacity = toBesti < 0.05 ? '0' : '1';
+    dom.ndWptName.textContent = 'BESTI';
+    dom.ndWptDme.textContent = `${toBesti.toFixed(1)} NM`;
+    dom.ndGiliv.setAttribute('transform', `translate(${gilivX.toFixed(1)} ${gilivY.toFixed(1)})`);
     dom.hudDme.textContent = `DME EHO ${sim.dispDme.toFixed(1)}`;
   }
 
   function renderDU() {
     const t = sim.t;
-    const n1a = 84.6 + Math.sin(t / 3.1) * 0.7 + Math.sin(t / 0.72) * 0.14;
-    const n1b = 84.3 + Math.sin(t / 3.4 + 1.2) * 0.7 + Math.sin(t / 0.67 + 0.5) * 0.14;
+    const n1a = 56.8 + Math.sin(t / 3.1) * 0.5 + Math.sin(t / 0.72) * 0.12;
+    const n1b = 56.5 + Math.sin(t / 3.4 + 1.2) * 0.5 + Math.sin(t / 0.67 + 0.5) * 0.12;
     dom.eng1Arc.setAttribute('stroke-dasharray', `${clamp(n1a, 0, 100).toFixed(1)} 100`);
     dom.eng2Arc.setAttribute('stroke-dasharray', `${clamp(n1b, 0, 100).toFixed(1)} 100`);
     dom.eng1N1.textContent = n1a.toFixed(1);
     dom.eng2N1.textContent = n1b.toFixed(1);
-    dom.egt1.textContent = String(Math.round(612 + Math.sin(t / 2.3) * 3));
-    dom.egt2.textContent = String(Math.round(608 + Math.sin(t / 2.6 + 0.8) * 3));
+    dom.egt1.textContent = String(Math.round(508 + Math.sin(t / 2.3) * 3));
+    dom.egt2.textContent = String(Math.round(504 + Math.sin(t / 2.6 + 0.8) * 3));
     dom.n2_1.textContent = (58.4 + Math.sin(t / 5.1) * 0.1).toFixed(1);
     dom.n2_2.textContent = (58.3 + Math.sin(t / 5.4 + 0.4) * 0.1).toFixed(1);
-    dom.ff1.textContent = (4.2 + Math.sin(t / 4.2) * 0.08).toFixed(2);
-    dom.ff2.textContent = (4.1 + Math.sin(t / 4.5 + 0.6) * 0.08).toFixed(2);
+    dom.ff1.textContent = (1.92 + Math.sin(t / 4.2) * 0.05).toFixed(2);
+    dom.ff2.textContent = (1.84 + Math.sin(t / 4.5 + 0.6) * 0.05).toFixed(2);
 
     dom.duFlaps.textContent = flapsLabel(state.flaps);
     const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
@@ -744,7 +783,7 @@
   function stateText(id) {
     const s = state;
     switch (id) {
-      case 'baro': return `C ${s.baro.capt} · F/O ${s.baro.fo}`;
+      case 'baro': return `C ${s.baro.captStd ? 'STD' : s.baro.capt} · F/O ${s.baro.foStd ? 'STD' : s.baro.fo}`;
       case 'nav': return `${s.nav.active} · ${pad(s.nav.crs, 3)}°${s.nav.identified ? ' · ID' : ''}`;
       case 'autobrake': return s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
@@ -942,7 +981,7 @@
     const s = state;
     const gearVal = s.gear.transit ? 'TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
     const tiles = [
-      { name: 'BARO', val: `${s.baro.capt}/${s.baro.fo}`, ok: CHECKS.baro(s) },
+      { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}/${s.baro.foStd ? 'STD' : s.baro.fo}`, ok: CHECKS.baro(s) },
       { name: 'NAV', val: `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
       { name: 'AUTOBRAKE', val: s.autobrake, ok: s.autobrake !== 'OFF' },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
@@ -985,11 +1024,11 @@
       dom.phaseSteps.innerHTML = `<div class="step active"><b>1</b>Approach</div><div class="step"><b>2</b>Landing</div>`;
       dom.sideEyebrow.textContent = 'PHASE 1 OF 2';
       dom.sideTitle.textContent = 'Approach checklist';
-      dom.sideSub.textContent = 'PF calls for the approach checklist. PM reads each item and sets or verifies the control.';
+      dom.sideSub.textContent = 'At EH594, the QNH-switch fix, PF calls for the approach checklist. PM reads each item and sets or verifies the control.';
       dom.progressCount.textContent = `${doneCount} / 9`;
       dom.progressLabel.textContent = 'complete';
       dom.progressFill.style.width = `${(doneCount / 9) * 100}%`;
-      dom.briefChips.innerHTML = '<span>EHEH · ILS X 21</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 148 kt</span>';
+      dom.briefChips.innerHTML = '<span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 148 kt</span>';
     } else {
       const verCount = LANDING_IDS.filter((id) => guided.verified[id]).length;
       dom.phaseSteps.innerHTML = `<div class="step done"><b>✓</b>Approach</div><div class="step ${guided.finished ? 'done' : 'active'}"><b>${guided.finished ? '✓' : '2'}</b>Landing</div>`;
@@ -999,7 +1038,7 @@
       dom.progressCount.textContent = `${verCount} / 4`;
       dom.progressLabel.textContent = 'verified';
       dom.progressFill.style.width = `${(verCount / 4) * 100}%`;
-      dom.briefChips.innerHTML = `<span>EHEH · ILS X 21</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF ${vrefFor(state.flaps)} kt</span>`;
+      dom.briefChips.innerHTML = `<span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF ${vrefFor(state.flaps)} kt</span>`;
     }
 
     dom.freeCard.hidden = !free;
@@ -1253,8 +1292,8 @@
     clearToasts();
     state = freshState();
     guided = newGuided();
-    sim.t = 0; sim.hdg = INITIAL_HDG; sim.ias = 176; sim.alt = 2640; sim.dme = 8.4;
-    sim.dispHdg = INITIAL_HDG; sim.dispIas = 176; sim.dispAlt = 2640; sim.dispDme = 8.4;
+    sim.t = 0; sim.hdg = START_HDG; sim.ias = START_IAS; sim.alt = START_ALT; sim.dme = START_DME; sim.besti = BESTI_DIST;
+    sim.dispHdg = START_HDG; sim.dispIas = START_IAS; sim.dispAlt = START_ALT; sim.dispDme = START_DME; sim.dispBesti = BESTI_DIST;
     sim.lastFrame = 0; sim.lastDisplay = 0;
     syncModeButtons();
     renderSoundBtn();
@@ -2012,14 +2051,19 @@
     if (now - sim.lastDisplay >= 45) {
       sim.lastDisplay = now;
       const t = sim.t;
-      sim.hdg = INITIAL_HDG + Math.sin(t / 7.3) * 0.55 + Math.sin(t / 2.1) * 0.12;
-      sim.ias = 176 + Math.sin(t / 4.3) * 1.4 + Math.sin(t / 1.35) * 0.35;
-      sim.alt = Math.max(145, 2640 - t * 11.2);
-      sim.dme = Math.max(0, 8.4 - t * 0.042);
+      sim.hdg = START_HDG + Math.sin(t / 7.3) * 0.55 + Math.sin(t / 2.1) * 0.12;
+      sim.ias = START_IAS + Math.sin(t / 4.3) * 1.4 + Math.sin(t / 1.35) * 0.35;
+      // Fly the 064° leg toward BESTI at 238 kt GS and about 1,285 fpm, leveling at BESTI
+      // (4000 ft) after 3.4 NM / 51 s. The snapshot is stationary once BESTI is reached.
+      const advance = Math.min(BESTI_DIST, (t * BESTI_GS) / 3600);
+      sim.besti = Math.max(0, BESTI_DIST - advance);
+      sim.dme = START_DME + (BESTI_DME - START_DME) * (advance / BESTI_DIST);
+      sim.alt = Math.max(START_MCP_ALT, START_ALT - (START_ALT - START_MCP_ALT) * (advance / BESTI_DIST));
       sim.dispHdg = sim.hdg;
       sim.dispIas = sim.ias;
       sim.dispAlt = sim.alt;
       sim.dispDme = sim.dme;
+      sim.dispBesti = sim.besti;
       renderPFD();
       renderND();
       renderDU();

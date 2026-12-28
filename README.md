@@ -17,12 +17,14 @@ python3 -m http.server 4173
 
 ## Scenario
 
-Example approach: **Eindhoven (EHEH), ILS X RWY 21**, dusk, final approach.
+Example approach: **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, dusk. The trainer starts at the point where the approach checklist begins: the chart's QNH-switch fix **EH594**, on the 064° leg to BESTI.
 
-- Localizer `EHO` 109.750 MHz, final approach track / CRS 212° MAG, DME required (EHO CH34Y).
-- FAF `EH567` at 6.1 DME EHO, 2000 ft AMSL. The trainer starts at 8.4 DME EHO, 2640 ft, 176 KIAS.
-- QNH 1008 hPa (training value), VREF 148 kt (Flaps 30), MCP 153 kt / heading 212 / 2400 ft / VS -700.
-- Procedure reference: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21), AIRAC AMDT 11-2026. This is an unofficial training aid — always use current official charts for real flight.
+- STAR IPTAS 2F: IAF `IPTAS` FL070 → `EH582` FL060 → `EH594` (switch to QNH) → `BESTI` MNM 4000 → `GILIV` 10.2 EHO, 2000 ft → `EH567` FAF 6.1 EHO, 2000 ft.
+- Trainer start: **EH594**, 3.4 NM before `BESTI`, **5100 ft AMSL on QNH 1008**, **210 KIAS**, heading **064° MAG**. This is a CDO snapshot on an approximately 3° path to cross BESTI at 4000 ft; the chart does not publish a spot altitude at EH594.
+- Initial flight state: GS ≈ 238 kt, VS -1200 fpm, MCP `210 / 064 / 4000 / -1200`, HDG SEL and V/S engaged. Both altimeters start at **STD** (about 5250 ft pressure altitude) because the first checklist action is the QNH switch; NAV1 113.60 / CRS 080, flaps 5, gear up, speed brake DOWN, autobrake OFF, start switches FLT, landing lights OFF, transponder STBY.
+- Localizer `EHO` 109.750 MHz, final approach track / CRS 212° MAG, DME required (EHO CH34Y). FAF `EH567` at 6.1 DME EHO, 2000 ft AMSL.
+- QNH 1008 hPa (training value), VREF 148 kt (Flaps 30).
+- Procedure references: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21) and EH ENR 1.7, AIRAC AMDT 11-2026. Boeing 737 FCOM NP.21 says the approach procedure normally starts at transition level and is completed before the IAF; operator SOPs differ, and this trainer uses the EHEH QNH-switch fix as the start of the checklist. This is an unofficial training aid — always use current official charts and your operator's procedures for real flight.
 
 ## Modes
 
