@@ -315,7 +315,9 @@
     n1: 56.8, manualN1: 56.8,
     fmcSpeed: 210, activeWp: START_WP_INDEX,
     nextDist: BESTI_DIST, dme: START_DME,
-    locDots: 0, locRate: 0, prevLocDots: 0, gsDots: 0, ilsAlong: 0,
+    locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
+    vnavPathAlt: START_ALT, vnavSlope: 0, vnavDots: 0,
+    prevWpDist: null, wpApproaching: false,
     cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0,
     altAlert: 'none', modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
     modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
@@ -327,7 +329,8 @@
       t: 0, x: 0, y: 0, alt: START_ALT, ias: START_IAS, iasRate: 0,
       hdg: START_HDG, roll: 0, pitch: 0.9, vs: START_VS, gs: 238, tas: 226, track: START_HDG,
       n1: 56.8, manualN1: 56.8, fmcSpeed: 210, activeWp: START_WP_INDEX,
-      nextDist: BESTI_DIST, dme: START_DME, locDots: 0, locRate: 0, prevLocDots: 0, gsDots: 0, ilsAlong: 0,
+      nextDist: BESTI_DIST, dme: START_DME, locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
+      vnavPathAlt: START_ALT, vnavSlope: 0, vnavDots: 0, prevWpDist: null, wpApproaching: false,
       cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
       modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
       modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
@@ -355,7 +358,7 @@
     'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
     'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'fdPitchBar', 'fdRollBar',
-    'pfdLocPtr', 'pfdGsPtr', 'pfdSelAltBox', 'pfdAltBox', 'pfdVsBug',
+    'pfdLocPtr', 'pfdGsPtr', 'pfdVnavPtr', 'pfdVnavScale', 'pfdVnavDev', 'pfdSelAltBox', 'pfdAltBox', 'pfdVsBug',
     'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
     'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
     'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'pfdIlsDev', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
@@ -543,20 +546,20 @@
     let ladder = '';
     for (let p = -30; p <= 30; p += 2.5) {
       if (p === 0) continue;
-      const y = -p * 3.6;
+      const y = -p * 3.6; // horizon-local y: 0 at horizon, negative above
       const absP = Math.abs(p);
       const major = Math.abs(p / 5 - Math.round(p / 5)) < 1e-6;
       if (!major) {
-        ladder += `<path d="M ${(140 - 5 - 8).toFixed(1)} ${y.toFixed(1)} H 135 M 145 ${y.toFixed(1)} H ${(140 + 5 + 8).toFixed(1)}" stroke-width=".85" opacity=".6"/>`;
+        ladder += `<path d="M ${(-5 - 8).toFixed(1)} ${y.toFixed(1)} H -5 M 5 ${y.toFixed(1)} H ${(5 + 8).toFixed(1)}" stroke-width=".85" opacity=".6"/>`;
         continue;
       }
       const len = absP === 10 || absP === 20 ? 32 : absP === 30 ? 22 : 20;
       const gap = 7;
-      ladder += `<path d="M ${140 - gap - len} ${y.toFixed(1)} H ${140 - gap} M ${140 + gap} ${y.toFixed(1)} H ${140 + gap + len}"/>`;
+      ladder += `<path d="M ${-gap - len} ${y.toFixed(1)} H ${-gap} M ${gap} ${y.toFixed(1)} H ${gap + len}"/>`;
       if (absP === 10 || absP === 20) {
         const label = String(absP);
-        ladder += `<text x="${140 + len + 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700">${label}</text>`;
-        ladder += `<text x="${140 - len - 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700" text-anchor="end">${label}</text>`;
+        ladder += `<text x="${len + 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700">${label}</text>`;
+        ladder += `<text x="${-len - 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700" text-anchor="end">${label}</text>`;
       }
     }
     dom.pitchLadder.innerHTML = ladder;
@@ -792,24 +795,36 @@
     dom.pfdVref.textContent = `VREF ${vrefFor(flapVal)}`;
     dom.pfdProc.textContent = (state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified) ? 'ILS X' : 'IPTAS 2F';
 
-    // ILS scales and deviation pointers.
+    // ILS and VNAV deviation scales and pointers. Both vertical scales share the
+    // same geometry (center y=202, 16 px per dot); the pointer centers on the scale
+    // when the aircraft is on the glideslope or VNAV path.
     const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    const vnavDriving = (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') && !md.gsCaptured;
+    const setPtrStyle = (path, full) => {
+      if (!path) return;
+      path.setAttribute('fill', full ? '#ff4fe8' : 'none');
+      path.setAttribute('stroke', full ? '#05080b' : '#ff4fe8');
+    };
     dom.pfdIlsScale.style.display = ilsTuned ? '' : 'none';
     dom.pfdIlsDev.style.display = ilsTuned ? '' : 'none';
+    dom.pfdVnavScale.style.display = (vnavDriving && !ilsTuned) ? '' : 'none';
+    dom.pfdVnavDev.style.display = vnavDriving ? '' : 'none';
+    dom.pfdLocPtr.style.display = ilsTuned ? '' : 'none';
+    dom.pfdGsPtr.style.display = (ilsTuned && !vnavDriving) ? '' : 'none';
     if (ilsTuned) {
       const loc = clamp(sim.locDots, -3, 3);
-      const gs = clamp(sim.gsDots, -2.5, 2.5);
       dom.pfdLocPtr.setAttribute('transform', `translate(${(loc * 14).toFixed(1)} 0)`);
-      dom.pfdGsPtr.setAttribute('transform', `translate(0 ${(gs * 16).toFixed(1)})`);
-      const locPath = dom.pfdLocPtr.querySelector('path');
-      const gsPath = dom.pfdGsPtr.querySelector('path');
-      const setPtrStyle = (path, full) => {
-        if (!path) return;
-        path.setAttribute('fill', full ? '#ff4fe8' : 'none');
-        path.setAttribute('stroke', full ? '#05080b' : '#ff4fe8');
-      };
-      setPtrStyle(locPath, Math.abs(sim.locDots) <= 2.5);
-      setPtrStyle(gsPath, Math.abs(sim.gsDots) <= 2.5);
+      setPtrStyle(dom.pfdLocPtr.querySelector('path'), Math.abs(sim.locDots) <= 2.5);
+      if (!vnavDriving) {
+        const gs = clamp(sim.gsDots, -2.5, 2.5);
+        dom.pfdGsPtr.setAttribute('transform', `translate(0 ${(gs * 16).toFixed(1)})`);
+        setPtrStyle(dom.pfdGsPtr.querySelector('path'), Math.abs(sim.gsDots) <= 2.5);
+      }
+    }
+    if (vnavDriving) {
+      const vd = clamp(sim.vnavDots || 0, -2.5, 2.5);
+      dom.pfdVnavPtr.setAttribute('transform', `translate(0 ${(vd * 16).toFixed(1)})`);
+      setPtrStyle(dom.pfdVnavPtr.querySelector('path'), Math.abs(sim.vnavDots || 0) <= 2.5);
     }
 
     // Heading arc, selected heading bug and selected heading readout.
@@ -1089,6 +1104,8 @@
     const lat = dx * rightX + dy * rightY;
     const ang = along > 1 ? (Math.atan2(lat, along) * 180) / Math.PI : (lat >= 0 ? 90 : -90);
     sim.ilsAlong = along;
+    sim.locLat = lat;
+    sim.locAng = ang;
     sim.locDots = clamp(-ang / 0.6, -3, 3);
     const dist = Math.max(0.1, along);
     const pathAlt = RUNWAY_ELEV + dist * Math.tan((3 * Math.PI) / 180) * 6076;
@@ -1098,54 +1115,119 @@
   }
 
   function updateRouteProgress() {
+    const last = ROUTE_POINTS.length - 1;
     let wp = ROUTE_POINTS[sim.activeWp];
     while (wp) {
       const d = Math.hypot(wp.pos.x - sim.x, wp.pos.y - sim.y);
-      if (d < 0.25 && sim.activeWp < ROUTE_POINTS.length - 1) {
+      const isLast = sim.activeWp >= last;
+      let passed = false;
+      if (!isLast) {
+        if (d < 0.18) passed = true;
+        else if (sim.wpApproaching && sim.prevWpDist != null && d > sim.prevWpDist + 0.00015) passed = true;
+      }
+      if (passed && sim.activeWp < last) {
         sim.activeWp += 1;
+        sim.prevWpDist = null;
+        sim.wpApproaching = false;
         wp = ROUTE_POINTS[sim.activeWp];
         continue;
       }
       sim.nextDist = d;
+      if (!isLast && d < 2.5) {
+        if (sim.prevWpDist != null && d < sim.prevWpDist - 0.0002) sim.wpApproaching = true;
+        sim.prevWpDist = d;
+      } else {
+        sim.prevWpDist = d;
+        if (d >= 2.5) sim.wpApproaching = false;
+      }
       break;
     }
     if (!wp) sim.nextDist = 0;
     sim.dme = Math.hypot(sim.x - EHO_REF.x, sim.y - EHO_REF.y);
   }
 
-  function lnavTargetHdg() {
-    const wp = ROUTE_POINTS[sim.activeWp];
-    if (!wp) return sim.hdg;
-    let target = wp;
-    const dist = Math.hypot(wp.pos.x - sim.x, wp.pos.y - sim.y);
-    if (sim.activeWp < ROUTE_POINTS.length - 1) {
-      const next = ROUTE_POINTS[sim.activeWp + 1];
-      const b1 = Math.atan2(wp.pos.x - sim.x, wp.pos.y - sim.y);
-      const b2 = Math.atan2(next.pos.x - wp.pos.x, next.pos.y - wp.pos.y);
-      const turnRad = Math.abs(angleDiff((b2 * 180) / Math.PI, (b1 * 180) / Math.PI)) * Math.PI / 180;
-      if (turnRad > 0.25) {
-        const tasMps = Math.max(50, sim.tas * 0.514444);
-        const radiusNm = (tasMps * tasMps / (9.80665 * Math.tan((25 * Math.PI) / 180))) / 1852;
-        const lead = clamp(radiusNm * Math.tan(turnRad / 2), 0.35, 3.2);
-        if (dist < lead) target = next;
-      }
+  function updateVnavPath() {
+    const last = ROUTE_POINTS.length - 1;
+    const idx = clamp(sim.activeWp, 1, last);
+    const prev = ROUTE_POINTS[idx - 1], next = ROUTE_POINTS[idx];
+    const vx = next.pos.x - prev.pos.x, vy = next.pos.y - prev.pos.y;
+    const len = Math.hypot(vx, vy) || 1e-6;
+    const ux = vx / len, uy = vy / len;
+    const along = clamp((sim.x - prev.pos.x) * ux + (sim.y - prev.pos.y) * uy, 0, len);
+    const frac = clamp(along / len, 0, 1);
+    const prevAlt = prev.altFt != null ? prev.altFt : START_ALT;
+    const nextAlt = next.altFt != null ? next.altFt : prevAlt;
+    let pathAlt = prevAlt + (nextAlt - prevAlt) * frac;
+    let slope = (nextAlt - prevAlt) / Math.max(0.1, len);
+    const mcpTrue = selectedAltTrue();
+    // A climbing/descending VNAV path is constrained by the selected MCP
+    // altitude: once the path would cross the MCP altitude, VNAV levels there
+    // (VNAV ALT) instead of following the path through the selected altitude.
+    if (state.mcp.modes.pitchMode === 'VNAV ALT') {
+      pathAlt = mcpTrue;
+      slope = 0;
+    } else if (slope < 0 && pathAlt < mcpTrue) {
+      pathAlt = mcpTrue;
+      slope = 0;
+    } else if (slope > 0 && pathAlt > mcpTrue) {
+      pathAlt = mcpTrue;
+      slope = 0;
     }
-    const dx = target.pos.x - sim.x, dy = target.pos.y - sim.y;
-    const brgTrue = (Math.atan2(dx, dy) * 180) / Math.PI;
-    return mod(brgTrue - VAR_DEG, 360);
+    sim.vnavPathAlt = pathAlt;
+    sim.vnavSlope = slope;
+    sim.vnavDots = (sim.alt - pathAlt) / 120;
+  }
+
+  function headingForTrackTrue(trackTrueDeg) {
+    const rad = (trackTrueDeg * Math.PI) / 180;
+    const wind = windVec();
+    const groundE = Math.sin(rad) * Math.max(60, sim.gs);
+    const groundN = Math.cos(rad) * Math.max(60, sim.gs);
+    const airE = groundE - wind.e, airN = groundN - wind.n;
+    return mod((Math.atan2(airE, airN) * 180) / Math.PI - VAR_DEG, 360);
+  }
+
+  function lnavLookaheadPoint() {
+    const last = ROUTE_POINTS.length - 1;
+    let legIdx = clamp(sim.activeWp, 1, last);
+    const tasMps = Math.max(50, sim.tas * 0.514444);
+    const radiusNm = (tasMps * tasMps / (9.80665 * Math.tan((25 * Math.PI) / 180))) / 1852;
+    const look = clamp(radiusNm * 0.9, 0.55, 2.2);
+    let prev = ROUTE_POINTS[legIdx - 1], next = ROUTE_POINTS[legIdx];
+    const vx = next.pos.x - prev.pos.x, vy = next.pos.y - prev.pos.y;
+    const len = Math.hypot(vx, vy) || 1e-6;
+    const ux = vx / len, uy = vy / len;
+    const along = clamp((sim.x - prev.pos.x) * ux + (sim.y - prev.pos.y) * uy, 0, len);
+    let px = prev.pos.x + ux * along;
+    let py = prev.pos.y + uy * along;
+    let rem = look;
+    let guard = 0;
+    for (let idx = legIdx; idx <= last && guard < 12; idx++, guard++) {
+      const segPrev = ROUTE_POINTS[idx - 1], segNext = ROUTE_POINTS[idx];
+      const sx = segNext.pos.x - segPrev.pos.x, sy = segNext.pos.y - segPrev.pos.y;
+      const sl = Math.hypot(sx, sy) || 1e-6;
+      const sux = sx / sl, suy = sy / sl;
+      const avail = idx === legIdx ? sl - along : sl;
+      if (rem <= avail) return { x: px + sux * rem, y: py + suy * rem };
+      rem -= Math.max(0, avail);
+      px = segNext.pos.x;
+      py = segNext.pos.y;
+    }
+    return { x: px, y: py };
+  }
+
+  function lnavTargetHdg() {
+    const target = lnavLookaheadPoint();
+    const dx = target.x - sim.x, dy = target.y - sim.y;
+    if (Math.hypot(dx, dy) < 0.03) return sim.hdg;
+    const trackTrue = (Math.atan2(dx, dy) * 180) / Math.PI;
+    return headingForTrackTrue(trackTrue);
   }
 
   function vnavTargetVs() {
-    const wp = ROUTE_POINTS[sim.activeWp];
-    if (!wp) return 0;
-    const dist = Math.max(0.2, sim.nextDist);
-    if (wp.id === 'RWY21') {
-      const pathAlt = RUNWAY_ELEV + dist * 318.5;
-      return clamp(-sim.gs * 5.307 + (pathAlt - sim.alt) * 3, -2200, 800);
-    }
-    const targetAlt = wp.altFt != null ? wp.altFt : state.mcp.alt;
-    const timeMin = Math.max(0.25, (dist / Math.max(100, sim.gs)) * 60);
-    return clamp((targetAlt - sim.alt) / timeMin, -2500, 2500);
+    const vsPath = (sim.vnavSlope || 0) * Math.max(60, sim.gs) / 60;
+    const corr = (sim.vnavPathAlt - sim.alt) * 8;
+    return clamp(vsPath + corr, -3000, 3000);
   }
 
   function updateAltitudeAlert() {
@@ -1240,8 +1322,7 @@
       }
     }
     if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD') {
-      const movingToward = (diff > 0 && sim.vs > 20) || (diff < 0 && sim.vs < -20);
-      if (movingToward && absDiff <= 25 && Math.abs(sim.vs) <= 120) {
+      if (absDiff <= 25 && Math.abs(sim.vs) <= 120) {
         md.pitchMode = 'VNAV ALT';
         md.altHoldAlt = selTrue;
         md.vnavAltMCP = m.alt;
@@ -1272,6 +1353,7 @@
     sim.locRate += (rawLocRate - sim.locRate) * Math.min(1, 6 * s);
     sim.prevLocDots = sim.locDots;
     updateRouteProgress();
+    updateVnavPath();
     updateModeLogic();
 
     const apCmd = md.cmdA || md.cmdB;
@@ -1287,11 +1369,13 @@
       } else if (md.rollMode === 'LNAV') {
         hasRoll = true;
         const err = angleDiff(lnavTargetHdg(), sim.hdg);
-        cmdBank = Math.abs(err) < 0.2 ? 0 : clamp(err * 8, -25, 25);
+        cmdBank = Math.abs(err) < 0.15 ? 0 : clamp(err * 6, -25, 25);
       } else if (md.rollMode === 'VOR/LOC') {
         hasRoll = true;
-        cmdBank = clamp(sim.locDots * 4 + sim.locRate * 8 - angleDiff(sim.hdg, ILS_CRS) * 0.8, -25, 25);
-        if (Math.abs(cmdBank) < 0.25) cmdBank = 0;
+        const desiredOffset = clamp(-42 * sim.locLat, -28, 28);
+        const desiredTrack = mod(ILS_CRS + desiredOffset, 360);
+        const trackErr = angleDiff(desiredTrack, sim.track);
+        cmdBank = Math.abs(trackErr) < 0.15 ? 0 : clamp(trackErr * 3.2, -25, 25);
       }
       const pm = md.pitchMode;
       if (pm === 'V/S') {
@@ -1314,10 +1398,6 @@
       } else if (pm === 'VNAV PTH' || pm === 'VNAV SPD') {
         hasPitch = true;
         cmdVs = vnavTargetVs();
-        const vdiff = selectedAltTrue() - sim.alt;
-        if (((vdiff < 0 && cmdVs < 0) || (vdiff > 0 && cmdVs > 0)) && Math.abs(vdiff) <= 400) {
-          cmdVs = clamp(vdiff * 4.5, -1800, 1800);
-        }
       } else if (pm === 'VNAV ALT') {
         hasPitch = true;
         const hold = md.altHoldAlt != null ? md.altHoldAlt : selectedAltTrue();
@@ -1327,7 +1407,7 @@
         hasPitch = true;
         const dist = Math.max(0.3, sim.ilsAlong);
         const pathAlt = RUNWAY_ELEV + dist * 318.5;
-        cmdVs = clamp(-sim.gs * 5.307 + (pathAlt - sim.alt) * 3, -1800, 800);
+        cmdVs = clamp(-sim.gs * 5.307 + (pathAlt - sim.alt) * 10, -2200, 1000);
       }
     } else {
       cmdBank = Math.abs(sim.roll) <= 6 ? 0 : sim.roll;
@@ -1391,6 +1471,7 @@
     sim.pitch = clamp(gammaFor(sim.vs, sim.gs) + aoaFor(sim.ias), -15, 30);
     updateIlsGeometry();
     updateRouteProgress();
+    updateVnavPath();
     updateAltitudeAlert();
   }
 

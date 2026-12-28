@@ -271,10 +271,16 @@
                   </g>
                 </g>
 
-                <!-- Fixed bank scale, flight director bars and airplane symbol -->
+                <!-- Fixed bank scale, airplane symbol and flight director bars -->
                 <g clip-path="url(#pfdAttClip)">
                   <g id="pfdBankScale" stroke="#f4f8fb" fill="#f4f8fb"></g>
                   <path id="pfdBankPointer" d="M140 48 L146 60 L134 60 Z" fill="#f4f8fb" stroke="#04070a" stroke-width=".8"/>
+                  <g fill="#05080b" stroke="#f4f8fb" stroke-width="1.45" stroke-linejoin="round">
+                    <rect x="84" y="135.4" width="43" height="5.2" rx="1"/>
+                    <rect x="153" y="135.4" width="43" height="5.2" rx="1"/>
+                    <rect x="133.5" y="131.4" width="13" height="13.2" rx="1.4"/>
+                  </g>
+                  <circle cx="140" cy="138" r="2.1" fill="#f4f8fb" stroke="#05080b" stroke-width=".8"/>
                   <g id="fdPitchBar" transform="translate(0 138)" stroke="#ff4fe8" stroke-width="2.05" fill="none" stroke-linecap="round">
                     <line x1="74" y1="0" x2="127" y2="0"/>
                     <line x1="153" y1="0" x2="206" y2="0"/>
@@ -282,12 +288,6 @@
                   <g id="fdRollBar" transform="translate(0 0)" stroke="#ff4fe8" stroke-width="2.05" fill="none" stroke-linecap="round">
                     <line x1="140" y1="58" x2="140" y2="218"/>
                   </g>
-                  <g fill="#05080b" stroke="#f4f8fb" stroke-width="1.45" stroke-linejoin="round">
-                    <rect x="84" y="135.4" width="43" height="5.2" rx="1"/>
-                    <rect x="153" y="135.4" width="43" height="5.2" rx="1"/>
-                    <rect x="133.5" y="131.4" width="13" height="13.2" rx="1.4"/>
-                  </g>
-                  <circle cx="140" cy="138" r="2.1" fill="#f4f8fb" stroke="#05080b" stroke-width=".8"/>
                 </g>
 
                 <!-- ILS deviation scales (shown when the ILS is tuned) -->
@@ -297,9 +297,17 @@
                   <circle cx="204" cy="170" r="2.1"/><circle cx="204" cy="186" r="2.1"/>
                   <circle cx="204" cy="218" r="2.1"/><circle cx="204" cy="234" r="2.1"/>
                 </g>
+                <!-- VNAV vertical deviation scale (NPS-style vertical path pointer) -->
+                <g id="pfdVnavScale" fill="none" stroke="#f4f8fb" stroke-width="1.15" style="display:none">
+                  <circle cx="204" cy="170" r="2.1"/><circle cx="204" cy="186" r="2.1"/>
+                  <circle cx="204" cy="218" r="2.1"/><circle cx="204" cy="234" r="2.1"/>
+                </g>
                 <g id="pfdIlsDev" style="display:none">
-                  <g id="pfdLocPtr"><path d="M140 253 l4.5 5 -4.5 5 -4.5 -5z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
-                  <g id="pfdGsPtr"><path d="M204 197 l5 4.5 -5 4.5 -5 -4.5z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
+                  <g id="pfdLocPtr"><path d="M140 252 l6 6 -6 6 -6 -6z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
+                  <g id="pfdGsPtr"><path d="M204 196 l6 6 -6 6 -6 -6z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
+                </g>
+                <g id="pfdVnavDev" style="display:none">
+                  <g id="pfdVnavPtr"><path d="M204 196 l6 6 -6 6 -6 -6z" fill="#ff4fe8" stroke="#05080b" stroke-width=".7"/></g>
                 </g>
 
                 <!-- Airspeed tape -->
