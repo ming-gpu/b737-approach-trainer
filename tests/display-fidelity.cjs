@@ -61,6 +61,68 @@ async function waitFor(p, fn, timeout = 15000, interval = 20) {
   if (fma.mode.join('|') !== 'MCP SPD|HDG SEL|V/S' || fma.status !== 'CMD') fail('initial FMA wrong');
   if (Math.abs(fma.statusBox - fma.pfdMid) > 8) fail('AFDS status field not centered separately');
 
+  // Latest compact-console defaults: speed brake OFF, transponder TA/RA,
+  // linked BARO/CRS on the glareshield, no NAV IDENT button, DME in top bar.
+  const defaults = await p.evaluate(() => ({
+    sb: document.getElementById('sbStatus').textContent.trim(),
+    sbPos: document.getElementById('sbHandle').dataset.pos,
+    xpdr: document.querySelector('.xpdr-mode.active')?.textContent.trim(),
+    efisFo: !!document.querySelector('.efis-fo'),
+    baroKnobs: document.querySelectorAll('[id$="baroKnob"], #baroCaptKnob, #baroFoKnob').length,
+    crsInEfis: !!document.querySelector('.efis-capt #navCrsKnob') && !!document.querySelector('.efis-capt #navCrsReadout'),
+    navIdent: !!document.getElementById('navIdent'),
+    hudClutter: !!document.querySelector('.outside-hud'),
+    dmeTop: document.getElementById('hudDme')?.textContent.trim() || '',
+    brand: document.querySelector('.brand')?.textContent.trim() || '',
+    brandMark: !!document.querySelector('.brand-mark'),
+    pause: !!document.getElementById('pauseBtn'),
+    vref: document.getElementById('pfdVref').textContent.trim(),
+    gw: document.getElementById('duSvg')?.textContent.includes('65.8 t')
+  }));
+  console.log('defaults:', JSON.stringify(defaults));
+  if (defaults.sb !== 'OFF' || defaults.sbPos !== 'off') fail('speed brake not OFF by default: ' + defaults.sb);
+  if (defaults.xpdr !== 'TA/RA') fail('transponder not TA/RA by default: ' + defaults.xpdr);
+  if (defaults.efisFo || defaults.baroKnobs !== 1) fail('F/O BARO panel still present');
+  if (!defaults.crsInEfis) fail('CRS is not next to BARO in EFIS panel');
+  if (defaults.navIdent) fail('NAV IDENT button still present');
+  if (defaults.hudClutter) fail('outside HUD clutter still present');
+  if (!/DME\s+(EHO\s+)?\d+\.\d/.test(defaults.dmeTop)) fail('DME missing from top bar: ' + defaults.dmeTop);
+  if (/737\s*MAX/i.test(defaults.brand) || defaults.brandMark) fail('brand icon or 737 MAX 8 text still in top bar');
+  if (!defaults.pause) fail('pause button missing');
+  if (defaults.vref !== 'REF 146') fail('VREF not set for 80% weight: ' + defaults.vref);
+  if (!defaults.gw) fail('EIS gross weight not 65.8 t');
+
+  // Pause freezes flight state and resumes from the same point.
+  await p.locator('#pauseBtn').click();
+  await p.waitForTimeout(120);
+  const pausedSnap = { alt: await txt(p, '#pfdAlt'), ias: await txt(p, '#pfdIas'), label: await attr(p, '#pauseBtn', 'aria-label') };
+  await p.waitForTimeout(450);
+  const pausedAfter = { alt: await txt(p, '#pfdAlt'), ias: await txt(p, '#pfdIas') };
+  if (pausedSnap.alt !== pausedAfter.alt || pausedSnap.ias !== pausedAfter.ias) fail('paused flight state changed');
+  if (pausedSnap.label !== 'Resume simulation') fail('pause button did not switch to resume');
+  await p.locator('#pauseBtn').click();
+  await p.waitForTimeout(180);
+  if (/^Paused/.test(await txt(p, '#captionText'))) fail('caption remained paused after resume');
+
+  // Speed brake / gear / flaps drag changes required N1 through the energy model.
+  await p.locator('#resetBtn').click(); await p.waitForTimeout(120);
+  const n1Off = parseFloat(await txt(p, '#eng1N1'));
+  await p.locator('#sbFltLabel').click();
+  await p.waitForTimeout(1300);
+  const n1Spoiler = parseFloat(await txt(p, '#eng1N1'));
+  if (!(n1Spoiler > n1Off + 3)) fail('speed brake flight detent did not increase N1: ' + n1Off + ' -> ' + n1Spoiler);
+  await p.locator('#sbDownLabel').click();
+  await p.waitForTimeout(900);
+  await p.locator('#gearHandle').click();
+  await p.waitForTimeout(2400);
+  const n1Gear = parseFloat(await txt(p, '#eng1N1'));
+  if (!(n1Gear > n1Off + 0.5)) fail('gear down did not increase required N1: ' + n1Off + ' -> ' + n1Gear);
+  await p.locator('.flap-detent[data-flap="30"]').click();
+  await p.waitForTimeout(8800);
+  const n1Flaps = parseFloat(await txt(p, '#eng1N1'));
+  if (!(n1Flaps > n1Gear + 5)) fail('flaps 30 did not increase required N1: ' + n1Gear + ' -> ' + n1Flaps);
+  await p.locator('#resetBtn').click(); await p.waitForTimeout(120);
+
   // Heading wraparound through 359 -> 000
   await p.locator('#resetBtn').click(); await p.waitForTimeout(60);
   await keyTimes(p, '#mcpHdgKnob', 'ArrowRight', 295); // 064 + 295 = 359
@@ -77,10 +139,8 @@ async function waitFor(p, fn, timeout = 15000, interval = 20) {
   if (/lit/.test(await p.locator('[data-mcp="app"]').getAttribute('class'))) fail('APP armed without ILS tuned');
   if ((await p.locator('#pfdIlsScale').evaluate(el => getComputedStyle(el).display)) !== 'none') fail('ILS scales shown without valid ILS');
   await p.locator('#baroCaptKnob').focus(); for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowDown');
-  await p.locator('#baroFoKnob').focus(); for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowDown');
   await p.locator('#navXfer').click();
   await p.locator('#navCrsKnob').focus(); for (let i = 0; i < 132; i++) await p.keyboard.press('ArrowRight');
-  await p.locator('#navIdent').click();
   await p.locator('[data-mcp="lnav"]').click();
   await p.locator('[data-mcp="vnav"]').click();
   await p.waitForTimeout(120);
@@ -113,7 +173,6 @@ async function waitFor(p, fn, timeout = 15000, interval = 20) {
   await p.locator('#resetBtn').click(); await p.waitForTimeout(120);
   await p.locator('#navXfer').click();
   await p.locator('#navCrsKnob').focus(); for (let i = 0; i < 132; i++) await p.keyboard.press('ArrowRight');
-  await p.locator('#navIdent').click();
   await p.locator('#mcpAltKnob').focus(); for (let i = 0; i < 20; i++) await p.keyboard.press('ArrowDown');
   await p.locator('[data-mcp="lnav"]').click();
   await p.locator('[data-mcp="app"]').click();

@@ -14,12 +14,8 @@
   <!-- Top bar -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><path d="M16 4c-1.6 0-2.6 1.4-2.6 3.3v5.2L4 19v3l9.4-2.8v5.6L9 27.4V30l7-1.7 7 1.7v-2.6l-4.4-2.6v-5.6L28 22v-3l-9.4-6.5V7.3C18.6 5.4 17.6 4 16 4z"/></svg>
-      </div>
       <div class="brand-text">
-        <div class="brand-title">737 MAX 8 <span>Trainer</span></div>
-        <div class="brand-sub">Approach &amp; landing checklists</div>
+        <div class="brand-title">Approach Trainer</div>
       </div>
     </div>
 
@@ -27,15 +23,22 @@
       <span class="scenario-tag"><i></i> SCENARIO</span>
       <span class="scenario-main">EHEH · ILS X RWY 21</span>
       <span class="scenario-meta">QNH 1008 hPa</span>
-      <span class="scenario-meta">VREF 148 kt</span>
+      <span class="scenario-meta">VREF 146 kt</span>
       <span class="scenario-meta hide-md">Fog · IPTAS 2F · EH594</span>
     </div>
+
+    <div class="top-dme" id="hudDme" aria-label="DME distance to EHO">DME <span class="dme-eho">EHO</span> <b id="hudDmeValue">9.9</b></div>
 
     <div class="top-actions">
       <div class="mode-switch" role="tablist" aria-label="Practice mode">
         <button id="modeGuided" class="mode-btn active" role="tab" aria-selected="true" title="Guided checklist flow">Guided</button>
         <button id="modeFree" class="mode-btn" role="tab" aria-selected="false" title="Play with every control">Free play</button>
       </div>
+      <button id="pauseBtn" class="pause-btn" type="button" aria-label="Pause simulation" title="Pause simulation">
+        <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <span class="pause-text" id="pauseText">Pause</span>
+      </button>
       <button id="soundBtn" class="icon-btn" aria-label="Mute sound" title="Sound on">
         <svg class="ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zm-2.5-8.8v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
         <svg class="ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm15.6 3 2.1-2.1-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></svg>
@@ -91,9 +94,7 @@
           </svg>
           <div class="windshield-pillar left"></div>
           <div class="windshield-pillar right"></div>
-          <div class="outside-hud">
-            <span class="hud-dot"></span> EHEH <span class="hud-sep">/</span> IPTAS 2F <span class="hud-sep">/</span> ILS X 21 <span class="hud-sep">/</span> <span id="hudDme">DME EHO 9.9</span> <span class="hud-sep">/</span> 210 KIAS
-          </div>
+
         </div>
 
         <!-- Forward overhead panel (P5 excerpt) -->
@@ -159,14 +160,23 @@
             <span class="ann-item off">A/P</span><span class="ann-item off">SPEED BRAKE</span>
             <span class="ann-item off">ANTI-ICE</span><span class="ann-item off">FUEL</span>
           </div>
-          <div class="ctrl-panel efis-panel efis-capt" data-control="baro" aria-label="Captain EFIS control panel">
+          <div class="ctrl-panel efis-panel efis-capt" data-control="baro" aria-label="EFIS BARO and CRS control panel">
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
-            <div class="panel-title">EFIS <span>CAPT</span></div>
-            <div class="baro-readout"><span class="seg-display" id="baroCapt">STD</span></div>
-            <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Captain altimeter setting, click to push STD" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1013" title="Drag, scroll or use arrow keys to set QNH. Click to push STD.">
-              <span class="knob-pointer"></span>
+            <div class="panel-title">EFIS <span>BARO · CRS</span></div>
+            <div class="efis-baro">
+              <div class="baro-readout"><span class="seg-display" id="baroCapt">STD</span></div>
+              <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Altimeter setting (CAPT and F/O linked), click to push STD" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1013" title="Drag, scroll or use arrow keys to set QNH. Click to push STD. F/O altimeter follows CAPT.">
+                <span class="knob-pointer"></span>
+              </div>
+              <span class="baro-name">BARO hPa</span>
             </div>
-            <span class="baro-name">BARO hPa</span>
+            <div class="efis-crs" data-control="nav">
+              <div class="nav-crs-readout" id="navCrsReadout">CRS 080°</div>
+              <div class="crs-knob knob" id="navCrsKnob" role="slider" tabindex="0" aria-label="Course pointer" aria-valuemin="0" aria-valuemax="359" aria-valuenow="80" title="Drag, scroll or use arrow keys">
+                <span class="knob-pointer"></span>
+              </div>
+              <span class="crs-cap">CRS</span>
+            </div>
           </div>
           <div class="mcp" id="mcpPanel" aria-label="Mode control panel">
             <div class="mcp-col mcp-col-at">
@@ -229,15 +239,7 @@
             </div>
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
           </div>
-          <div class="ctrl-panel efis-panel efis-fo" data-control="baro" aria-label="First officer EFIS control panel">
-            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
-            <div class="panel-title">EFIS <span>F/O</span></div>
-            <div class="baro-readout"><span class="seg-display" id="baroFo">STD</span></div>
-            <div class="baro-knob knob" id="baroFoKnob" role="slider" tabindex="0" aria-label="First officer altimeter setting, click to push STD" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1013" title="Drag, scroll or use arrow keys to set QNH. Click to push STD.">
-              <span class="knob-pointer"></span>
-            </div>
-            <span class="baro-name">BARO hPa</span>
-          </div>
+
         </div>
 
         <!-- Main instrument panel (display slab) -->
@@ -381,7 +383,7 @@
                 <text id="pfdDme" x="57" y="66" fill="#50ff46" font-size="5.4" font-weight="700" style="display:none">DME 9.9</text>
                 <text id="pfdFlaps" x="0" y="0" display="none">FLAPS 5</text>
                 <text id="pfdMach" x="6" y="273" fill="#f2f2f2" font-size="6.5" font-weight="700"></text>
-                <text id="pfdVref" x="38" y="273" fill="#50ff46" font-size="6.5" font-weight="700">REF 148</text>
+                <text id="pfdVref" x="38" y="273" fill="#50ff46" font-size="6.5" font-weight="700">REF 146</text>
                 <text id="pfdQnh" x="240" y="289" fill="#50ff46" font-size="6.8" font-weight="700" text-anchor="end">STD</text>
                 <text id="pfdGs" x="6" y="289" fill="#f2f2f2" font-size="6.8" font-weight="700">GS 238</text>
                 <text id="pfdTas" x="53" y="289" fill="#f2f2f2" font-size="6.8" font-weight="700">TAS 226</text>
@@ -480,7 +482,7 @@
                 <text x="6" y="12" fill="#4bd8ff" font-size="7.4" font-weight="700">TAT</text>
                 <text x="25" y="12" fill="#f4f8fb" font-size="9" font-weight="700">-2°C</text>
                 <text x="120" y="12" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">CRZ</text>
-                <text x="234" y="12" text-anchor="end" fill="#4bd8ff" font-size="7.4" font-weight="700">GW <tspan fill="#f4f8fb" font-size="9">61.2 t</tspan></text>
+                <text x="234" y="12" text-anchor="end" fill="#4bd8ff" font-size="7.4" font-weight="700">GW <tspan fill="#f4f8fb" font-size="9">65.8 t</tspan></text>
                 <line x1="4" y1="17" x2="236" y2="17" stroke="#22303c"/>
 
                 <!-- Engine column headers -->
@@ -492,8 +494,8 @@
                 <text x="184" y="38" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">90.0</text>
                 <rect x="33" y="41" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
                 <rect x="161" y="41" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
-                <text id="eng1N1" x="56" y="54.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">56.8</text>
-                <text id="eng2N1" x="184" y="54.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">57.0</text>
+                <text id="eng1N1" x="56" y="54.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">41.9</text>
+                <text id="eng2N1" x="184" y="54.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">42.0</text>
                 <g id="eng1Gauge"></g>
                 <g id="eng2Gauge"></g>
                 <text x="120" y="104" fill="#4bd8ff" font-size="9" font-weight="700" text-anchor="middle">N1</text>
@@ -501,8 +503,8 @@
                 <!-- EGT -->
                 <rect x="33" y="121" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
                 <rect x="161" y="121" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
-                <text id="egt1" x="56" y="134.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">508</text>
-                <text id="egt2" x="184" y="134.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">504</text>
+                <text id="egt1" x="56" y="134.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">466</text>
+                <text id="egt2" x="184" y="134.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">466</text>
                 <g id="egt1Gauge"></g>
                 <g id="egt2Gauge"></g>
                 <text x="120" y="182" fill="#4bd8ff" font-size="8.2" font-weight="700" text-anchor="middle">EGT</text>
@@ -510,8 +512,8 @@
                 <!-- N2 -->
                 <rect x="33" y="198" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
                 <rect x="161" y="198" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
-                <text id="n2_1" x="56" y="211.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">58.4</text>
-                <text id="n2_2" x="184" y="211.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">58.3</text>
+                <text id="n2_1" x="56" y="211.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">55.3</text>
+                <text id="n2_2" x="184" y="211.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">55.3</text>
                 <g id="n2_1Gauge"></g>
                 <g id="n2_2Gauge"></g>
                 <text x="120" y="260" fill="#4bd8ff" font-size="9" font-weight="700" text-anchor="middle">N2</text>
@@ -519,8 +521,8 @@
                 <!-- Fuel flow -->
                 <rect x="33" y="279" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
                 <rect x="161" y="279" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
-                <text id="ff1" x="56" y="292.5" fill="#f4f8fb" font-size="14" font-weight="700" text-anchor="middle">1.92</text>
-                <text id="ff2" x="184" y="292.5" fill="#f4f8fb" font-size="14" font-weight="700" text-anchor="middle">1.84</text>
+                <text id="ff1" x="56" y="292.5" fill="#f4f8fb" font-size="14" font-weight="700" text-anchor="middle">1.62</text>
+                <text id="ff2" x="184" y="292.5" fill="#f4f8fb" font-size="14" font-weight="700" text-anchor="middle">1.62</text>
                 <text x="120" y="292" fill="#4bd8ff" font-size="9" font-weight="700" text-anchor="middle">FF</text>
 
                 <!-- Lower engine systems: oil and vibration -->
@@ -655,11 +657,11 @@
               <div class="sb-track" aria-hidden="true"></div>
               <button type="button" class="sb-detent sb-flt" id="sbFltLabel" title="Speed brake lever to flight detent (spoilers deploy)">FLIGHT DETENT</button>
               <div class="sb-detent sb-armed" id="sbArmedLabel" role="button" tabindex="0">ARMED</div>
-              <div class="sb-detent sb-down" id="sbDownLabel" role="button" tabindex="0">DOWN</div>
-              <div class="sb-handle" id="sbHandle" role="slider" tabindex="0" aria-label="Speed brake lever" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" aria-valuetext="DOWN" title="Drag up or down, or click">
+              <div class="sb-detent sb-down" id="sbDownLabel" role="button" tabindex="0" title="Speed brake retracted (OFF / DOWN detent)">OFF</div>
+              <div class="sb-handle" id="sbHandle" role="slider" tabindex="0" aria-label="Speed brake lever" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" aria-valuetext="OFF" title="Drag up or down, or click">
                 <span class="sb-grip"></span>
               </div>
-              <div class="ped-status" id="sbStatus">DOWN</div>
+              <div class="ped-status" id="sbStatus">OFF</div>
           </div>
 
           <!-- Flap quadrant -->
@@ -695,12 +697,6 @@
                 <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="navActive">113.60</span></div>
                 <div class="nav-stby"><span class="nav-tag">STBY</span><span id="navStandby">109.75</span></div>
                 <button class="mini-btn nav-xfer" id="navXfer" type="button" title="Transfer active / standby frequency">XFER <span>⇄</span></button>
-                <button class="mini-btn nav-ident" id="navIdent" type="button" title="Listen to station ident"><i class="ident-lamp" id="identLamp"></i>IDENT</button>
-                <div class="nav-crs-readout" id="navCrsReadout">CRS 080°</div>
-                <div class="crs-knob knob" id="navCrsKnob" role="slider" tabindex="0" aria-label="Course pointer" aria-valuemin="0" aria-valuemax="359" aria-valuenow="80" title="Drag, scroll or use arrow keys">
-                  <span class="knob-pointer"></span>
-                </div>
-                <span class="crs-cap">CRS</span>
           </div>
         </div>
 
@@ -737,7 +733,7 @@
         </div>
         <p class="side-sub" id="sideSub">At EH594, the QNH-switch fix, PF calls for the approach checklist. PM reads each item and sets or verifies the control.</p>
         <div class="brief-chips" id="briefChips">
-          <span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 148 kt</span>
+          <span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 146 kt</span>
         </div>
         <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
       </div>

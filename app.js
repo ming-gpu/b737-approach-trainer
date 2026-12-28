@@ -49,6 +49,34 @@
   const BESTI_GS = 238; // 210 KIAS in the descent, with wind 250°/12 nearly aft on 064°
   const FLAP_VALUES = [0, 1, 2, 5, 10, 15, 25, 30, 40];
   const FLAP_LABELS = ['UP', '1', '2', '5', '10', '15', '25', '30', '40'];
+  // Energy model calibration (737-8 LEAP-1B27, 80% of the 82,190 kg MTOW).
+  // Weight: FCOM L.10 limits (MTOW 82,190 kg); 80% = 65,752 kg.
+  // Drag polars and thrust scale are fitted to FCOM PI.10.59 (sea-level terminal
+  // area), PI.10.64 (5,000 ft terminal area) and PI.10.74 (final approach, 3 deg
+  // glideslope, gear down), all for the 737-8/LEAP-1B27 package.
+  const AIRCRAFT_WEIGHT_KG = 65752;
+  const G0 = 9.80665;
+  const SEA_LEVEL_RHO = 1.225;
+  const WING_AREA_M2 = 130;
+  const THRUST_COEFF_K = 171205; // total N at 100% N1, sea-level equivalent
+  const THRUST_N1_EXP = 2.1510;
+  const THRUST_RHO_EXP = 1.1452;
+  const GEAR_CD0_DELTA = 0.0126;
+  const GEAR_INDUCED_DELTA = 0.0047;
+  const SPEEDBRAKE_CD0_DELTA = 0.0115; // flight detent, calibrated to FCTM 4.20 descent rates
+  const FLIGHT_IDLE_N1 = 30; // calibrated to FCTM 4.20 clean idle descent rates
+  const APPROACH_IDLE_N1 = 45; // high-idle schedule selected with flaps 15 or greater
+  const FLAP_POLAR = [
+    { cd0: 0.0306, induced: 0.0348 }, // UP
+    { cd0: 0.0419, induced: 0.0312 }, // 1
+    { cd0: 0.0458, induced: 0.0295 }, // 2 (interpolated 1/5)
+    { cd0: 0.0497, induced: 0.0277 }, // 5
+    { cd0: 0.0530, induced: 0.0288 }, // 10
+    { cd0: 0.0614, induced: 0.0261 }, // 15
+    { cd0: 0.0736, induced: 0.0235 }, // 25
+    { cd0: 0.0893, induced: 0.0236 }, // 30 (gear-up base)
+    { cd0: 0.1076, induced: 0.0284 }  // 40 (gear-up base)
+  ];
   // Normal hydraulic flap transit with engine pumps: UP<->1 is 11-14 s
   // (737 maintenance manual operational check) and full UP<->40 is about 25 s.
   const FLAP_STEP_SECONDS = [11, 1, 2, 2, 2, 3, 2, 2];
@@ -59,7 +87,7 @@
   const FLAP_TRAVEL_TOTAL = FLAP_TRAVEL_STOPS[FLAP_TRAVEL_STOPS.length - 1];
   const AB_POSITIONS = ['OFF', '1', '2', '3', 'MAX', 'RTO'];
   const START_POSITIONS = ['GRD', 'OFF', 'CONT', 'FLT'];
-  const SB_POSITIONS = ['DOWN', 'ARMED', 'FLT'];
+  const SB_POSITIONS = ['OFF', 'ARMED', 'FLT'];
   const XPDR_POSITIONS = ['STBY', 'ALT', 'TA', 'TA/RA'];
   const QNH_MIN = 980;
   const QNH_MAX = 1045;
@@ -70,8 +98,8 @@
   const ND_SCALE = 11.2; // px per NM (10 NM range)
 
   const flapsLabel = (v) => (v === 0 ? 'UP' : String(v));
-  const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'DOWN' ? 'DOWN' : 'FLIGHT DETENT');
-  const vrefFor = (flaps) => (flaps >= 40 ? 146 : 148);
+  const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'OFF' ? 'OFF' : 'FLIGHT DETENT');
+  const vrefFor = (flaps) => (flaps >= 40 ? 141 : 146);
 
   const flapIndexForValue = (v) => Math.max(0, FLAP_VALUES.indexOf(Number(v)));
   const flapTravelFor = (v) => FLAP_TRAVEL_STOPS[flapIndexForValue(v)];
@@ -142,7 +170,7 @@
      ------------------------------------------------------------------------ */
   const CHECKS = {
     baro: (s) => s.baro.capt === TARGET_QNH && s.baro.fo === TARGET_QNH,
-    nav: (s) => s.nav.active === ILS_FREQ && s.nav.crs === ILS_CRS && s.nav.identified === true,
+    nav: (s) => s.nav.active === ILS_FREQ && s.nav.crs === ILS_CRS,
     autobrake: (s) => s.autobrake === '3',
     gear: (s) => s.gear.position === 'down' && s.gear.handle === 'down',
     flaps: (s) => (s.flaps === 30 || s.flaps === 40) && flapSettled(s),
@@ -165,18 +193,18 @@
      ------------------------------------------------------------------------ */
   const APPROACH_ITEMS = [
     {
-      id: 'baro', control: 'baro', label: 'ALTIMETERS', expect: 'QNH 1008 both',
-      title: 'Altimeters', focusExpect: 'QNH 1008 hPa · CAPT and F/O',
-      instruction: 'Both altimeters start at STD. At EH594 switch to QNH: set both altimeter BARO knobs to 1008 hPa. Drag each knob down, scroll, or focus it and use the arrow keys. Clicking a knob pushes STD.',
-      hint: 'Both CAPT and F/O must match and start at STD. Drag a knob down five steps, scroll down while hovering over it, or press the down arrow five times on each knob. If a readout says STD, rotate the knob to leave standard pressure and set QNH 1008.',
+      id: 'baro', control: 'baro', label: 'ALTIMETERS', expect: 'QNH 1008',
+      title: 'Altimeters', focusExpect: 'QNH 1008 hPa · CAPT and linked F/O',
+      instruction: 'Both altimeters start at STD. At EH594 switch to QNH: set 1008 hPa on the BARO knob next to CRS. The F/O altimeter follows the Captain. Drag the knob down, scroll, or focus it and use the arrow keys. Clicking pushes STD.',
+      hint: 'Drag the BARO knob down five steps, scroll down while hovering over it, or press the down arrow five times. If the readout says STD, rotate the knob to leave standard pressure and set QNH 1008; F/O is linked.',
       done: 'Altimeters set to QNH 1008.'
     },
     {
-      id: 'nav', control: 'nav', label: 'NAVIGATION RECEIVERS', expect: 'ILS 109.75 · CRS 212 · ident',
-      title: 'Navigation receivers', focusExpect: 'Active 109.75 · CRS 212 · EHO identified',
-      instruction: 'Transfer 109.75 to the active NAV receiver, rotate CRS to 212, then press IDENT and listen for the station Morse code.',
-      hint: 'Press XFER first: it swaps active 113.60 with standby 109.75. Then drag CRS to 212 and press IDENT. The station ident is EHO.',
-      done: 'NAV receivers tuned: ILS X 109.75, CRS 212, EHO ident heard.'
+      id: 'nav', control: 'nav', label: 'NAVIGATION RECEIVERS', expect: 'ILS 109.75 · CRS 212',
+      title: 'Navigation receivers', focusExpect: 'Active 109.75 · CRS 212',
+      instruction: 'Transfer 109.75 to the active NAV receiver and rotate CRS to 212. The station identifier EHO is monitored by Morse audio; there is no NAV IDENT button.',
+      hint: 'Press XFER first: it swaps active 113.60 with standby 109.75. Then drag the CRS knob next to BARO to 212. Identification is automatic: the transponder IDENT switch is for ATC, not NAV.',
+      done: 'NAV receivers tuned: ILS X 109.75, CRS 212.'
     },
     {
       id: 'autobrake', control: 'autobrake', label: 'AUTOBRAKE', expect: '3',
@@ -202,8 +230,8 @@
     {
       id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'ARMED',
       title: 'Speed brake', focusExpect: 'Lever ARMED',
-      instruction: 'Raise the speed brake lever one detent to ARMED. Do not pull it past ARMED into FLIGHT DETENT for the approach.',
-      hint: 'Drag the silver lever up one detent, or simply click it: it snaps between DOWN and ARMED.',
+      instruction: 'Raise the speed brake lever one detent from OFF to ARMED. Do not pull it past ARMED into FLIGHT DETENT for the approach.',
+      hint: 'Drag the silver lever up one detent, or simply click it: it snaps between OFF and ARMED.',
       done: 'Speed brake armed.'
     },
     {
@@ -223,9 +251,9 @@
     {
       id: 'transponder', control: 'transponder', label: 'TRANSPONDER', expect: 'TA/RA',
       title: 'Transponder', focusExpect: 'Mode selector TA/RA',
-      instruction: 'The transponder is in ALT for the flight. Turn the mode selector to TA/RA for the approach. Click the knob to cycle modes, click a mode label, or drag and scroll.',
-      hint: 'TA/RA is the last mode. Click the TA/RA label beside the knob, or click the knob twice from ALT.',
-      done: 'Transponder set to TA/RA.'
+      instruction: 'Verify the transponder is in TA/RA. FCOM selects TA/RA before takeoff and leaves it for the flight; below 1,000 ft RA the TCAS automatically changes to TA ONLY.',
+      hint: 'TA/RA is already selected from takeoff. Leave it in TA/RA for the approach; ALT is the transponder-only mode without TCAS.',
+      done: 'Transponder verified TA/RA.'
     }
   ];
 
@@ -241,7 +269,7 @@
       id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'Verify ARMED',
       title: 'Speed brake', focusExpect: 'Lever in ARMED detent',
       instruction: 'Verify the speed brake lever is in ARMED. Click the lever — or this checklist row — to confirm.',
-      hint: 'The lever should rest on ARMED, not DOWN or pulled up to FLIGHT DETENT. Click it once to verify without moving it.',
+      hint: 'The lever should rest on ARMED, not OFF or pulled up to FLIGHT DETENT. Click it once to verify without moving it.',
       done: 'Speed brake verified ARMED.'
     },
     {
@@ -277,15 +305,15 @@
   function freshState() {
     return {
       baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: TARGET_QNH, prevFo: TARGET_QNH },
-      nav: { active: '113.60', standby: '109.75', crs: 80, identified: false },
+      nav: { active: '113.60', standby: '109.75', crs: 80 },
       autobrake: 'OFF',
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
       flaps: 5,
       flapPos: flapTravelFor(5),
-      speedbrake: 'DOWN',
+      speedbrake: 'OFF',
       start: { eng1: 'FLT', eng2: 'FLT' },
       lights: { left: false, right: false },
-      transponder: 'ALT',
+      transponder: 'TA/RA',
       mcp: {
         spd: START_IAS, hdg: START_HDG, alt: START_MCP_ALT, vs: START_VS, at: true,
         modes: {
@@ -305,6 +333,7 @@
 
   let state = freshState();
   let guided = null; // replaced by resetRun()
+  let paused = false;
 
   const sim = {
     t: 0,
@@ -312,7 +341,7 @@
     alt: START_ALT, ias: START_IAS, iasRate: 0,
     hdg: START_HDG, roll: 0, pitch: 0.9,
     vs: START_VS, gs: 238, tas: 226, track: START_HDG,
-    n1: 56.8, manualN1: 56.8,
+    n1: 42.6, manualN1: 42.6,
     fmcSpeed: 210, activeWp: START_WP_INDEX,
     nextDist: BESTI_DIST, dme: START_DME,
     locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
@@ -328,7 +357,7 @@
     Object.assign(sim, {
       t: 0, x: 0, y: 0, alt: START_ALT, ias: START_IAS, iasRate: 0,
       hdg: START_HDG, roll: 0, pitch: 0.9, vs: START_VS, gs: 238, tas: 226, track: START_HDG,
-      n1: 56.8, manualN1: 56.8, fmcSpeed: 210, activeWp: START_WP_INDEX,
+      n1: 42.6, manualN1: 42.6, fmcSpeed: 210, activeWp: START_WP_INDEX,
       nextDist: BESTI_DIST, dme: START_DME, locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
       vnavPathAlt: START_ALT, vnavSlope: 0, vnavDots: 0, prevWpDist: null, wpApproaching: false,
       cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
@@ -346,7 +375,7 @@
       hintOpen: new Set(), hintsShown: new Set(), hintCount: 0,
       elapsedMs: 0, startedAt: 0, timerRunning: false,
       finishTimer: null, finishToken: 0, finished: false,
-      freeSnapshot: null, identTimer: null
+      freeSnapshot: null
     };
   }
 
@@ -371,16 +400,16 @@
     'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
     'gearHandle', 'gearLightNose', 'gearLightLeft', 'gearLightRight', 'gearStatus',
     'abKnob', 'abLabels', 'abDisplay', 'abLamp', 'abNote',
-    'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroFo', 'baroCaptKnob', 'baroFoKnob',
-    'navActive', 'navStandby', 'navXfer', 'navIdent', 'identLamp', 'navCrsReadout', 'navCrsKnob',
+    'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroCaptKnob',
+    'navActive', 'navStandby', 'navXfer', 'navCrsReadout', 'navCrsKnob',
     'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbHandle', 'sbStatus',
     'flapReadout', 'flapHandle', 'flapDetents', 'flapNeedle', 'flapGaugeValue',
     'toastStack', 'captionText', 'drawerToggle', 'drawerClose', 'drawerScrim', 'sidePanel',
     'phaseSteps', 'sideEyebrow', 'sideTitle', 'progressCount', 'progressLabel', 'sideSub',
     'briefChips', 'progressFill', 'sideBody', 'focusCard', 'freeCard', 'checklistList',
-    'sideNote', 'sideFoot', 'hudDme', 'completeModal', 'modalClose', 'completeTitle',
+    'sideNote', 'sideFoot', 'hudDme', 'hudDmeValue', 'completeModal', 'modalClose', 'completeTitle',
     'completeFlapText', 'statTime', 'statItems', 'statHints', 'statConfig',
-    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn'
+    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn', 'pauseBtn', 'pauseText'
   ];
   const dom = Object.fromEntries(domIds.map((id) => [id, document.getElementById(id)]));
 
@@ -699,7 +728,7 @@
   }
 
   const FLAP_MAX_SPEED = { 0: 340, 1: 250, 2: 250, 5: 250, 10: 210, 15: 200, 25: 190, 30: 175, 40: 166 };
-  const MIN_MANEUVER_SPEED = [220, 198, 190, 176, 176, 166, 156, 148, 146];
+  const MIN_MANEUVER_SPEED = [211, 191, 181, 171, 171, 161, 151, 146, 141];
 
   function renderPFD() {
     const ias = sim.ias, alt = sim.alt, hdg = sim.hdg;
@@ -837,12 +866,12 @@
     const mach = sim.tas / soundSpeed;
     if (dom.pfdMach) dom.pfdMach.textContent = mach >= 0.4 ? mach.toFixed(2).replace(/^0/, '') : '';
     const pfdIlsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
-    dom.pfdProc.textContent = (pfdIlsTuned && state.nav.identified) ? 'ILS X' : (pfdIlsTuned ? 'ILS' : 'IPTAS 2F');
+    dom.pfdProc.textContent = pfdIlsTuned ? 'ILS X' : 'IPTAS 2F';
     dom.pfdProc.style.display = pfdIlsTuned ? '' : 'none';
     dom.pfdCrs.style.display = pfdIlsTuned ? '' : 'none';
     if (dom.pfdIlsId) {
       dom.pfdIlsId.style.display = pfdIlsTuned ? '' : 'none';
-      if (pfdIlsTuned) dom.pfdIlsId.textContent = `${state.nav.identified ? 'EHO ' : 'ILS '}${state.nav.active}`;
+      if (pfdIlsTuned) dom.pfdIlsId.textContent = `${ILS_IDENT} ${state.nav.active}`;
     }
     if (dom.pfdDme) {
       dom.pfdDme.style.display = pfdIlsTuned ? '' : 'none';
@@ -912,7 +941,7 @@
     dom.ndDme.textContent = sim.dme.toFixed(1);
     dom.ndGs.textContent = `GS ${gs}`;
     dom.ndTas.textContent = `TAS ${tas}`;
-    dom.ndProc.textContent = (courseVisible && n.identified) ? 'ILS X' : 'IPTAS 2F';
+    dom.ndProc.textContent = courseVisible ? 'ILS X' : 'IPTAS 2F';
     dom.ndMode.textContent = 'MAP';
     if (dom.ndRxLabel) dom.ndRxLabel.textContent = n.active === ILS_FREQ ? 'ILS 1' : 'VOR 1';
     dom.ndHdgTop.innerHTML = `TRK ${pad(mod(Math.round(trk), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`;
@@ -953,7 +982,7 @@
       dom.ndWpt.setAttribute('transform', 'translate(-999 -999)');
       dom.ndNext.textContent = '---';
     }
-    dom.hudDme.textContent = `DME EHO ${sim.dme.toFixed(1)}`;
+    if (dom.hudDmeValue) dom.hudDmeValue.textContent = sim.dme.toFixed(1);
   }
 
   function renderDU() {
@@ -1130,16 +1159,72 @@
     return { e: Math.sin(toTrue) * WIND_SPD, n: Math.cos(toTrue) * WIND_SPD };
   }
 
-  function configDragN1() {
-    const flapIdx = flapIndexForValue(flapDisplayValue());
-    let d = (flapIdx - 3) * 0.45; // baseline flaps 5 in the scenario
-    if (state.gear.position === 'down') d += 1.2;
-    if (state.speedbrake === 'FLT') d += 4.0;
-    return d;
+  // ISA density (troposphere) used by the thrust and drag model.
+  function airDensity(altFt) {
+    const tempK = 288.15 - 0.0019812 * Math.max(0, altFt);
+    return SEA_LEVEL_RHO * Math.pow(Math.max(0.15, tempK / 288.15), 4.25588);
   }
 
-  function n1Required(vs, ias) {
-    return 56.8 + 0.01 * (vs + 1200) + 0.06 * (ias - 210) + configDragN1();
+  // Interpolate the FCOM-fitted drag polar with actual flap travel, not just the lever.
+  function flapPolarAt(flapPos) {
+    const idx = clamp(flapIndexForTravel(flapPos), 0, FLAP_VALUES.length - 1);
+    const i0 = Math.floor(idx), i1 = Math.min(FLAP_VALUES.length - 1, i0 + 1);
+    const f = idx - i0;
+    const a = FLAP_POLAR[i0], b = FLAP_POLAR[i1];
+    return {
+      cd0: a.cd0 + (b.cd0 - a.cd0) * f,
+      induced: a.induced + (b.induced - a.induced) * f
+    };
+  }
+
+  function dragForceN(ias, altFt) {
+    const rho = airDensity(altFt);
+    const v = Math.max(50, ias) * 0.514444;
+    const q = 0.5 * rho * v * v;
+    const polar = flapPolarAt(state.flapPos);
+    let cd0 = polar.cd0;
+    let induced = polar.induced;
+    if (state.gear.position === 'down') {
+      cd0 += GEAR_CD0_DELTA;
+      induced += GEAR_INDUCED_DELTA;
+    }
+    if (state.speedbrake === 'FLT') cd0 += SPEEDBRAKE_CD0_DELTA;
+    const weightN = AIRCRAFT_WEIGHT_KG * G0;
+    const cl = weightN / Math.max(1, q * WING_AREA_M2);
+    const cd = cd0 + induced * cl * cl;
+    return q * WING_AREA_M2 * cd;
+  }
+
+  function thrustFromN1(n1, altFt) {
+    const sigma = airDensity(altFt) / SEA_LEVEL_RHO;
+    return THRUST_COEFF_K * Math.pow(clamp(n1, 0, 100) / 100, THRUST_N1_EXP) * Math.pow(Math.max(0.05, sigma), THRUST_RHO_EXP);
+  }
+
+  function n1FromThrust(thrustN, altFt) {
+    if (thrustN <= 0) return 0;
+    const sigma = airDensity(altFt) / SEA_LEVEL_RHO;
+    const base = THRUST_COEFF_K * Math.pow(Math.max(0.05, sigma), THRUST_RHO_EXP);
+    return 100 * Math.pow(thrustN / base, 1 / THRUST_N1_EXP);
+  }
+
+  function idleN1ForConfig() {
+    return flapDisplayValue() >= 15 ? APPROACH_IDLE_N1 : FLIGHT_IDLE_N1;
+  }
+
+  // FCOM PI.10.53 max-climb %N1 at TAT ~0 C (80.1 at sea level, 82.8 at 5,000 ft, 85.5 at 10,000 ft).
+  function maxClimbN1(altFt) {
+    return clamp(80.1 + (clamp(altFt, 0, 15000) / 5000) * 2.7, FLIGHT_IDLE_N1, 95);
+  }
+
+  function flightPathSin(vsFpm, gsKt) {
+    return clamp(vsFpm / (Math.max(60, gsKt) * 101.27), -0.9, 0.9);
+  }
+
+  function requiredN1(ias, vsFpm, altFt) {
+    const weightN = AIRCRAFT_WEIGHT_KG * G0;
+    const dragN = dragForceN(ias, altFt);
+    const thrustN = dragN + weightN * flightPathSin(vsFpm, sim.gs);
+    return n1FromThrust(thrustN, altFt);
   }
 
   function selectedAltTrue() {
@@ -1394,7 +1479,7 @@
     }
     if (md.pitchMode !== 'ALT HOLD') md.altHoldMCP = null;
     if (md.pitchMode !== 'VNAV ALT') md.vnavAltMCP = null;
-    if (md.atMode === 'RETARD' && sim.n1 <= 46) md.atMode = 'ARM';
+    if (md.atMode === 'RETARD' && sim.n1 <= idleN1ForConfig() + 1) md.atMode = 'ARM';
     if (!m.at) md.atMode = '';
   }
 
@@ -1446,8 +1531,11 @@
         if (Math.abs(hold - sim.alt) < 3 && Math.abs(sim.vs) < 40) cmdVs = 0;
       } else if (pm === 'MCP SPD') {
         hasPitch = true;
-        const drag = configDragN1();
-        const vsEq = ((sim.n1 - 56.8 - drag - 0.06 * (sim.ias - 210)) / 0.01) - 1200;
+        const weightN = AIRCRAFT_WEIGHT_KG * G0;
+        const tNow = thrustFromN1(sim.n1, sim.alt);
+        const dNow = dragForceN(sim.ias, sim.alt);
+        const sinGammaEq = clamp((tNow - dNow) / weightN, -0.35, 0.35);
+        const vsEq = sinGammaEq * Math.max(60, sim.gs) * 101.27;
         cmdVs = clamp(vsEq + (sim.ias - m.spd) * 80, -4000, 3000);
       } else if (pm === 'VNAV PTH' || pm === 'VNAV SPD') {
         hasPitch = true;
@@ -1469,19 +1557,22 @@
     sim.cmdBank = cmdBank;
     sim.cmdVs = cmdVs;
 
-    // Autothrottle thrust target.
+    // Autothrottle thrust target: solve the energy balance for the N1 that
+    // holds the current path/speed, then add a speed-error correction.
+    const idleN1 = idleN1ForConfig();
+    const n1Need = requiredN1(sim.ias, sim.vs, sim.alt);
     let n1Cmd;
     if (!m.at) {
       n1Cmd = sim.manualN1;
       md.atMode = '';
     } else {
-      if (md.atMode === 'MCP SPD') n1Cmd = n1Required(sim.vs, sim.ias) + (m.spd - sim.ias) * 0.8;
-      else if (md.atMode === 'FMC SPD') n1Cmd = n1Required(sim.vs, sim.ias) + (sim.fmcSpeed - sim.ias) * 0.8;
-      else if (md.atMode === 'N1') n1Cmd = 78;
-      else if (md.atMode === 'RETARD' || md.atMode === 'ARM') n1Cmd = 45;
+      if (md.atMode === 'MCP SPD') n1Cmd = n1Need + (m.spd - sim.ias) * 2.0;
+      else if (md.atMode === 'FMC SPD') n1Cmd = n1Need + (sim.fmcSpeed - sim.ias) * 2.0;
+      else if (md.atMode === 'N1') n1Cmd = maxClimbN1(sim.alt);
+      else if (md.atMode === 'RETARD' || md.atMode === 'ARM') n1Cmd = idleN1;
       else n1Cmd = sim.n1;
     }
-    n1Cmd = clamp(n1Cmd, 45, 95);
+    n1Cmd = clamp(n1Cmd, idleN1, 95);
     sim.n1 += clamp(n1Cmd - sim.n1, -8 * s, 8 * s);
 
     // Aircraft response to AP/FD commands.
@@ -1508,7 +1599,9 @@
     // Altitude and airspeed integration.
     sim.alt = clamp(sim.alt + (sim.vs * s) / 60, RUNWAY_ELEV, 41000);
     if (sim.alt <= RUNWAY_ELEV + 0.5 && sim.vs < 0) { sim.alt = RUNWAY_ELEV; sim.vs = 0; }
-    const iasRate = clamp(0.14 * (sim.n1 - n1Required(sim.vs, sim.ias)), -2.5, 2.5);
+    const weightN = AIRCRAFT_WEIGHT_KG * G0;
+    const accelMps2 = (thrustFromN1(sim.n1, sim.alt) - dragForceN(sim.ias, sim.alt) - weightN * flightPathSin(sim.vs, sim.gs)) / AIRCRAFT_WEIGHT_KG;
+    const iasRate = clamp(accelMps2 / 0.514444, -4, 4);
     sim.iasRate += (iasRate - sim.iasRate) * Math.min(1, 2.5 * s);
     sim.ias = clamp(sim.ias + iasRate * s, 90, 340);
 
@@ -1553,15 +1646,10 @@
 
   function renderBaroNav() {
     dom.baroCapt.textContent = state.baro.captStd ? 'STD' : String(state.baro.capt);
-    dom.baroFo.textContent = state.baro.foStd ? 'STD' : String(state.baro.fo);
     dom.baroCapt.classList.toggle('std', state.baro.captStd);
-    dom.baroFo.classList.toggle('std', state.baro.foStd);
     dom.baroCaptKnob.setAttribute('aria-valuenow', String(state.baro.capt));
-    dom.baroCaptKnob.setAttribute('aria-valuetext', state.baro.captStd ? 'Standard pressure 1013 hectopascals' : `${state.baro.capt} hectopascals`);
-    dom.baroFoKnob.setAttribute('aria-valuenow', String(state.baro.fo));
-    dom.baroFoKnob.setAttribute('aria-valuetext', state.baro.foStd ? 'Standard pressure 1013 hectopascals' : `${state.baro.fo} hectopascals`);
+    dom.baroCaptKnob.setAttribute('aria-valuetext', state.baro.captStd ? 'Standard pressure 1013 hectopascals, linked to first officer' : `${state.baro.capt} hectopascals, linked to first officer`);
     dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((state.baro.capt - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
-    dom.baroFoKnob.style.setProperty('--rot', (-135 + ((state.baro.fo - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
 
     const n = state.nav;
     dom.navActive.textContent = n.active;
@@ -1570,10 +1658,6 @@
     dom.navCrsKnob.setAttribute('aria-valuenow', String(n.crs));
     dom.navCrsKnob.setAttribute('aria-valuetext', `Course ${pad(n.crs, 3)} degrees`);
     dom.navCrsKnob.style.setProperty('--rot', n.crs.toFixed(1) + 'deg');
-    dom.identLamp.classList.toggle('lit', n.identified && !n.identPlaying);
-    dom.identLamp.classList.toggle('playing', !!n.identPlaying);
-    dom.navIdent.classList.toggle('flash', n.identified);
-    dom.navIdent.title = n.identified ? `Station ${ILS_IDENT} identified — click to listen again` : `Listen to station ident (active ${ILS_FREQ} only)`;
   }
 
   function renderAutoBrake() {
@@ -1620,7 +1704,7 @@
     dom.sbHandle.setAttribute('aria-valuetext', speedbrakeLabel(sb));
     dom.sbStatus.textContent = speedbrakeLabel(sb);
     dom.sbArmedLabel.classList.toggle('active', sb === 'ARMED');
-    dom.sbDownLabel.classList.toggle('active', sb === 'DOWN');
+    dom.sbDownLabel.classList.toggle('active', sb === 'OFF');
     dom.sbFltLabel.classList.toggle('active', sb === 'FLT');
 
     // Flaps: lever/selected detent (the surfaces and gauges follow state.flapPos)
@@ -1693,8 +1777,8 @@
   function stateText(id) {
     const s = state;
     switch (id) {
-      case 'baro': return `C ${s.baro.captStd ? 'STD' : s.baro.capt} · F/O ${s.baro.foStd ? 'STD' : s.baro.fo}`;
-      case 'nav': return `${s.nav.active} · ${pad(s.nav.crs, 3)}°${s.nav.identified ? ' · ID' : ''}`;
+      case 'baro': return `QNH ${s.baro.captStd ? 'STD' : s.baro.capt}`;
+      case 'nav': return `${s.nav.active} · ${pad(s.nav.crs, 3)}°`;
       case 'autobrake': return s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
       case 'flaps': return flapSettled(s) ? `FLAPS ${flapsLabel(s.flaps)}` : `FLAPS ${flapsLabel(flapDisplayValue(s))} · TRANSIT`;
@@ -1717,7 +1801,7 @@
     guided.startedAt = 0;
   }
   function startTimer() {
-    if (guided.timerRunning || guided.finished) return;
+    if (paused || guided.timerRunning || guided.finished) return;
     guided.timerRunning = true;
     guided.startedAt = performance.now();
   }
@@ -1746,12 +1830,12 @@
 
   function scheduleFinish() {
     if (guided.mode !== 'guided' || guided.phase !== 'landing') return;
-    if (guided.finished || !landingAllVerified()) { cancelFinish(); return; }
+    if (paused || guided.finished || !landingAllVerified()) { cancelFinish(); return; }
     if (guided.finishTimer) return;
     const token = ++guided.finishToken;
     guided.finishTimer = setTimeout(() => {
       guided.finishTimer = null;
-      if (token !== guided.finishToken) return;
+      if (token !== guided.finishToken || paused) return;
       if (guided.mode !== 'guided' || guided.phase !== 'landing' || !landingAllVerified() || guided.finished) return;
       completeGuided();
     }, 900);
@@ -1891,7 +1975,7 @@
     const s = state;
     const gearVal = s.gear.transit ? 'TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
     const tiles = [
-      { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}/${s.baro.foStd ? 'STD' : s.baro.fo}`, ok: CHECKS.baro(s) },
+      { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}`, ok: CHECKS.baro(s) },
       { name: 'NAV', val: `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
       { name: 'AUTOBRAKE', val: s.autobrake, ok: s.autobrake !== 'OFF' },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
@@ -1911,7 +1995,7 @@
         <li><b>Raise the gear</b> and watch the lights turn red in transit, then go dark.</li>
         <li><b>Sweep the flaps</b> through all nine detents and follow the pointer on the engine display (EIS).</li>
         <li><b>Fly the MCP</b> — turn heading, speed, altitude and V/S; engage HDG SEL, V/S, ALT HOLD, LVL CHG, VNAV or APP and watch the aircraft, PFD attitude, cues and FMA respond.</li>
-        <li><b>Transfer NAV</b> away from 109.75, then try IDENT: only the EHO ILS station responds.</li>
+        <li><b>Deploy the speed brake</b> to FLIGHT DETENT at altitude and watch drag increase, required N1 rise and speed decay if the A/T reaches its limit.</li>
       </ul>`;
   }
 
@@ -1938,7 +2022,7 @@
       dom.progressCount.textContent = `${doneCount} / 9`;
       dom.progressLabel.textContent = 'complete';
       dom.progressFill.style.width = `${(doneCount / 9) * 100}%`;
-      dom.briefChips.innerHTML = '<span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 148 kt</span>';
+      dom.briefChips.innerHTML = '<span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 146 kt</span>';
     } else {
       const verCount = LANDING_IDS.filter((id) => guided.verified[id]).length;
       dom.phaseSteps.innerHTML = `<div class="step done"><b>✓</b>Approach</div><div class="step ${guided.finished ? 'done' : 'active'}"><b>${guided.finished ? '✓' : '2'}</b>Landing</div>`;
@@ -2001,7 +2085,7 @@
       const it = LANDING_MAP[guided.focusId];
       text = it ? `Landing verification — ${it.title}` : 'Landing verification';
     }
-    dom.captionText.textContent = text;
+    dom.captionText.textContent = paused ? `Paused — ${text}` : text;
   }
 
   function renderAll() {
@@ -2150,13 +2234,45 @@
     dom.soundBtn.title = sound.muted ? 'Sound off' : 'Sound on';
   }
 
+  function renderPauseBtn() {
+    if (!dom.pauseBtn) return;
+    dom.pauseBtn.classList.toggle('paused', paused);
+    dom.pauseBtn.setAttribute('aria-label', paused ? 'Resume simulation' : 'Pause simulation');
+    dom.pauseBtn.title = paused ? 'Resume simulation' : 'Pause simulation';
+    dom.pauseBtn.setAttribute('aria-pressed', String(paused));
+    if (dom.pauseText) dom.pauseText.textContent = paused ? 'Resume' : 'Pause';
+    const app = document.getElementById('app');
+    if (app) app.classList.toggle('paused', paused);
+  }
+
+  function setPaused(next) {
+    if (paused === next) return;
+    if (next) {
+      paused = true;
+      pauseTimer();
+      if (guided && guided.finishTimer) cancelFinish();
+    } else {
+      paused = false;
+      if (guided && guided.mode === 'guided' && !guided.finished) {
+        if (guided.phase === 'landing' && landingAllVerified()) {
+          startTimer();
+          scheduleFinish();
+        } else {
+          startTimer();
+        }
+      }
+    }
+    renderPauseBtn();
+    renderCaption();
+    sound.click();
+  }
+
   function enterFreePlay() {
     if (guided.mode === 'free') return;
     closeModal();
     cancelFinish();
     guided.freeSnapshot = deepCopy(state);
     pauseTimer();
-    stopIdentPlayback();
     guided.mode = 'free';
     clearToasts();
     setDrawer(false);
@@ -2171,7 +2287,6 @@
       const snap = guided.freeSnapshot;
       state = snap;
       guided.freeSnapshot = null;
-      if (state.nav) state.nav.identPlaying = false;
     }
     guided.mode = 'guided';
     clearToasts();
@@ -2189,22 +2304,24 @@
   }
 
   function resetRun(silent = false) {
-    if (guided) {
-      cancelFinish();
-      if (guided.identTimer) clearTimeout(guided.identTimer);
-    }
+    if (guided) cancelFinish();
     Object.keys(startTimers).forEach((k) => {
       if (startTimers[k]) clearTimeout(startTimers[k]);
       startTimers[k] = null;
     });
+    paused = false;
     closeModal();
     setDrawer(false);
     clearToasts();
     state = freshState();
     guided = newGuided();
     resetSim();
+    // TA/RA is selected before takeoff and remains selected for the flight, so
+    // the approach checklist starts with the transponder item already verified.
+    if (CHECKS.transponder(state)) guided.done.transponder = true;
     syncModeButtons();
     renderSoundBtn();
+    renderPauseBtn();
     startTimer();
     renderAll();
     if (!silent) sound.toggle();
@@ -2275,12 +2392,14 @@
      Mutations: baro, course, MCP, autobrake, transponder
      ------------------------------------------------------------------------ */
   function setBaro(which, value) {
+    if (which !== 'capt' && which !== 'fo') return;
     const v = clamp(Math.round(value), QNH_MIN, QNH_MAX);
-    const stdKey = which + 'Std', prevKey = which === 'capt' ? 'prevCapt' : 'prevFo';
-    if (state.baro[which] === v && !state.baro[stdKey]) return;
-    state.baro[stdKey] = false;
-    state.baro[which] = v;
-    state.baro[prevKey] = v;
+    const b = state.baro;
+    if (b.capt === v && !b.captStd) return;
+    // F/O altimeter is linked to the Captain's BARO setting.
+    b.captStd = false; b.foStd = false;
+    b.capt = v; b.fo = v;
+    b.prevCapt = v; b.prevFo = v;
     sound.click();
     handleChange();
   }
@@ -2288,14 +2407,14 @@
   // EFIS BARO knob push: selects standard pressure (STD, 1013 hPa); push again returns to QNH.
   function pushBaroStd(which) {
     if (which !== 'capt' && which !== 'fo') return;
-    const stdKey = which + 'Std', prevKey = which === 'capt' ? 'prevCapt' : 'prevFo';
-    if (state.baro[stdKey]) {
-      state.baro[stdKey] = false;
-      state.baro[which] = state.baro[prevKey];
+    const b = state.baro;
+    if (b.captStd) {
+      b.captStd = false; b.foStd = false;
+      b.capt = b.prevCapt; b.fo = b.prevFo;
     } else {
-      state.baro[prevKey] = state.baro[which];
-      state.baro[stdKey] = true;
-      state.baro[which] = 1013;
+      b.prevCapt = b.capt; b.prevFo = b.fo;
+      b.captStd = true; b.foStd = true;
+      b.capt = 1013; b.fo = 1013;
     }
     sound.click();
     handleChange();
@@ -2657,44 +2776,14 @@
     renderDisplays();
   }
 
-  function stopIdentPlayback() {
-    if (guided.identTimer) {
-      clearTimeout(guided.identTimer);
-      guided.identTimer = null;
-    }
-    if (state.nav) state.nav.identPlaying = false;
-  }
-
   function pressXfer() {
     const n = state.nav;
     const tmp = n.active;
     n.active = n.standby;
     n.standby = tmp;
-    n.identified = false;
-    stopIdentPlayback();
     sound.toggle();
-    toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Ident cleared.`, 'info', 2400);
-    handleChange();
-  }
-
-  function pressIdent() {
-    const n = state.nav;
-    if (n.active !== ILS_FREQ) {
-      sound.warn();
-      toast(`<b>No ident</b> — active NAV is ${n.active}. Transfer ${ILS_FREQ} before identifying.`, 'warn');
-      return;
-    }
-    stopIdentPlayback();
-    n.identified = true;
-    n.identPlaying = true;
-    const dur = sound.identStation();
-    toast(`<b>Station ${ILS_IDENT}</b> — ILS X RWY 21 ident keyed. Listen for the Morse code.`, 'info', 2800);
-    guided.identTimer = setTimeout(() => {
-      guided.identTimer = null;
-      state.nav.identPlaying = false;
-      renderControls();
-    }, Math.max(700, dur + 80));
-    renderControls();
+    if (n.active === ILS_FREQ) sound.identStation();
+    toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Monitor the Morse ident audio.`, 'info', 2400);
     handleChange();
   }
 
@@ -2769,14 +2858,17 @@
     state.speedbrake = pos;
     sound.lever();
     if (pos === 'FLT') {
-      toast('<b>Speed brake</b> — FLIGHT DETENT: spoilers deployed. Return the lever to ARMED for the approach.', 'warn', 3000);
+      let msg = '<b>Speed brake</b> — FLIGHT DETENT: flight spoilers add drag, so N1 must rise to hold speed.';
+      if (flapDisplayValue() >= 15) msg += ' FCTM: retract with flaps 15 or greater.';
+      if (sim.alt - RUNWAY_ELEV < 1000) msg += ' Do not use below 1,000 ft AGL.';
+      toast(msg, 'warn', 3400);
     }
     handleChange();
   }
 
   function toggleSpeedbrakeClick() {
     if (canVerifyIntercept('speedbrake')) { tryVerify('speedbrake'); return; }
-    setSpeedbrake(state.speedbrake === 'ARMED' ? 'DOWN' : 'ARMED', { click: false });
+    setSpeedbrake(state.speedbrake === 'ARMED' ? 'OFF' : 'ARMED', { click: false });
   }
 
   function setStartValue(eng, pos) {
@@ -2827,11 +2919,6 @@
       get: () => state.baro.capt, apply: (v) => setBaro('capt', v),
       step: 1, sensitivity: 1 / 8, min: QNH_MIN, max: QNH_MAX,
       onClick: () => pushBaroStd('capt')
-    });
-    bindKnob(dom.baroFoKnob, {
-      get: () => state.baro.fo, apply: (v) => setBaro('fo', v),
-      step: 1, sensitivity: 1 / 8, min: QNH_MIN, max: QNH_MAX,
-      onClick: () => pushBaroStd('fo')
     });
     bindKnob(dom.navCrsKnob, {
       get: () => state.nav.crs, apply: (v) => setCrs(v),
@@ -2897,7 +2984,6 @@
     });
 
     dom.navXfer.addEventListener('click', pressXfer);
-    dom.navIdent.addEventListener('click', pressIdent);
 
     $$('.start-switch').forEach((btn) => {
       const eng = btn.dataset.start;
@@ -3006,7 +3092,7 @@
     const sbDetents = [
       [dom.sbFltLabel, 'FLT'],
       [dom.sbArmedLabel, 'ARMED'],
-      [dom.sbDownLabel, 'DOWN']
+      [dom.sbDownLabel, 'OFF']
     ];
     dom.sbHandle.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
@@ -3056,7 +3142,7 @@
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSpeedbrakeClick(); }
     });
     dom.sbArmedLabel.addEventListener('click', () => setSpeedbrake('ARMED', { click: true }));
-    dom.sbDownLabel.addEventListener('click', () => setSpeedbrake('DOWN', { click: true }));
+    dom.sbDownLabel.addEventListener('click', () => setSpeedbrake('OFF', { click: true }));
     dom.sbFltLabel.addEventListener('click', () => setSpeedbrake('FLT', { click: true }));
     [dom.sbArmedLabel, dom.sbDownLabel].forEach((el) => {
       el.addEventListener('keydown', (e) => {
@@ -3151,6 +3237,7 @@
     dom.modeGuided.addEventListener('click', enterGuidedMode);
     dom.modeFree.addEventListener('click', enterFreePlay);
     dom.resetBtn.addEventListener('click', () => resetRun());
+    if (dom.pauseBtn) dom.pauseBtn.addEventListener('click', () => setPaused(!paused));
 
     dom.soundBtn.addEventListener('click', () => {
       sound.muted = !sound.muted;
@@ -3227,7 +3314,7 @@
     if (!sim.lastFrame) sim.lastFrame = now;
     const dt = Math.min(100, Math.max(0, now - sim.lastFrame));
     sim.lastFrame = now;
-    if (dt > 0) {
+    if (!paused && dt > 0) {
       sim.t += dt / 1000;
       tickGear(dt);
       tickFlaps(dt);

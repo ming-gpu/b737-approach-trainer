@@ -24,7 +24,7 @@ This report covers the captain PFD/mini-map and inboard ND in the compact two-pa
 | VSI | R1/R5; FCOM 10.10.28; checklist 41–43 | Dedicated right-hand nonlinear 6-2-1-1-2-6 scale, actual VS pointer, magenta selected VS bug, numeric readout blank below 400 fpm |
 | ILS and VNAV deviation | FCOM 10.10.16–10.10.18, 10.10.14; checklist 55–57, 112 | Localizer horizontal dots + diamond pointer; shared vertical deviation scale center `y=202`, 16 px/dot; GS diamond for ILS, VNAV diamond for VNAV PTH/SPD/ALT; centers when on path |
 | Radio altitude | FCOM 10.10.18; checklist 58–59 | Conditional `RA` above mini-map, hidden above 2500 ft AGL |
-| Approach reference | FCOM 10.10.16; checklist 52–54 | Conditional upper-left `ILS X`/`ILS`, `CRS nnn`, `ILS/EHO 109.75`, `DME`; hidden when not tuned |
+| Approach reference | FCOM 10.10.16; checklist 52–54 | Conditional upper-left `ILS X`, `CRS nnn`, `EHO 109.75`, `DME`; hidden when not tuned. Identification is verified from audio; there is no NAV IDENT button requirement. |
 | Compass/mini-map | R1/R3/R5; FCOM 10.10.29–10.10.32; checklist 62–70, 72–73 | Semicircular gray compass card, two-digit 10° labels, fixed white lubber triangle, magenta selected-heading bug, `SEL HDG nnn MAG`, GS/TAS lower left; FLAPS removed from PFD |
 | ND MAP geometry and track-up presentation | R1/R3/R5; FCOM ND MAP figures; checklist 74–87 | Full-display black map, track-up projection with geographic waypoint coordinates, white ownship symbol, white track pointer, magenta selected-heading bug, 10 NM range box, 5/10 NM range rings, compass arc |
 | ND route symbols and data | R1/R3/R5; FCOM 10.10.49–10.10.51; checklist 88–108 | Magenta route polyline; active open star, subsequent filled diamonds; runway endpoint; active waypoint block top-right with name/altitude/distance; corner receiver data (`VOR 1`/`ILS 1`, frequency, DME, CRS, procedure), `FMC L`; full-width footer removed |
@@ -56,7 +56,7 @@ Statuses: **Done** = implemented; **Partial** = implemented with documented simp
 | 31, 32 | Done | Current IAS window/pointer sized; magenta outline selected-speed bug with clipped off-scale halves. |
 | 33, 34 | Done | 10 s speed trend from simulated IAS rate; max-speed bar computed from flap/gear limits. |
 | 35 | Partial | Amber min-maneuver and red/black shaker bars computed from a flap-index schedule (no AOA/weight margin). |
-| 36, 37, 39 | Partial / Deferred | Green REF speed bug/label implemented; weight-dependent flap maneuver speed markers and takeoff V-speeds need FMC weight/F-speed data not in the simulator. |
+| 36, 37, 39 | Partial / Deferred | Green REF speed bug/label uses FCOM PI.10.6 at the 65.8 t trainer weight (VREF30 146 kt, VREF40 141 kt); flap maneuver speeds follow FCOM PI.10.7 for that weight. Takeoff V-speeds are outside the airborne approach snapshot. |
 | 38 | Done | Misplaced `FLAPS`/VREF block removed from PFD; `REF` placed at lower speed-tape edge. |
 | 40 | Partial | Conditional Mach readout (≥0.40) derived from simulated TAS and TAT −2°C; MCP C/O Mach selection not fitted. |
 | 41–43 | Done | Dedicated nonlinear VSI, pointer, labels, blank-below-400 readout and clamp. |
@@ -65,7 +65,7 @@ Statuses: **Done** = implemented; **Partial** = implemented with documented simp
 | 46, 47 | Done | Outline magenta selected-alt bug; selected altitude above tape. |
 | 48, 49 | Partial | `STD` and `NNNN hPa` shown; inHg selection and preselected-pressure subreadout not modelled. |
 | 50, 51 | Deferred | Print/landing-elevation crosshatch and metric altitude option need airport/EFIS option data. |
-| 52–54 | Done | Conditional upper-left approach block separates procedure label from FMA modes and shows frequency/ident/course/DME. |
+| 52–54 | Done | Conditional upper-left approach block separates procedure label from FMA modes and shows `EHO` frequency/course/DME; station identification is not gated by a pushbutton. |
 | 55–57 | Done | Rebuilt LOC/GS dot scales and filled/open diamonds with off-scale clamping; invalid ILS simply hides scales/pointers. |
 | 58, 59 | Done | RA moved above lower region, shown only ≤2500 ft AGL (no 10 s white highlight). |
 | 60, 61 | Deferred | Selected BARO/RADIO minimums and rising-runway symbol require EFIS minimums/approach data not in the simulator. |
@@ -94,7 +94,8 @@ Optional P2 formats (AUX, full/split inboard, VSD, terrain, weather, TCAS, syste
 
 ## Automated validation
 
-- `node tests/display-fidelity.cjs` — checks clean display surface, centered pitch ladder, three-column FMA plus centered AFDS status, range-ring geometry, heading wrap 359°→000°, conditional ILS availability, VNAV blank speed window, VNAV diamond centering while following the route, waypoint sequence `BESTI → GILIV → EH567 → EH584 → RWY21`, and ILS diamond centering after capture.
+- `node tests/display-fidelity.cjs` — checks clean display surface, centered pitch ladder, three-column FMA plus centered AFDS status, defaults (speed brake OFF, TA/RA, linked BARO, no NAV IDENT, top-bar DME), pause/resume, drag-driven N1, range-ring geometry, heading wrap 359°→000°, conditional ILS availability, VNAV blank speed window, VNAV diamond centering while following the route, waypoint sequence `BESTI → GILIV → EH567 → EH584 → RWY21`, and ILS diamond centering after capture.
+- `node tests/energy-layout.cjs` — checks one-screen layouts at 430×932, 390×844 and 360×800, panel bounds/hit testing, pause freezing flap transit and flight state, speedbrake energy response, linked BARO/NAV flow, and the full guided/landing flow.
 - Existing local Playwright suites re-run after the change: `test-flow`, `test-edge`, `test-inputs`, `test-mobile`, `test-responsive`, `test-vertical`, `test-devices`, `audit`, `overlap`, plus PFD/MCP and AFDS capture suites. No console/page errors.
 - Deterministic screenshot set and metadata: `docs/shots/` (`01-initial-desktop.png`, `02-initial-pfd.png`, `02-initial-nd.png`, `03-iphone-430x932.png`, `04-app-armed-*`, `05-vnav-lnav-*`, `06-ils-tracking-*`, `metadata.json`).
 
@@ -112,7 +113,7 @@ Optional P2 formats (AUX, full/split inboard, VSD, terrain, weather, TCAS, syste
 1. Proprietary Boeing font metrics are approximated with B612; text sizes are fitted to the 280×374 PFD and 246×374 ND viewBoxes.
 2. PFD attitude is a simplified flight-path model; slip/skid is centered, and no AOA/pitch-limit/FPV or rising-runway model exists.
 3. Rolling IAS/altitude drums are numeric updates at simulator cadence rather than mechanical drum animation.
-4. Speed envelope bars use a flap-index schedule and VREF baseline because gross weight/FMC performance data are not in the simulator.
+4. Speed envelope bars use a flap-index schedule and the FCOM PI.10.6 VREF baseline at the fixed 65.8 t trainer weight; the full FMC weight/performance database is not modelled. The documented drag/thrust calibration is in `docs/ENERGY_MODEL.md`.
 5. ND supports the MAP centered format and published scenario route only; EFIS ND format switching (APP/VOR/PLN), bearing pointers/VOR2, navaid/airport database symbols, holds/missed legs, T/D/T/C/VSD, RNP/ANP and weather/terrain/traffic are deferred with the missing model/data.
 6. Selected minimums, metric altitude, inHg pressure selection, radio minimums and runway extension are deferred because the compact trainer has no EFIS control/data source for them.
 7. Autoland LAND 2/3, rollout and fail-operational status logic are not modelled; CMD, FD, SINGLE CH and CWS statuses are state-driven.
