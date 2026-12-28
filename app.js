@@ -1,0 +1,2047 @@
+/* ==========================================================================
+   737 MAX 8 — Approach & Landing Trainer
+   Vanilla JS. No build step, no external dependencies.
+   Unofficial familiarization trainer. Not for real-world flight operations.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------------
+     Helpers
+     ------------------------------------------------------------------------ */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const pad = (n, len = 3) => String(n).padStart(len, '0');
+  const roundTo = (v, step) => Math.round(v / step) * step;
+  const mod = (v, m) => ((v % m) + m) % m;
+
+  function deepCopy(obj) {
+    if (typeof structuredClone === 'function') {
+      try { return structuredClone(obj); } catch (err) { /* fall through */ }
+    }
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  /* ------------------------------------------------------------------------
+     Scenario constants
+     ------------------------------------------------------------------------ */
+  // Scenario: Eindhoven (EHEH) ILS X RWY 21 — LOC 109.750 EHO, final track 212° MAG.
+  // Chart reference: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21), DME required (EHO CH34Y).
+  const TARGET_QNH = 1008;
+  const ILS_FREQ = '109.75';
+  const ILS_IDENT = 'EHO';
+  const ILS_CRS = 212;
+  const FAF_DME = 6.1; // EH567, 2000 ft AMSL at 6.1 DME EHO
+  const INITIAL_HDG = 212;
+  const FLAP_VALUES = [0, 1, 2, 5, 10, 15, 25, 30, 40];
+  const FLAP_LABELS = ['UP', '1', '2', '5', '10', '15', '25', '30', '40'];
+  const AB_POSITIONS = ['OFF', '1', '2', '3', 'MAX', 'RTO'];
+  const START_POSITIONS = ['GRD', 'OFF', 'CONT', 'FLT'];
+  const SB_POSITIONS = ['DOWN', 'ARMED', 'FLT'];
+  const XPDR_POSITIONS = ['STBY', 'ALT', 'TA', 'TA/RA'];
+  const QNH_MIN = 980;
+  const QNH_MAX = 1045;
+
+  const flapsLabel = (v) => (v === 0 ? 'UP' : String(v));
+  const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'DOWN' ? 'DOWN' : 'FLIGHT DETENT');
+  const vrefFor = (flaps) => (flaps >= 40 ? 146 : 148);
+
+  /* ------------------------------------------------------------------------
+     Checklist checks (single source of truth)
+     ------------------------------------------------------------------------ */
+  const CHECKS = {
+    baro: (s) => s.baro.capt === TARGET_QNH && s.baro.fo === TARGET_QNH,
+    nav: (s) => s.nav.active === ILS_FREQ && s.nav.crs === ILS_CRS && s.nav.identified === true,
+    autobrake: (s) => s.autobrake === '3',
+    gear: (s) => s.gear.position === 'down' && s.gear.handle === 'down',
+    flaps: (s) => s.flaps === 30 || s.flaps === 40,
+    speedbrake: (s) => s.speedbrake === 'ARMED',
+    start: (s) => s.start.eng1 === 'CONT' && s.start.eng2 === 'CONT',
+    lights: (s) => s.lights.left === true && s.lights.right === true,
+    transponder: (s) => s.transponder === 'TA/RA'
+  };
+
+  const LANDING_IDS = ['start', 'speedbrake', 'gear', 'flaps'];
+  const LANDING_SIG = {
+    start: (s) => s.start.eng1 + '|' + s.start.eng2,
+    speedbrake: (s) => s.speedbrake,
+    gear: (s) => s.gear.handle + '|' + s.gear.position,
+    flaps: (s) => String(s.flaps)
+  };
+
+  /* ------------------------------------------------------------------------
+     Checklist item content
+     ------------------------------------------------------------------------ */
+  const APPROACH_ITEMS = [
+    {
+      id: 'baro', control: 'baro', label: 'ALTIMETERS', expect: 'QNH 1008 both',
+      title: 'Altimeters', focusExpect: 'QNH 1008 hPa · CAPT and F/O',
+      instruction: 'Set both altimeter BARO knobs to 1008 hPa (QNH). Drag each knob down, scroll, or focus it and use the arrow keys. Clicking a knob pushes STD.',
+      hint: 'Both CAPT and F/O must match. Drag a knob down, scroll while hovering over it, or press the down arrow five times on each knob. If a readout says STD, rotate the knob to leave standard pressure and set QNH 1008.',
+      done: 'Altimeters set to QNH 1008.'
+    },
+    {
+      id: 'nav', control: 'nav', label: 'NAVIGATION RECEIVERS', expect: 'ILS 109.75 · CRS 212 · ident',
+      title: 'Navigation receivers', focusExpect: 'Active 109.75 · CRS 212 · EHO identified',
+      instruction: 'Transfer 109.75 to the active NAV receiver, rotate CRS to 212, then press IDENT and listen for the station Morse code.',
+      hint: 'Press XFER first: it swaps active 113.60 with standby 109.75. Then drag CRS to 212 and press IDENT. The station ident is EHO.',
+      done: 'NAV receivers tuned: ILS X 109.75, CRS 212, EHO ident heard.'
+    },
+    {
+      id: 'autobrake', control: 'autobrake', label: 'AUTOBRAKE', expect: '3',
+      title: 'Autobrake', focusExpect: 'Selector at 3 · AUTO BRAKE armed',
+      instruction: 'Turn the autobrake selector to 3. Click the dial knob, click the 3 label, or drag and scroll on the knob.',
+      hint: 'From OFF, click the knob three times, or click the 3 label beside the dial. The green AUTO BRAKE lamp confirms it is armed.',
+      done: 'Autobrake 3 selected and armed.'
+    },
+    {
+      id: 'gear', control: 'gear', label: 'LANDING GEAR', expect: 'DOWN · three green',
+      title: 'Landing gear', focusExpect: 'Lever DOWN · three green lights',
+      instruction: 'Move the landing gear lever DOWN. Wait about two seconds for the gear to extend and all three green lights to illuminate.',
+      hint: 'Click the wheel and drag it down, or simply click it once. Red lights mean in transit; wait for three green.',
+      done: 'Landing gear down and locked — three green.'
+    },
+    {
+      id: 'flaps', control: 'flaps', label: 'FLAPS', expect: '30 or 40',
+      title: 'Flaps', focusExpect: 'Flaps 30 or 40 for landing',
+      instruction: 'Move the flap lever to 30 or 40. Drag the lever along the nine-detent gate, click a detent label, or use the arrow keys on the lever.',
+      hint: 'Flaps 30 is the planned setting for this approach. Click the 30 detent under the gate, or drag the flap lever right.',
+      done: 'Flaps set for landing.'
+    },
+    {
+      id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'ARMED',
+      title: 'Speed brake', focusExpect: 'Lever ARMED',
+      instruction: 'Raise the speed brake lever one detent to ARMED. Do not pull it past ARMED into FLIGHT DETENT for the approach.',
+      hint: 'Drag the silver lever up one detent, or simply click it: it snaps between DOWN and ARMED.',
+      done: 'Speed brake armed.'
+    },
+    {
+      id: 'start', control: 'start', label: 'ENGINE START SWITCHES', expect: 'CONT · both',
+      title: 'Engine start switches', focusExpect: 'ENG 1 CONT · ENG 2 CONT',
+      instruction: 'Move both engine start selectors from FLT to CONT. Each selector has four positions: GRD, OFF, CONT and FLT.',
+      hint: 'Both selectors start in FLT. Click each one once — or drag the lever up one position — so the selector rests on CONT. GRD is spring-loaded back to OFF.',
+      done: 'Both engine start switches set to CONT.'
+    },
+    {
+      id: 'lights', control: 'lights', label: 'LANDING LIGHTS', expect: 'ON · both',
+      title: 'Landing lights', focusExpect: 'LEFT ON · RIGHT ON',
+      instruction: 'Switch both landing lights ON for landing.',
+      hint: 'Click each light toggle once. The lever moves up and an amber glow confirms ON.',
+      done: 'Landing lights on.'
+    },
+    {
+      id: 'transponder', control: 'transponder', label: 'TRANSPONDER', expect: 'TA/RA',
+      title: 'Transponder', focusExpect: 'Mode selector TA/RA',
+      instruction: 'Turn the transponder mode selector to TA/RA. Click the knob to cycle modes, click a mode label, or drag and scroll.',
+      hint: 'TA/RA is the last mode. Click the TA/RA label beside the knob, or click the knob three times.',
+      done: 'Transponder set to TA/RA.'
+    }
+  ];
+
+  const LANDING_ITEMS = [
+    {
+      id: 'start', control: 'start', label: 'ENGINE START SWITCHES', expect: 'Verify CONT · both',
+      title: 'Engine start switches', focusExpect: 'Both switches in CONT',
+      instruction: 'Verify both engine start switches are in CONT. Click either switch — or this checklist row — to confirm.',
+      hint: 'Both switch levers should sit against CONT. A correct highlighted control is verified without changing it.',
+      done: 'Engine start switches verified in CONT.'
+    },
+    {
+      id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'Verify ARMED',
+      title: 'Speed brake', focusExpect: 'Lever in ARMED detent',
+      instruction: 'Verify the speed brake lever is in ARMED. Click the lever — or this checklist row — to confirm.',
+      hint: 'The lever should rest on ARMED, not DOWN or pulled up to FLIGHT DETENT. Click it once to verify without moving it.',
+      done: 'Speed brake verified ARMED.'
+    },
+    {
+      id: 'gear', control: 'gear', label: 'LANDING GEAR', expect: 'Verify DOWN · three green',
+      title: 'Landing gear', focusExpect: 'Lever DOWN · three green lights',
+      instruction: 'Verify the gear lever is DOWN and all three green lights are on. Click the lever — or this checklist row — to confirm.',
+      hint: 'Three green means NOSE, LEFT and RIGHT are all lit. Click the gear lever once to verify it without retracting the gear.',
+      done: 'Landing gear verified down — three green.'
+    },
+    {
+      id: 'flaps', control: 'flaps', label: 'FLAPS', expect: 'Verify 30 or 40',
+      title: 'Flaps', focusExpect: 'Lever at 30 or 40',
+      instruction: 'Verify the flap lever is at 30 or 40. Click the lever — or this checklist row — to confirm.',
+      hint: 'The flap lever should sit on 30 or 40. Click the flap lever itself once to verify it without changing the detent.',
+      done: 'Flaps verified for landing.'
+    }
+  ];
+
+  const APPROACH_IDS = APPROACH_ITEMS.map((it) => it.id);
+  const APPROACH_MAP = Object.fromEntries(APPROACH_ITEMS.map((it) => [it.id, it]));
+  const LANDING_MAP = Object.fromEntries(LANDING_ITEMS.map((it) => [it.id, it]));
+
+  const FIX_TEXT = {
+    start: 'both engine start switches must be in CONT',
+    speedbrake: 'the speed brake lever must be in ARMED',
+    gear: 'lower the gear and wait for three green',
+    flaps: 'set the flaps to 30 or 40'
+  };
+
+  /* ------------------------------------------------------------------------
+     State
+     ------------------------------------------------------------------------ */
+  function freshState() {
+    return {
+      baro: { capt: 1013, fo: 1013, captStd: false, foStd: false, prevCapt: 1013, prevFo: 1013 },
+      nav: { active: '113.60', standby: '109.75', crs: 80, identified: false },
+      autobrake: 'OFF',
+      gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
+      flaps: 5,
+      speedbrake: 'DOWN',
+      start: { eng1: 'FLT', eng2: 'FLT' },
+      lights: { left: false, right: false },
+      transponder: 'STBY',
+      mcp: {
+        spd: 153, hdg: INITIAL_HDG, alt: 2400, vs: -700, at: true,
+        modes: {
+          n1: false, vnav: false, speed: true, lvlchg: false, lnav: false, hdgSel: false,
+          app: true, altHld: false, vsMode: false, cmdA: true, cmdB: false, cws: false
+        }
+      }
+    };
+  }
+
+  let state = freshState();
+  let guided = null; // replaced by resetRun()
+
+  const sim = { t: 0, hdg: INITIAL_HDG, ias: 176, alt: 2640, dme: 8.4, dispHdg: INITIAL_HDG, dispIas: 176, dispAlt: 2640, dispDme: 8.4, lastFrame: 0, lastDisplay: 0 };
+
+  function newGuided() {
+    return {
+      mode: 'guided', phase: 'approach',
+      done: {}, verified: {}, verifiedSig: {},
+      focusId: 'baro',
+      hintOpen: new Set(), hintsShown: new Set(), hintCount: 0,
+      elapsedMs: 0, startedAt: 0, timerRunning: false,
+      finishTimer: null, finishToken: 0, finished: false,
+      freeSnapshot: null, identTimer: null
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     DOM cache
+     ------------------------------------------------------------------------ */
+  const domIds = [
+    'cockpit', 'stage', 'mcpPanel', 'mcpAt', 'mcpSpd', 'mcpHdg', 'mcpAlt', 'mcpVs',
+    'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
+    'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
+    'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs',
+    'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
+    'ndRoseTicks', 'ndRings', 'ndCourse', 'ndFreq', 'ndCrs', 'ndDme', 'ndWptDme', 'ndWpt',
+    'stbyIas', 'stbyAlt', 'stbyHdg',
+    'eng1Gauge', 'eng2Gauge', 'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
+    'gearHandle', 'gearLightNose', 'gearLightLeft', 'gearLightRight', 'gearStatus',
+    'abKnob', 'abLabels', 'abDisplay', 'abLamp', 'abNote',
+    'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroFo', 'baroCaptKnob', 'baroFoKnob',
+    'navActive', 'navStandby', 'navXfer', 'navIdent', 'identLamp', 'navCrsReadout', 'navCrsKnob',
+    'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbHandle', 'sbStatus',
+    'flapReadout', 'flapHandle', 'flapDetents', 'flapNeedle', 'flapGaugeValue',
+    'toastStack', 'captionText', 'drawerToggle', 'drawerClose', 'drawerScrim', 'sidePanel',
+    'phaseSteps', 'sideEyebrow', 'sideTitle', 'progressCount', 'progressLabel', 'sideSub',
+    'briefChips', 'progressFill', 'sideBody', 'focusCard', 'freeCard', 'checklistList',
+    'sideNote', 'sideFoot', 'hudDme', 'completeModal', 'modalClose', 'completeTitle',
+    'completeFlapText', 'statTime', 'statItems', 'statHints', 'statConfig',
+    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn'
+  ];
+  const dom = Object.fromEntries(domIds.map((id) => [id, document.getElementById(id)]));
+
+  /* ------------------------------------------------------------------------
+     WebAudio sound engine
+     ------------------------------------------------------------------------ */
+  const sound = {
+    ctx: null, master: null, muted: false,
+    ensure() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return true;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try {
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.55;
+        this.master.connect(this.ctx.destination);
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return true;
+      } catch (err) { this.ctx = null; return false; }
+    },
+    tone(freq, dur, type = 'sine', gain = 0.08, delay = 0, slideTo = null) {
+      if (this.muted || !this.ensure()) return;
+      const ctx = this.ctx;
+      const t0 = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g); g.connect(this.master);
+      osc.start(t0); osc.stop(t0 + dur + 0.03);
+    },
+    noise(dur, gain = 0.05, delay = 0, freq = 1800) {
+      if (this.muted || !this.ensure()) return;
+      const ctx = this.ctx;
+      const t0 = ctx.currentTime + delay;
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const filt = ctx.createBiquadFilter(); filt.type = 'bandpass'; filt.frequency.value = freq; filt.Q.value = 0.8;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(gain, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(filt); filt.connect(g); g.connect(this.master);
+      src.start(t0);
+    },
+    click() { this.noise(0.025, 0.045, 0, 2600); this.tone(1250, 0.025, 'square', 0.022); },
+    toggle() { this.tone(520, 0.04, 'triangle', 0.06, 0, 320); this.noise(0.035, 0.05, 0, 1600); },
+    lever() { this.tone(170, 0.07, 'triangle', 0.09, 0, 95); this.noise(0.05, 0.06, 0, 900); },
+    starter() { this.noise(0.5, 0.07, 0, 320); this.tone(58, 0.48, 'sawtooth', 0.055, 0, 98); },
+    clunk() { this.tone(86, 0.17, 'sine', 0.2, 0, 48); this.noise(0.09, 0.11, 0, 380); },
+    gearStart() {
+      if (this.muted || !this.ensure()) return;
+      const ctx = this.ctx;
+      const t0 = ctx.currentTime;
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth';
+      const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 380;
+      const g = ctx.createGain();
+      osc.frequency.setValueAtTime(52, t0);
+      osc.frequency.linearRampToValueAtTime(74, t0 + 1.8);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.09);
+      g.gain.setValueAtTime(0.07, t0 + 1.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.05);
+      osc.connect(filt); filt.connect(g); g.connect(this.master);
+      osc.start(t0); osc.stop(t0 + 2.1);
+      this.noise(0.07, 0.08, 0, 700);
+    },
+    itemDone() { this.tone(880, 0.11, 'sine', 0.075); this.tone(1318.5, 0.16, 'sine', 0.075, 0.09); },
+    chime() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.095, i * 0.13));
+    },
+    warn() { this.tone(190, 0.16, 'sawtooth', 0.07); this.tone(150, 0.18, 'sawtooth', 0.07, 0.18); },
+    identStation() {
+      const morse = { E: '.', H: '....', O: '---' };
+      const dot = 0.075, dash = 0.225, intra = 0.075, gap = 0.21, lead = 0.04;
+      let t = lead;
+      const canPlay = !this.muted && this.ensure();
+      const ctx = this.ctx;
+      for (const ch of ILS_IDENT) {
+        const code = morse[ch];
+        for (const sym of code) {
+          const d = sym === '.' ? dot : dash;
+          if (canPlay) {
+            const t0 = ctx.currentTime + t;
+            const osc = ctx.createOscillator(); const g = ctx.createGain();
+            osc.type = 'sine'; osc.frequency.setValueAtTime(720, t0);
+            g.gain.setValueAtTime(0.0001, t0);
+            g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.008);
+            g.gain.setValueAtTime(0.12, t0 + d - 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+            osc.connect(g); g.connect(this.master);
+            osc.start(t0); osc.stop(t0 + d + 0.02);
+          }
+          t += d + intra;
+        }
+        t += gap - intra;
+      }
+      return Math.ceil(t * 1000);
+    }
+  };
+
+  /* ------------------------------------------------------------------------
+     One-time SVG / control decoration
+     ------------------------------------------------------------------------ */
+  function initStaticUi() {
+    // PFD pitch ladder
+    let ladder = '';
+    for (let p = -25; p <= 25; p += 5) {
+      if (p === 0) continue;
+      const y = 141 - p * 4.2;
+      if (y < 40 || y > 246) continue;
+      const w = Math.abs(p) === 10 ? 34 : Math.abs(p) === 5 ? 26 : 22;
+      ladder += `<line x1="${141 - w}" y1="${y}" x2="${141 + w}" y2="${y}" stroke-dasharray="4 3"/>`;
+      if (Math.abs(p) <= 20) {
+        ladder += `<text x="${141 + w + 4}" y="${y + 3}" fill="#fff" stroke="none" font-family="B612, monospace" font-size="8">${Math.abs(p)}</text>`;
+        ladder += `<text x="${141 - w - 4}" y="${y + 3}" fill="#fff" stroke="none" font-family="B612, monospace" font-size="8" text-anchor="end">${Math.abs(p)}</text>`;
+      }
+    }
+    dom.pitchLadder.innerHTML = ladder;
+
+    // ND range rings
+    dom.ndRings.innerHTML = [36, 72, 108].map((r) => `<circle cx="123" cy="256" r="${r}"/>`).join('');
+
+    // ND compass rose (heading 0 at top before group rotation)
+    const cx = 123, cy = 256;
+    let rose = '';
+    for (let h = 0; h < 360; h += 5) {
+      const rad = (h * Math.PI) / 180;
+      const sin = Math.sin(rad), cos = Math.cos(rad);
+      const major = h % 10 === 0;
+      const r1 = major ? 111 : 115, r2 = 120;
+      rose += `<line x1="${(cx + r1 * sin).toFixed(1)}" y1="${(cy - r1 * cos).toFixed(1)}" x2="${(cx + r2 * sin).toFixed(1)}" y2="${(cy - r2 * cos).toFixed(1)}" stroke="#edf3f9" stroke-width="${major ? 1.4 : 0.8}" opacity="${major ? 0.9 : 0.5}"/>`;
+      if (h % 30 === 0) {
+        const lr = 98;
+        const lx = cx + lr * sin, ly = cy - lr * cos;
+        const txt = h === 0 ? '360' : pad(h, 3);
+        rose += `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="#f2f7fb" font-family="B612, monospace" font-size="11.5" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
+      }
+    }
+    dom.ndRoseTicks.innerHTML = rose;
+
+    // Engine N1 gauges
+    const gaugeHtml = (cxg, id) => {
+      const cyg = 82, r = 36, off = r * Math.SQRT1_2;
+      const d = `M ${(cxg - off).toFixed(2)} ${(cyg + off).toFixed(2)} A ${r} ${r} 0 1 1 ${(cxg + off).toFixed(2)} ${(cyg + off).toFixed(2)}`;
+      let ticks = '';
+      for (let i = 0; i <= 10; i++) {
+        const a = ((135 + i * 27) * Math.PI) / 180;
+        const r1 = i % 5 === 0 ? 29 : 30.5, r2 = 35;
+        ticks += `<line x1="${(cxg + r1 * Math.cos(a)).toFixed(1)}" y1="${(cyg + r1 * Math.sin(a)).toFixed(1)}" x2="${(cxg + r2 * Math.cos(a)).toFixed(1)}" y2="${(cyg + r2 * Math.sin(a)).toFixed(1)}" stroke="#657787" stroke-width="${i % 5 === 0 ? 1.5 : 0.9}"/>`;
+      }
+      return `<circle cx="${cxg}" cy="${cyg}" r="43" fill="#081017" stroke="#22303c" stroke-width="1.5"/>
+        <path d="${d}" fill="none" stroke="#27353f" stroke-width="5" stroke-linecap="round"/>
+        <path id="${id}Arc" d="${d}" fill="none" stroke="#46ff86" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
+        ${ticks}
+        <text id="${id}N1" x="${cxg}" y="${cyg + 10}" text-anchor="middle" font-family="B612, monospace" font-size="23" font-weight="700" fill="#fff">84</text>
+        <text x="${cxg}" y="${cyg + 23}" text-anchor="middle" font-family="B612, monospace" font-size="8" fill="#8fa0b0">% N1</text>`;
+    };
+    dom.eng1Gauge.innerHTML = gaugeHtml(58, 'eng1');
+    dom.eng2Gauge.innerHTML = gaugeHtml(182, 'eng2');
+    dom.eng1Arc = document.getElementById('eng1Arc');
+    dom.eng1N1 = document.getElementById('eng1N1');
+    dom.eng2Arc = document.getElementById('eng2Arc');
+    dom.eng2N1 = document.getElementById('eng2N1');
+
+    // DU flap gate (9 detents: UP, 1, 2, 5, 10, 15, 25, 30, 40)
+    let gate = '<line x1="78" y1="238" x2="162" y2="238" stroke="#3a4a59" stroke-width="1.2"/>';
+    for (let i = 0; i < FLAP_VALUES.length; i++) {
+      const x = 78 + i * 10.5;
+      const major = i === 0 || i >= FLAP_VALUES.length - 2;
+      gate += `<line x1="${x.toFixed(1)}" y1="${major ? 233 : 235}" x2="${x.toFixed(1)}" y2="${major ? 243 : 241}" stroke="${major ? '#8fa0b0' : '#4b5d6d'}" stroke-width="${major ? 1.4 : 1}"/>`;
+    }
+    gate += '<polygon id="duFlapPtr" points="78,229 73,235 83,235" fill="#46ff86"/>';
+    dom.duFlapGate.innerHTML = gate;
+    dom.duFlapPtr = document.getElementById('duFlapPtr');
+
+    // Autobrake selector labels
+    dom.abLabels.innerHTML = AB_POSITIONS.map((pos, i) => {
+      const a = (i * 60 * Math.PI) / 180;
+      const x = 54 + Math.sin(a) * 43, y = 60 - Math.cos(a) * 43;
+      return `<button type="button" class="ab-pos${pos === 'RTO' ? ' rto' : ''}" data-ab="${pos}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" title="Select autobrake ${pos}">${pos}</button>`;
+    }).join('');
+
+    // Transponder mode labels
+    dom.xpdrModes.innerHTML = XPDR_POSITIONS.map((pos) => `<button type="button" class="xpdr-mode" data-xpdr="${pos}">${pos}</button>`).join('');
+
+    // Flap gate detents
+    const flapStep = 100 / (FLAP_VALUES.length - 1);
+    dom.flapDetents.innerHTML = FLAP_VALUES.map((v, i) => `<button type="button" class="flap-detent" data-flap="${v}" style="left:${(i * flapStep).toFixed(3)}%" title="Set flaps ${flapsLabel(v)}">${FLAP_LABELS[i]}</button>`).join('');
+  }
+
+  /* ------------------------------------------------------------------------
+     Instrument displays
+     ------------------------------------------------------------------------ */
+  function renderPFD() {
+    const ias = sim.dispIas, alt = sim.dispAlt, hdg = sim.dispHdg;
+
+    // Speed tape
+    let spd = '';
+    for (let v = Math.floor((ias - 28) / 10) * 10; v <= ias + 28; v += 10) {
+      if (v < 0) continue;
+      const y = 150 - (v - ias) * 4.2;
+      if (y < 50 || y > 252) continue;
+      spd += `<line x1="37" y1="${y.toFixed(1)}" x2="50" y2="${y.toFixed(1)}" stroke="#dfe8f0" stroke-width="1.1"/>`;
+      spd += `<text x="33" y="${(y + 3.8).toFixed(1)}" text-anchor="end">${v}</text>`;
+    }
+    dom.speedTapeTicks.innerHTML = spd;
+    const spdBugY = clamp(150 - (state.mcp.spd - ias) * 4.2, 46, 256);
+    dom.spdBugMcp.setAttribute('y1', spdBugY.toFixed(1));
+    dom.spdBugMcp.setAttribute('y2', spdBugY.toFixed(1));
+    const vrefY = clamp(150 - (vrefFor(state.flaps) - ias) * 4.2, 46, 256);
+    dom.spdBugVref.setAttribute('y1', vrefY.toFixed(1));
+    dom.spdBugVref.setAttribute('y2', vrefY.toFixed(1));
+    dom.pfdIas.textContent = String(Math.round(ias));
+
+    // Altitude tape
+    let altTicks = '';
+    for (let v = Math.floor((alt - 250) / 100) * 100; v <= alt + 250; v += 100) {
+      if (v < 0) continue;
+      const y = 150 - (v - alt) * 0.42;
+      if (y < 50 || y > 252) continue;
+      altTicks += `<line x1="272" y1="${y.toFixed(1)}" x2="279" y2="${y.toFixed(1)}" stroke="#dfe8f0" stroke-width="1.1"/>`;
+      altTicks += `<text x="268" y="${(y + 3.8).toFixed(1)}" text-anchor="end">${v}</text>`;
+    }
+    dom.altTapeTicks.innerHTML = altTicks;
+    const altBugY = clamp(150 - (state.mcp.alt - alt) * 0.42, 46, 256);
+    dom.altBug.setAttribute('y1', altBugY.toFixed(1));
+    dom.altBug.setAttribute('y2', altBugY.toFixed(1));
+    dom.pfdAlt.textContent = String(roundTo(alt, 10));
+    dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `QNH ${state.baro.capt}`;
+    const vs = Math.round(state.mcp.vs);
+    dom.pfdVs.textContent = (vs > 0 ? '+' : '') + vs;
+    dom.pfdRa.textContent = `RA ${Math.max(0, roundTo(alt - 160, 10))}`;
+    dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
+    dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(state.flaps)}`;
+    dom.pfdVref.textContent = `VREF ${vrefFor(state.flaps)}`;
+
+    // Heading tape
+    let hdgTicks = '';
+    for (let h = Math.floor((hdg - 44) / 5) * 5; h <= hdg + 44; h += 5) {
+      const diff = mod(h - hdg + 180, 360) - 180;
+      const x = 141 + diff * 2.15;
+      if (x < 54 || x > 228) continue;
+      const major = mod(h, 10) === 0;
+      hdgTicks += `<line x1="${x.toFixed(1)}" y1="${major ? 270 : 274}" x2="${x.toFixed(1)}" y2="282" stroke="#dfe8f0" stroke-width="1"/>`;
+      if (major) hdgTicks += `<text x="${x.toFixed(1)}" y="293" text-anchor="middle">${pad(mod(h, 360) % 100, 2)}</text>`;
+    }
+    dom.hdgTapeTicks.innerHTML = hdgTicks;
+    dom.pfpHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
+
+    // Standby instrument
+    dom.stbyIas.textContent = String(Math.round(ias));
+    dom.stbyAlt.textContent = String(roundTo(alt, 10));
+    dom.stbyHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
+  }
+
+  function renderND() {
+    const hdg = sim.dispHdg;
+    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 123 256)`);
+    dom.ndCourse.setAttribute('transform', `rotate(${(state.nav.crs - hdg).toFixed(2)} 123 256)`);
+    dom.ndFreq.textContent = state.nav.active;
+    dom.ndCrs.textContent = `${pad(state.nav.crs, 3)}°`;
+    dom.ndDme.textContent = sim.dispDme.toFixed(1);
+    // ND tracks distance to the FAF (EH567 at 6.1 DME EHO); the symbol slides down the
+    // course line as the aircraft closes on it.
+    const toFaf = Math.max(0, sim.dispDme - FAF_DME);
+    dom.ndWptDme.textContent = `${toFaf.toFixed(1)} NM`;
+    const wptY = 256 - clamp(toFaf * 18, 44, 132);
+    if (dom.ndWpt) dom.ndWpt.setAttribute('transform', `translate(0 ${(wptY - 183.5).toFixed(1)})`);
+    dom.hudDme.textContent = `DME EHO ${sim.dispDme.toFixed(1)}`;
+  }
+
+  function renderDU() {
+    const t = sim.t;
+    const n1a = 84.6 + Math.sin(t / 3.1) * 0.7 + Math.sin(t / 0.72) * 0.14;
+    const n1b = 84.3 + Math.sin(t / 3.4 + 1.2) * 0.7 + Math.sin(t / 0.67 + 0.5) * 0.14;
+    dom.eng1Arc.setAttribute('stroke-dasharray', `${clamp(n1a, 0, 100).toFixed(1)} 100`);
+    dom.eng2Arc.setAttribute('stroke-dasharray', `${clamp(n1b, 0, 100).toFixed(1)} 100`);
+    dom.eng1N1.textContent = n1a.toFixed(1);
+    dom.eng2N1.textContent = n1b.toFixed(1);
+    dom.egt1.textContent = String(Math.round(612 + Math.sin(t / 2.3) * 3));
+    dom.egt2.textContent = String(Math.round(608 + Math.sin(t / 2.6 + 0.8) * 3));
+    dom.n2_1.textContent = (58.4 + Math.sin(t / 5.1) * 0.1).toFixed(1);
+    dom.n2_2.textContent = (58.3 + Math.sin(t / 5.4 + 0.4) * 0.1).toFixed(1);
+    dom.ff1.textContent = (4.2 + Math.sin(t / 4.2) * 0.08).toFixed(2);
+    dom.ff2.textContent = (4.1 + Math.sin(t / 4.5 + 0.6) * 0.08).toFixed(2);
+
+    dom.duFlaps.textContent = flapsLabel(state.flaps);
+    const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
+    const px = 78 + idx * 10.5;
+    if (dom.duFlapPtr) dom.duFlapPtr.setAttribute('points', `${px.toFixed(1)},229 ${(px - 5).toFixed(1)},235 ${(px + 5).toFixed(1)},235`);
+  }
+
+  function renderDisplays() {
+    renderPFD();
+    renderND();
+    renderDU();
+  }
+
+  /* ------------------------------------------------------------------------
+     MCP + FMA
+     ------------------------------------------------------------------------ */
+  function renderFMA() {
+    const m = state.mcp.modes;
+    const at = !state.mcp.at ? '' : m.n1 ? 'N1' : m.speed ? 'SPEED' : 'HOLD';
+    const roll = m.app ? 'LOC' : m.lnav ? 'LNAV' : m.hdgSel ? 'HDG SEL' : 'ROLL';
+    const pitch = m.app ? 'G/S' : m.vnav ? 'VNAV PTH' : m.altHld ? 'ALT HLD' : m.vsMode ? 'V/S' : m.lvlchg ? 'LVL CHG' : '';
+    const ap = m.cmdA && m.cmdB ? 'CMD' : m.cmdA ? 'CMD A' : m.cmdB ? 'CMD B' : m.cws ? 'CWS A' : 'FD';
+    dom.fmaAt.textContent = at;
+    dom.fmaRoll.textContent = roll;
+    dom.fmaPitch.textContent = pitch;
+    dom.fmaAp.textContent = ap;
+  }
+
+  function renderMCP() {
+    const m = state.mcp, modes = m.modes;
+    dom.mcpSpd.textContent = pad(m.spd, 3);
+    dom.mcpHdg.textContent = pad(m.hdg, 3);
+    dom.mcpAlt.textContent = String(m.alt);
+    dom.mcpVs.textContent = (m.vs > 0 ? '+' : '') + m.vs;
+
+    dom.mcpAt.classList.toggle('lit', m.at);
+    dom.mcpAt.setAttribute('aria-pressed', String(m.at));
+    $$('[data-mcp]', dom.mcpPanel).forEach((btn) => {
+      const key = btn.dataset.mcp;
+      const on = !!modes[key];
+      btn.classList.toggle('lit', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+
+    const knobState = (el, rot, val, text) => {
+      el.style.setProperty('--rot', rot.toFixed(1) + 'deg');
+      el.setAttribute('aria-valuenow', String(val));
+      if (text != null) el.setAttribute('aria-valuetext', text);
+    };
+    knobState(dom.mcpSpdKnob, -135 + ((m.spd - 100) / 240) * 270, m.spd, `${m.spd} knots`);
+    knobState(dom.mcpHdgKnob, -135 + (m.hdg / 360) * 270, m.hdg, `Heading ${pad(m.hdg, 3)}`);
+    knobState(dom.mcpAltKnob, -135 + (m.alt / 41000) * 270, m.alt, `${m.alt} feet`);
+    knobState(dom.mcpVsKnob, -135 + ((m.vs + 6000) / 12000) * 270, m.vs, `${m.vs} feet per minute`);
+    renderFMA();
+  }
+
+  /* ------------------------------------------------------------------------
+     Control state rendering
+     ------------------------------------------------------------------------ */
+  function renderGear() {
+    const g = state.gear;
+    dom.gearHandle.dataset.pos = g.handle;
+    dom.gearHandle.setAttribute('aria-checked', String(g.handle === 'down'));
+    dom.gearHandle.classList.toggle('moving', !!g.transit && !gearDrag);
+    const lights = [dom.gearLightNose, dom.gearLightLeft, dom.gearLightRight];
+    lights.forEach((el) => {
+      el.classList.toggle('transit', !!g.transit);
+      el.classList.toggle('down', !g.transit && g.position === 'down' && g.handle === 'down');
+    });
+    let text = 'GEAR UP', cls = '';
+    if (g.transit) { text = 'IN TRANSIT'; cls = 'transit'; }
+    else if (g.position === 'down' && g.handle === 'down') { text = '3 GREEN · DOWN'; cls = 'ok'; }
+    else if (g.position === 'up' && g.handle === 'up') { text = 'GEAR UP'; }
+    else { text = 'IN TRANSIT'; cls = 'transit'; }
+    dom.gearStatus.textContent = text;
+    dom.gearStatus.className = 'gear-status' + (cls ? ' ' + cls : '');
+  }
+
+  function renderBaroNav() {
+    dom.baroCapt.textContent = state.baro.captStd ? 'STD' : String(state.baro.capt);
+    dom.baroFo.textContent = state.baro.foStd ? 'STD' : String(state.baro.fo);
+    dom.baroCapt.classList.toggle('std', state.baro.captStd);
+    dom.baroFo.classList.toggle('std', state.baro.foStd);
+    dom.baroCaptKnob.setAttribute('aria-valuenow', String(state.baro.capt));
+    dom.baroCaptKnob.setAttribute('aria-valuetext', state.baro.captStd ? 'Standard pressure 1013 hectopascals' : `${state.baro.capt} hectopascals`);
+    dom.baroFoKnob.setAttribute('aria-valuenow', String(state.baro.fo));
+    dom.baroFoKnob.setAttribute('aria-valuetext', state.baro.foStd ? 'Standard pressure 1013 hectopascals' : `${state.baro.fo} hectopascals`);
+    dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((state.baro.capt - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
+    dom.baroFoKnob.style.setProperty('--rot', (-135 + ((state.baro.fo - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
+
+    const n = state.nav;
+    dom.navActive.textContent = n.active;
+    dom.navStandby.textContent = n.standby;
+    dom.navCrsReadout.textContent = `CRS ${pad(n.crs, 3)}°`;
+    dom.navCrsKnob.setAttribute('aria-valuenow', String(n.crs));
+    dom.navCrsKnob.setAttribute('aria-valuetext', `Course ${pad(n.crs, 3)} degrees`);
+    dom.navCrsKnob.style.setProperty('--rot', n.crs.toFixed(1) + 'deg');
+    dom.identLamp.classList.toggle('lit', n.identified && !n.identPlaying);
+    dom.identLamp.classList.toggle('playing', !!n.identPlaying);
+    dom.navIdent.classList.toggle('flash', n.identified);
+    dom.navIdent.title = n.identified ? `Station ${ILS_IDENT} identified — click to listen again` : `Listen to station ident (active ${ILS_FREQ} only)`;
+  }
+
+  function renderAutoBrake() {
+    const pos = state.autobrake, idx = AB_POSITIONS.indexOf(pos);
+    dom.abDisplay.textContent = pos;
+    dom.abDisplay.classList.toggle('armed', pos !== 'OFF');
+    dom.abLamp.classList.toggle('on', pos !== 'OFF');
+    dom.abNote.textContent = pos === 'OFF' ? 'Selector OFF' : pos === 'RTO' ? 'Takeoff only · in-flight unavailable' : pos === 'MAX' ? 'Max deceleration · pull-out' : `Decel rate ${pos} · armed`;
+    dom.abKnob.style.setProperty('--rot', (idx * 60).toFixed(1) + 'deg');
+    dom.abKnob.setAttribute('aria-valuenow', String(idx));
+    dom.abKnob.setAttribute('aria-valuetext', pos === 'OFF' ? 'Off' : pos === 'RTO' ? 'RTO' : `Autobrake ${pos}`);
+    $$('.ab-pos', dom.abLabels).forEach((b) => b.classList.toggle('active', b.dataset.ab === pos));
+  }
+
+  function renderTransponder() {
+    const pos = state.transponder, idx = XPDR_POSITIONS.indexOf(pos);
+    dom.xpdrKnob.style.setProperty('--rot', (idx * 60).toFixed(1) + 'deg');
+    dom.xpdrKnob.setAttribute('aria-valuenow', String(idx));
+    dom.xpdrKnob.setAttribute('aria-valuetext', pos);
+    $$('.xpdr-mode', dom.xpdrModes).forEach((b) => b.classList.toggle('active', b.dataset.xpdr === pos));
+  }
+
+  function renderSwitches() {
+    $$('.start-switch').forEach((btn) => {
+      const val = state.start[btn.dataset.start];
+      const idx = Math.max(0, START_POSITIONS.indexOf(val));
+      btn.dataset.pos = val;
+      btn.setAttribute('aria-checked', String(val === 'CONT'));
+      btn.setAttribute('aria-valuenow', String(idx));
+      btn.setAttribute('aria-valuetext', val);
+      $$('.start-tick', btn).forEach((tick) => tick.classList.toggle('active', tick.dataset.pos === val));
+    });
+    $$('.light-switch').forEach((btn) => {
+      const on = !!state.lights[btn.dataset.light];
+      btn.setAttribute('aria-checked', String(on));
+    });
+  }
+
+  function renderLevers() {
+    // Speed brake
+    const sb = state.speedbrake;
+    dom.sbHandle.dataset.pos = sb === 'FLT' ? 'flt' : sb.toLowerCase();
+    dom.sbHandle.setAttribute('aria-valuenow', String(Math.max(0, SB_POSITIONS.indexOf(sb))));
+    dom.sbHandle.setAttribute('aria-valuetext', speedbrakeLabel(sb));
+    dom.sbStatus.textContent = speedbrakeLabel(sb);
+    dom.sbArmedLabel.classList.toggle('active', sb === 'ARMED');
+    dom.sbDownLabel.classList.toggle('active', sb === 'DOWN');
+    dom.sbFltLabel.classList.toggle('active', sb === 'FLT');
+
+    // Flaps
+    const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
+    dom.flapHandle.style.setProperty('--flap-pos', ((idx / (FLAP_VALUES.length - 1)) * 100).toFixed(3));
+    dom.flapHandle.setAttribute('aria-valuenow', String(idx));
+    dom.flapHandle.setAttribute('aria-valuetext', `Flaps ${flapsLabel(state.flaps)}`);
+    dom.flapReadout.textContent = flapsLabel(state.flaps);
+    if (dom.flapGaugeValue) dom.flapGaugeValue.textContent = flapsLabel(state.flaps);
+    if (dom.flapNeedle) {
+      const angle = -125 + (idx / (FLAP_VALUES.length - 1)) * 250;
+      dom.flapNeedle.setAttribute('transform', `rotate(${angle.toFixed(1)} 80 84)`);
+    }
+    $$('.flap-detent', dom.flapDetents).forEach((b) => b.classList.toggle('active', Number(b.dataset.flap) === state.flaps));
+  }
+
+  function renderControls() {
+    renderGear();
+    renderBaroNav();
+    renderAutoBrake();
+    renderTransponder();
+    renderSwitches();
+    renderLevers();
+  }
+
+  /* ------------------------------------------------------------------------
+     Shared UI helpers + guided timer
+     ------------------------------------------------------------------------ */
+  let gearDrag = null, sbDrag = null, flapDrag = null;
+  let suppressClick = { gear: 0, sb: 0, flap: 0, start: 0 };
+  const startTimers = { eng1: null, eng2: null };
+
+  function toast(html, kind = 'ok', ms = 3200) {
+    const stack = dom.toastStack;
+    if (!stack) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind === 'ok' ? '' : ' ' + kind);
+    const glyph = kind === 'warn' ? '!' : kind === 'info' ? 'i' : '✓';
+    el.innerHTML = `<span class="tick">${glyph}</span><span>${html}</span>`;
+    stack.appendChild(el);
+    while (stack.children.length > 3) stack.firstElementChild.remove();
+    setTimeout(() => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 260);
+    }, ms);
+  }
+
+  function clearToasts() {
+    if (dom.toastStack) dom.toastStack.innerHTML = '';
+  }
+
+  function stateText(id) {
+    const s = state;
+    switch (id) {
+      case 'baro': return `C ${s.baro.capt} · F/O ${s.baro.fo}`;
+      case 'nav': return `${s.nav.active} · ${pad(s.nav.crs, 3)}°${s.nav.identified ? ' · ID' : ''}`;
+      case 'autobrake': return s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
+      case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
+      case 'flaps': return `FLAPS ${flapsLabel(s.flaps)}`;
+      case 'speedbrake': return speedbrakeLabel(s.speedbrake);
+      case 'start': return `E1 ${s.start.eng1} · E2 ${s.start.eng2}`;
+      case 'lights': return `L ${s.lights.left ? 'ON' : 'OFF'} · R ${s.lights.right ? 'ON' : 'OFF'}`;
+      case 'transponder': return s.transponder;
+      default: return '';
+    }
+  }
+
+  function approachAllDone() { return APPROACH_IDS.every((id) => guided.done[id]); }
+  function landingAllVerified() { return LANDING_IDS.every((id) => guided.verified[id]); }
+  function approachNextId() { return APPROACH_IDS.find((id) => !guided.done[id]) || null; }
+  function landingNextId() { return LANDING_IDS.find((id) => !guided.verified[id]) || null; }
+
+  function resetTimer() {
+    guided.elapsedMs = 0;
+    guided.timerRunning = false;
+    guided.startedAt = 0;
+  }
+  function startTimer() {
+    if (guided.timerRunning || guided.finished) return;
+    guided.timerRunning = true;
+    guided.startedAt = performance.now();
+  }
+  function pauseTimer() {
+    if (!guided.timerRunning) return;
+    guided.elapsedMs += performance.now() - guided.startedAt;
+    guided.timerRunning = false;
+    guided.startedAt = 0;
+  }
+  function elapsedNow() {
+    return guided.elapsedMs + (guided.timerRunning ? performance.now() - guided.startedAt : 0);
+  }
+  function fmtTime(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60), s = total % 60;
+    return `${pad(m, 2)}:${pad(s, 2)}`;
+  }
+
+  function cancelFinish() {
+    guided.finishToken += 1;
+    if (guided.finishTimer) {
+      clearTimeout(guided.finishTimer);
+      guided.finishTimer = null;
+    }
+  }
+
+  function scheduleFinish() {
+    if (guided.mode !== 'guided' || guided.phase !== 'landing') return;
+    if (guided.finished || !landingAllVerified()) { cancelFinish(); return; }
+    if (guided.finishTimer) return;
+    const token = ++guided.finishToken;
+    guided.finishTimer = setTimeout(() => {
+      guided.finishTimer = null;
+      if (token !== guided.finishToken) return;
+      if (guided.mode !== 'guided' || guided.phase !== 'landing' || !landingAllVerified() || guided.finished) return;
+      completeGuided();
+    }, 900);
+  }
+
+  function hintKey(phase, id) { return phase + ':' + id; }
+
+  function toggleHint() {
+    if (guided.mode !== 'guided' || guided.finished) return;
+    const id = guided.focusId;
+    const key = hintKey(guided.phase, id);
+    if (guided.hintOpen.has(key)) {
+      guided.hintOpen.delete(key);
+    } else {
+      guided.hintOpen.add(key);
+      if (!guided.hintsShown.has(key)) {
+        guided.hintsShown.add(key);
+        guided.hintCount += 1;
+      }
+    }
+    sound.click();
+    renderSidebar();
+  }
+
+  /* ------------------------------------------------------------------------
+     Sidebar: focus card + checklist
+     ------------------------------------------------------------------------ */
+  const HINT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21h6v-1.5H9V21zm3-19a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2.3h6c0-1.1.4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>';
+  const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
+
+  function renderFocusCard() {
+    const fc = dom.focusCard;
+    if (guided.mode !== 'guided') { fc.hidden = true; fc.innerHTML = ''; return; }
+    fc.hidden = false;
+    fc.className = 'focus-card';
+
+    if (guided.phase === 'approach') {
+      if (approachAllDone()) {
+        fc.classList.add('done');
+        fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">9 / 9</span> APPROACH COMPLETE</div>
+          <h3 class="focus-title">Configured for the approach</h3>
+          <p class="focus-text">All nine approach items are complete. Run the landing checklist to verify the four critical items before landing.</p>
+          <div class="focus-actions"><button class="btn green focus-cta" type="button" data-action="run-landing">Run landing checklist</button></div>`;
+        return;
+      }
+      const id = guided.focusId;
+      const item = APPROACH_MAP[id];
+      if (!item) return;
+      const done = !!guided.done[id];
+      const idx = APPROACH_IDS.indexOf(id);
+      const key = hintKey('approach', id);
+      const open = guided.hintOpen.has(key);
+      if (done) fc.classList.add('done');
+      fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">${idx + 1} / 9</span> ${done ? 'APPROACH · ITEM COMPLETE' : 'NEXT ITEM · APPROACH'}</div>
+        <h3 class="focus-title">${item.title}</h3>
+        <div class="focus-expect"><i></i>${item.focusExpect}</div>
+        <p class="focus-text">${item.instruction}</p>
+        <div class="focus-actions">
+          <button class="btn-hint" type="button" data-action="hint" aria-expanded="${open}">${HINT_ICON}${open ? 'Hide hint' : 'Show hint'}</button>
+        </div>
+        <div class="focus-hint${open ? ' show' : ''}"><b>Hint:</b> ${item.hint}</div>`;
+      return;
+    }
+
+    // Landing verification phase
+    if (landingAllVerified()) {
+      fc.classList.add('done');
+      if (guided.finished) {
+        fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">4 / 4</span> FLOW COMPLETE</div>
+          <h3 class="focus-title">Approach and landing complete</h3>
+          <p class="focus-text">Configuration verified: flaps set, autobrake 3, speed brake armed and three green. Practice again, or keep exploring in free play.</p>
+          <div class="focus-actions">
+            <button class="btn primary" type="button" data-action="reset">Practice again</button>
+            <button class="btn ghost" type="button" data-action="free">Free play</button>
+          </div>`;
+      } else {
+        fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">4 / 4</span> VERIFIED · LANDING</div>
+          <h3 class="focus-title">Landing checklist verified</h3>
+          <p class="focus-text">All four critical items are confirmed. Completing the flow…</p>`;
+      }
+      return;
+    }
+
+    const id = guided.focusId;
+    const item = LANDING_MAP[id];
+    if (!item) return;
+    const done = !!guided.verified[id];
+    const idx = LANDING_IDS.indexOf(id);
+    const key = hintKey('landing', id);
+    const open = guided.hintOpen.has(key);
+    fc.classList.add(done ? 'done' : 'landing');
+    fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">${idx + 1} / 4</span> ${done ? 'VERIFIED' : 'VERIFY'} · LANDING</div>
+      <h3 class="focus-title">${item.title}</h3>
+      <div class="focus-expect"><i></i>${item.focusExpect}</div>
+      <p class="focus-text">${item.instruction}</p>
+      <div class="focus-actions">
+        <button class="btn-hint" type="button" data-action="hint" aria-expanded="${open}">${HINT_ICON}${open ? 'Hide hint' : 'Show hint'}</button>
+        <span class="verify-chip">${CHECK_ICON} Click correct control</span>
+      </div>
+      <div class="focus-hint${open ? ' show' : ''}"><b>Hint:</b> ${item.hint}</div>`;
+  }
+
+  function renderChecklist() {
+    const list = dom.checklistList;
+    if (guided.mode === 'free') {
+      list.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+    list.hidden = false;
+    const landing = guided.phase === 'landing';
+    const ids = landing ? LANDING_IDS : APPROACH_IDS;
+    const map = landing ? LANDING_MAP : APPROACH_MAP;
+    list.innerHTML = ids.map((id) => {
+      const item = map[id];
+      const done = landing ? !!guided.verified[id] : !!guided.done[id];
+      const active = guided.focusId === id;
+      const cls = ['check-row'];
+      if (landing) cls.push('verify');
+      if (done) cls.push('done');
+      if (active) cls.push('active');
+      const stateStr = landing && done ? 'VERIFIED' : stateText(id);
+      return `<li><button class="${cls.join(' ')}" type="button" data-item="${id}" aria-current="${active ? 'step' : 'false'}">
+        <span class="check-box">${CHECK_ICON}</span>
+        <span class="check-main"><span class="check-label">${item.label}</span><span class="check-expect">${item.expect}</span></span>
+        <span class="check-state">${stateStr}</span>
+      </button></li>`;
+    }).join('');
+  }
+
+  /* ------------------------------------------------------------------------
+     Sidebar: free play + header + footer
+     ------------------------------------------------------------------------ */
+  function renderFreeCard() {
+    const card = dom.freeCard;
+    if (guided.mode !== 'free') { card.innerHTML = ''; return; }
+    const s = state;
+    const gearVal = s.gear.transit ? 'TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
+    const tiles = [
+      { name: 'BARO', val: `${s.baro.capt}/${s.baro.fo}`, ok: CHECKS.baro(s) },
+      { name: 'NAV', val: `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
+      { name: 'AUTOBRAKE', val: s.autobrake, ok: s.autobrake !== 'OFF' },
+      { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
+      { name: 'FLAPS', val: flapsLabel(s.flaps), ok: s.flaps === 30 || s.flaps === 40 },
+      { name: 'SPD BRAKE', val: speedbrakeLabel(s.speedbrake), ok: s.speedbrake === 'ARMED' },
+      { name: 'START', val: `${s.start.eng1}/${s.start.eng2}`, ok: CHECKS.start(s) },
+      { name: 'LIGHTS', val: `L ${s.lights.left ? 'ON' : 'OFF'} R ${s.lights.right ? 'ON' : 'OFF'}`, ok: CHECKS.lights(s) },
+      { name: 'XPDR', val: s.transponder, ok: s.transponder === 'TA/RA' }
+    ];
+    card.innerHTML = `<h3>Cockpit sandbox</h3>
+      <p>Every lever, switch, knob and button is live. No scoring, no prompts — experiment and watch the instruments respond.</p>
+      <h4>LIVE AIRCRAFT CONFIG</h4>
+      <div class="config-grid">${tiles.map((t) => `<div class="config-tile"><span>${t.name}</span><b class="${t.ok ? 'ok' : 'warn'}">${t.val}</b></div>`).join('')}</div>
+      <h4>TRY THIS</h4>
+      <ul class="free-try">
+        <li><b>Disarm the autobrake</b> and watch the AUTO BRAKE lamp go out.</li>
+        <li><b>Raise the gear</b> and watch the lights turn red in transit, then go dark.</li>
+        <li><b>Sweep the flaps</b> through all nine detents and follow the pointer on the lower DU.</li>
+        <li><b>Tune the MCP</b> knobs and press mode buttons — PFD bugs, FMA and FMA annunciations follow.</li>
+        <li><b>Transfer NAV</b> away from 109.75, then try IDENT: only the EHO ILS station responds.</li>
+      </ul>`;
+  }
+
+  function renderSidebar() {
+    const free = guided.mode === 'free';
+    const landing = guided.mode === 'guided' && guided.phase === 'landing';
+
+    if (free) {
+      dom.phaseSteps.innerHTML = '<span class="free-pill"><i></i> Free play · all controls live</span>';
+      dom.sideEyebrow.textContent = 'SANDBOX · NO SCORING';
+      dom.sideTitle.textContent = 'Free play';
+      dom.sideSub.textContent = 'All controls are live. Explore the cockpit, change the configuration and watch the instruments respond.';
+      const okCount = APPROACH_IDS.filter((id) => CHECKS[id](state)).length;
+      dom.progressCount.textContent = `${okCount} / 9`;
+      dom.progressLabel.textContent = 'configured';
+      dom.progressFill.style.width = `${(okCount / 9) * 100}%`;
+      dom.briefChips.innerHTML = '<span>ALL CONTROLS LIVE</span><span>NO SCORING</span><span>UNOFFICIAL TRAINER</span>';
+    } else if (!landing) {
+      const doneCount = APPROACH_IDS.filter((id) => guided.done[id]).length;
+      dom.phaseSteps.innerHTML = `<div class="step active"><b>1</b>Approach</div><div class="step"><b>2</b>Landing</div>`;
+      dom.sideEyebrow.textContent = 'PHASE 1 OF 2';
+      dom.sideTitle.textContent = 'Approach checklist';
+      dom.sideSub.textContent = 'PF calls for the approach checklist. PM reads each item and sets or verifies the control.';
+      dom.progressCount.textContent = `${doneCount} / 9`;
+      dom.progressLabel.textContent = 'complete';
+      dom.progressFill.style.width = `${(doneCount / 9) * 100}%`;
+      dom.briefChips.innerHTML = '<span>EHEH · ILS X 21</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 148 kt</span>';
+    } else {
+      const verCount = LANDING_IDS.filter((id) => guided.verified[id]).length;
+      dom.phaseSteps.innerHTML = `<div class="step done"><b>✓</b>Approach</div><div class="step ${guided.finished ? 'done' : 'active'}"><b>${guided.finished ? '✓' : '2'}</b>Landing</div>`;
+      dom.sideEyebrow.textContent = 'PHASE 2 OF 2 · VERIFY';
+      dom.sideTitle.textContent = 'Landing checklist';
+      dom.sideSub.textContent = 'Four critical items to verify before landing. Click a correct highlighted control — or its checklist row — to confirm it.';
+      dom.progressCount.textContent = `${verCount} / 4`;
+      dom.progressLabel.textContent = 'verified';
+      dom.progressFill.style.width = `${(verCount / 4) * 100}%`;
+      dom.briefChips.innerHTML = `<span>EHEH · ILS X 21</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF ${vrefFor(state.flaps)} kt</span>`;
+    }
+
+    dom.freeCard.hidden = !free;
+    dom.sideNote.hidden = free;
+    renderFreeCard();
+    renderFocusCard();
+    renderChecklist();
+    renderCoach();
+    renderSideFoot();
+  }
+
+  function renderCoach() {
+    $$('[data-control]').forEach((el) => el.classList.remove('coach-target'));
+    if (guided.mode !== 'guided' || guided.finished) return;
+    let id = null;
+    if (guided.phase === 'approach') {
+      if (!approachAllDone()) id = guided.focusId;
+    } else if (!landingAllVerified()) {
+      id = guided.focusId;
+    }
+    if (!id) return;
+    const item = guided.phase === 'landing' ? LANDING_MAP[id] : APPROACH_MAP[id];
+    if (!item) return;
+    $$(`[data-control="${item.control}"]`).forEach((target) => target.classList.add('coach-target'));
+  }
+
+  function renderSideFoot() {
+    if (guided.mode === 'free') {
+      dom.sideFoot.innerHTML = `<span class="foot-note">All controls live · no scoring</span><button class="foot-btn" type="button" data-action="guided">Back to guided</button>`;
+    } else {
+      dom.sideFoot.innerHTML = `<span class="foot-note">Unofficial familiarization trainer. Never for real flight.</span><button class="foot-btn" type="button" data-action="reset" title="Restart the guided scenario">↺ Restart</button>`;
+    }
+  }
+
+  function renderCaption() {
+    let text;
+    if (guided.mode === 'free') {
+      text = 'Free play — every control is live';
+    } else if (guided.phase === 'approach') {
+      if (approachAllDone()) text = 'Approach checklist complete — run the landing checklist';
+      else {
+        const it = APPROACH_MAP[guided.focusId];
+        text = it ? `Approach checklist — ${it.title}` : 'Approach checklist';
+      }
+    } else if (guided.finished) {
+      text = 'Landing checklist complete — three green, stable and ready';
+    } else if (landingAllVerified()) {
+      text = 'Landing checklist verified — completing flow';
+    } else {
+      const it = LANDING_MAP[guided.focusId];
+      text = it ? `Landing verification — ${it.title}` : 'Landing verification';
+    }
+    dom.captionText.textContent = text;
+  }
+
+  function renderAll() {
+    renderMCP();
+    renderDisplays();
+    renderControls();
+    renderSidebar();
+    renderCaption();
+  }
+
+  /* ------------------------------------------------------------------------
+     Guided flow changes, verification, completion
+     ------------------------------------------------------------------------ */
+  function handleChange() {
+    if (guided.mode === 'free') {
+      renderAll();
+      return;
+    }
+
+    if (guided.phase === 'approach') {
+      const newly = [];
+      APPROACH_IDS.forEach((id) => {
+        const ok = CHECKS[id](state);
+        if (ok && !guided.done[id]) { guided.done[id] = true; newly.push(id); }
+        else if (!ok && guided.done[id]) { guided.done[id] = false; }
+      });
+      if (newly.length) {
+        if (approachAllDone()) sound.chime(); else sound.itemDone();
+        newly.forEach((id) => toast(`<b>${APPROACH_MAP[id].title}</b> — ${APPROACH_MAP[id].done}`, 'ok'));
+      }
+      if (guided.done[guided.focusId]) {
+        const next = approachNextId();
+        if (next) guided.focusId = next;
+      }
+    } else if (guided.phase === 'landing') {
+      const invalidated = [];
+      LANDING_IDS.forEach((id) => {
+        if (guided.verified[id] && LANDING_SIG[id](state) !== guided.verifiedSig[id]) {
+          guided.verified[id] = false;
+          delete guided.verifiedSig[id];
+          invalidated.push(id);
+        }
+      });
+      if (invalidated.length) {
+        cancelFinish();
+        if (guided.finished) {
+          guided.finished = false;
+          startTimer();
+        }
+        invalidated.forEach((id) => {
+          toast(`<b>${LANDING_MAP[id].title}</b> verification reset — configuration changed.`, 'warn');
+        });
+        guided.focusId = invalidated[0];
+      } else if (guided.verified[guided.focusId]) {
+        const next = landingNextId();
+        if (next) guided.focusId = next;
+      }
+      if (landingAllVerified()) scheduleFinish();
+      else cancelFinish();
+    }
+    renderAll();
+  }
+
+  function canVerifyIntercept(id) {
+    return guided.mode === 'guided' && guided.phase === 'landing' &&
+      LANDING_IDS.indexOf(id) !== -1 && !guided.verified[id] && CHECKS[id](state);
+  }
+
+  function tryVerify(id) {
+    if (guided.mode !== 'guided' || guided.phase !== 'landing') return false;
+    const item = LANDING_MAP[id];
+    if (!item) return false;
+    if (guided.verified[id]) {
+      guided.focusId = id;
+      sound.click();
+      renderAll();
+      return true;
+    }
+    if (!CHECKS[id](state)) {
+      guided.focusId = id;
+      sound.warn();
+      toast(`<b>${item.title}</b> is not ready — ${FIX_TEXT[id]}.`, 'warn');
+      renderAll();
+      return false;
+    }
+    guided.verified[id] = true;
+    guided.verifiedSig[id] = LANDING_SIG[id](state);
+    sound.itemDone();
+    toast(`<b>${item.title}</b> — ${item.done}`, 'ok');
+    const next = landingNextId();
+    if (next) guided.focusId = next;
+    if (landingAllVerified()) scheduleFinish();
+    renderAll();
+    return true;
+  }
+
+  function runLandingChecklist() {
+    if (guided.mode !== 'guided' || guided.phase !== 'approach') return;
+    if (!approachAllDone()) return;
+    cancelFinish();
+    guided.phase = 'landing';
+    guided.verified = {};
+    guided.verifiedSig = {};
+    guided.focusId = 'start';
+    guided.finished = false;
+    clearToasts();
+    setDrawer(false);
+    sound.toggle();
+    toast('<b>Landing checklist</b> — verify the four critical items. Click each highlighted control once.', 'info', 3800);
+    renderAll();
+  }
+
+  function completeGuided() {
+    if (guided.finished) return;
+    guided.finished = true;
+    guided.finishTimer = null;
+    pauseTimer();
+    sound.chime();
+    dom.statTime.textContent = fmtTime(guided.elapsedMs);
+    dom.statItems.textContent = '13 / 13';
+    dom.statHints.textContent = String(guided.hintCount);
+    dom.statConfig.textContent = `F${flapsLabel(state.flaps)} · AB${state.autobrake}`;
+    dom.completeFlapText.textContent = `Flaps ${flapsLabel(state.flaps)}`;
+    dom.completeTitle.textContent = 'Landing checklist complete';
+    setDrawer(false);
+    dom.completeModal.hidden = false;
+    renderAll();
+    setTimeout(() => { if (!dom.completeModal.hidden) dom.modalAgain.focus(); }, 60);
+  }
+
+  function closeModal() {
+    dom.completeModal.hidden = true;
+  }
+
+  function syncModeButtons() {
+    const free = guided.mode === 'free';
+    dom.modeGuided.classList.toggle('active', !free);
+    dom.modeFree.classList.toggle('active', free);
+    dom.modeGuided.setAttribute('aria-selected', String(!free));
+    dom.modeFree.setAttribute('aria-selected', String(free));
+  }
+
+  function renderSoundBtn() {
+    dom.soundBtn.classList.toggle('muted', sound.muted);
+    dom.soundBtn.setAttribute('aria-label', sound.muted ? 'Unmute sound' : 'Mute sound');
+    dom.soundBtn.title = sound.muted ? 'Sound off' : 'Sound on';
+  }
+
+  function enterFreePlay() {
+    if (guided.mode === 'free') return;
+    closeModal();
+    cancelFinish();
+    guided.freeSnapshot = deepCopy(state);
+    pauseTimer();
+    stopIdentPlayback();
+    guided.mode = 'free';
+    clearToasts();
+    setDrawer(false);
+    syncModeButtons();
+    sound.toggle();
+    renderAll();
+  }
+
+  function enterGuidedMode() {
+    if (guided.mode === 'guided') return;
+    if (guided.freeSnapshot) {
+      const snap = guided.freeSnapshot;
+      state = snap;
+      guided.freeSnapshot = null;
+      if (state.nav) state.nav.identPlaying = false;
+    }
+    guided.mode = 'guided';
+    clearToasts();
+    syncModeButtons();
+    renderAll();
+    if (guided.finished) {
+      // Completed run: stay paused until a control changes.
+    } else if (guided.phase === 'landing' && landingAllVerified()) {
+      startTimer();
+      scheduleFinish();
+    } else {
+      startTimer();
+    }
+    sound.toggle();
+  }
+
+  function resetRun(silent = false) {
+    if (guided) {
+      cancelFinish();
+      if (guided.identTimer) clearTimeout(guided.identTimer);
+    }
+    Object.keys(startTimers).forEach((k) => {
+      if (startTimers[k]) clearTimeout(startTimers[k]);
+      startTimers[k] = null;
+    });
+    closeModal();
+    setDrawer(false);
+    clearToasts();
+    state = freshState();
+    guided = newGuided();
+    sim.t = 0; sim.hdg = INITIAL_HDG; sim.ias = 176; sim.alt = 2640; sim.dme = 8.4;
+    sim.dispHdg = INITIAL_HDG; sim.dispIas = 176; sim.dispAlt = 2640; sim.dispDme = 8.4;
+    sim.lastFrame = 0; sim.lastDisplay = 0;
+    syncModeButtons();
+    renderSoundBtn();
+    startTimer();
+    renderAll();
+    if (!silent) sound.toggle();
+  }
+
+  /* ------------------------------------------------------------------------
+     Knob / slider binding
+     ------------------------------------------------------------------------ */
+  function bindKnob(el, opts) {
+    const step = opts.step || 1;
+    const norm = (v) => {
+      let x = Math.round(v / step) * step;
+      if (opts.wrap) x = mod(x, opts.wrap);
+      else x = clamp(x, opts.min != null ? opts.min : -Infinity, opts.max != null ? opts.max : Infinity);
+      return x;
+    };
+    let drag = null;
+    const applyDelta = (dir, mult = 1) => {
+      const cur = opts.get();
+      const next = norm(cur + dir * step * mult);
+      if (next !== cur) opts.apply(next);
+    };
+
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.isPrimary === false) return;
+      e.preventDefault();
+      try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
+      drag = { id: e.pointerId, y: e.clientY, start: opts.get(), moved: false };
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dy = drag.y - e.clientY;
+      if (!drag.moved && Math.abs(dy) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      const next = norm(drag.start + dy * opts.sensitivity);
+      if (next !== opts.get()) opts.apply(next);
+    });
+    const finish = (e) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      try { el.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (!d.moved && opts.onClick) opts.onClick(opts.get());
+    };
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', () => { drag = null; });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
+      if (dir) applyDelta(dir, e.shiftKey ? 5 : 1);
+    }, { passive: false });
+    el.addEventListener('keydown', (e) => {
+      let handled = true;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') applyDelta(1, e.shiftKey ? 5 : 1);
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') applyDelta(-1, e.shiftKey ? 5 : 1);
+      else if (e.key === 'PageUp') applyDelta(1, 10);
+      else if (e.key === 'PageDown') applyDelta(-1, 10);
+      else if (e.key === 'Home' && opts.min != null && !opts.wrap) opts.apply(norm(opts.min));
+      else if (e.key === 'End' && opts.max != null && !opts.wrap) opts.apply(norm(opts.max));
+      else handled = false;
+      if (handled) e.preventDefault();
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Mutations: baro, course, MCP, autobrake, transponder
+     ------------------------------------------------------------------------ */
+  function setBaro(which, value) {
+    const v = clamp(Math.round(value), QNH_MIN, QNH_MAX);
+    const stdKey = which + 'Std', prevKey = which === 'capt' ? 'prevCapt' : 'prevFo';
+    if (state.baro[which] === v && !state.baro[stdKey]) return;
+    state.baro[stdKey] = false;
+    state.baro[which] = v;
+    state.baro[prevKey] = v;
+    sound.click();
+    handleChange();
+  }
+
+  // EFIS BARO knob push: selects standard pressure (STD, 1013 hPa); push again returns to QNH.
+  function pushBaroStd(which) {
+    if (which !== 'capt' && which !== 'fo') return;
+    const stdKey = which + 'Std', prevKey = which === 'capt' ? 'prevCapt' : 'prevFo';
+    if (state.baro[stdKey]) {
+      state.baro[stdKey] = false;
+      state.baro[which] = state.baro[prevKey];
+    } else {
+      state.baro[prevKey] = state.baro[which];
+      state.baro[stdKey] = true;
+      state.baro[which] = 1013;
+    }
+    sound.click();
+    handleChange();
+  }
+
+  function setCrs(value) {
+    const v = mod(Math.round(value), 360);
+    if (state.nav.crs === v) return;
+    state.nav.crs = v;
+    sound.click();
+    handleChange();
+  }
+
+  function setMcpValue(key, value) {
+    const m = state.mcp;
+    let v;
+    if (key === 'spd') v = clamp(Math.round(value), 100, 340);
+    else if (key === 'hdg') v = mod(Math.round(value), 360);
+    else if (key === 'alt') v = clamp(roundTo(value, 100), 0, 41000);
+    else v = clamp(roundTo(value, 100), -6000, 6000);
+    if (m[key] === v) return;
+    m[key] = v;
+    sound.click();
+    renderMCP();
+    renderPFD();
+  }
+
+  function setAutobrake(pos) {
+    if (AB_POSITIONS.indexOf(pos) === -1) return;
+    if (pos === 'RTO') {
+      // RTO is a takeoff-mode selection; in flight the selector cannot arm RTO.
+      sound.warn();
+      toast('<b>Autobrake RTO</b> — RTO is for takeoff only. In flight the selector will not arm RTO; select 1, 2, 3 or MAX.', 'warn', 3200);
+      dom.abKnob.classList.remove('spring');
+      void dom.abKnob.offsetWidth;
+      dom.abKnob.classList.add('spring');
+      setTimeout(() => dom.abKnob.classList.remove('spring'), 460);
+      return;
+    }
+    if (state.autobrake === pos) return;
+    state.autobrake = pos;
+    sound.click();
+    handleChange();
+  }
+
+  function setXpdr(pos) {
+    if (XPDR_POSITIONS.indexOf(pos) === -1 || state.transponder === pos) return;
+    state.transponder = pos;
+    sound.click();
+    handleChange();
+  }
+
+  /* ------------------------------------------------------------------------
+     MCP buttons, NAV receiver actions
+     ------------------------------------------------------------------------ */
+  function ensureMcpFallbacks() {
+    const md = state.mcp.modes;
+    if (!md.app && !md.lnav && !md.hdgSel) md.hdgSel = true;
+    if (!md.app && !md.vnav && !md.altHld && !md.vsMode && !md.lvlchg) md.vsMode = true;
+  }
+
+  function pressMcpMode(key) {
+    const m = state.mcp, md = m.modes;
+    switch (key) {
+      case 'n1':
+        m.at = true;
+        md.n1 = true;
+        md.speed = false;
+        break;
+      case 'speed':
+        md.speed = true; md.n1 = false; md.lvlchg = false; md.vnav = false;
+        break;
+      case 'vnav':
+        md.vnav = true; md.speed = false; md.n1 = false; md.lvlchg = false;
+        md.altHld = false; md.vsMode = false; md.app = false;
+        break;
+      case 'lvlchg':
+        md.lvlchg = true; md.speed = false; md.n1 = false; md.vnav = false;
+        md.vsMode = false; md.altHld = false; md.app = false;
+        break;
+      case 'vsMode':
+        md.vsMode = true; md.vnav = false; md.lvlchg = false; md.altHld = false; md.app = false;
+        break;
+      case 'altHld':
+        md.altHld = true; md.vnav = false; md.lvlchg = false; md.vsMode = false; md.app = false;
+        break;
+      case 'hdgSel':
+        md.hdgSel = !md.hdgSel;
+        if (md.hdgSel) { md.lnav = false; md.app = false; }
+        break;
+      case 'lnav':
+        md.lnav = !md.lnav;
+        if (md.lnav) { md.hdgSel = false; md.app = false; }
+        break;
+      case 'app':
+        md.app = !md.app;
+        if (md.app) { md.lnav = false; md.hdgSel = false; }
+        break;
+      case 'cmdA':
+        if (md.cmdA) md.cmdA = false;
+        else { md.cmdA = true; md.cmdB = false; md.cws = false; }
+        break;
+      case 'cmdB':
+        if (md.cmdB) md.cmdB = false;
+        else { md.cmdB = true; md.cmdA = false; md.cws = false; }
+        break;
+      case 'cws':
+        md.cws = !md.cws;
+        if (md.cws) { md.cmdA = false; md.cmdB = false; }
+        break;
+      default:
+        return;
+    }
+    ensureMcpFallbacks();
+    sound.click();
+    renderMCP();
+  }
+
+  function stopIdentPlayback() {
+    if (guided.identTimer) {
+      clearTimeout(guided.identTimer);
+      guided.identTimer = null;
+    }
+    if (state.nav) state.nav.identPlaying = false;
+  }
+
+  function pressXfer() {
+    const n = state.nav;
+    const tmp = n.active;
+    n.active = n.standby;
+    n.standby = tmp;
+    n.identified = false;
+    stopIdentPlayback();
+    sound.toggle();
+    toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Ident cleared.`, 'info', 2400);
+    handleChange();
+  }
+
+  function pressIdent() {
+    const n = state.nav;
+    if (n.active !== ILS_FREQ) {
+      sound.warn();
+      toast(`<b>No ident</b> — active NAV is ${n.active}. Transfer ${ILS_FREQ} before identifying.`, 'warn');
+      return;
+    }
+    stopIdentPlayback();
+    n.identified = true;
+    n.identPlaying = true;
+    const dur = sound.identStation();
+    toast(`<b>Station ${ILS_IDENT}</b> — ILS X RWY 21 ident keyed. Listen for the Morse code.`, 'info', 2800);
+    guided.identTimer = setTimeout(() => {
+      guided.identTimer = null;
+      state.nav.identPlaying = false;
+      renderControls();
+    }, Math.max(700, dur + 80));
+    renderControls();
+    handleChange();
+  }
+
+  /* ------------------------------------------------------------------------
+     Mutations: gear, speed brake, flaps, switches + gear travel tick
+     ------------------------------------------------------------------------ */
+  function setGear(target) {
+    if (target !== 'up' && target !== 'down') return;
+    const g = state.gear;
+    if (g.handle === target) return;
+    g.handle = target;
+    g.transit = target;
+    g.timer = target === 'down' ? 2200 : 1900;
+    sound.lever();
+    sound.gearStart();
+    handleChange();
+  }
+
+  function tickGear(dt) {
+    const g = state.gear;
+    if (!g.transit) return;
+    g.timer -= dt;
+    if (g.timer <= 0) {
+      g.timer = 0;
+      g.position = g.handle;
+      g.transit = null;
+      sound.clunk();
+      handleChange();
+    }
+  }
+
+  function setFlaps(value, opts) {
+    const v = Number(value);
+    if (FLAP_VALUES.indexOf(v) === -1) return;
+    if (state.flaps === v) {
+      if (opts && opts.click) {
+        if (canVerifyIntercept('flaps')) tryVerify('flaps');
+        else sound.click();
+      }
+      return;
+    }
+    state.flaps = v;
+    sound.lever();
+    handleChange();
+  }
+
+  function setSpeedbrake(pos, opts) {
+    if (!SB_POSITIONS.includes(pos)) return;
+    if (state.speedbrake === pos) {
+      if (opts && opts.click) {
+        if (canVerifyIntercept('speedbrake')) tryVerify('speedbrake');
+        else sound.click();
+      }
+      return;
+    }
+    state.speedbrake = pos;
+    sound.lever();
+    if (pos === 'FLT') {
+      toast('<b>Speed brake</b> — FLIGHT DETENT: spoilers deployed. Return the lever to ARMED for the approach.', 'warn', 3000);
+    }
+    handleChange();
+  }
+
+  function toggleSpeedbrakeClick() {
+    if (canVerifyIntercept('speedbrake')) { tryVerify('speedbrake'); return; }
+    setSpeedbrake(state.speedbrake === 'ARMED' ? 'DOWN' : 'ARMED', { click: false });
+  }
+
+  function setStartValue(eng, pos) {
+    if (eng !== 'eng1' && eng !== 'eng2') return;
+    if (START_POSITIONS.indexOf(pos) === -1) return;
+    if (state.start[eng] === pos) return;
+    if (startTimers[eng]) {
+      clearTimeout(startTimers[eng]);
+      startTimers[eng] = null;
+    }
+    state.start[eng] = pos;
+    if (pos === 'GRD') {
+      sound.starter();
+      toast(`<b>ENG ${eng === 'eng1' ? 1 : 2}</b> — GRD is spring-loaded and releases back to OFF.`, 'info', 2400);
+      startTimers[eng] = setTimeout(() => {
+        startTimers[eng] = null;
+        if (state.start[eng] === 'GRD') {
+          state.start[eng] = 'OFF';
+          sound.toggle();
+          handleChange();
+        }
+      }, 650);
+    } else {
+      sound.toggle();
+    }
+    handleChange();
+  }
+
+  function toggleStart(eng) {
+    if (eng !== 'eng1' && eng !== 'eng2') return;
+    if (canVerifyIntercept('start')) { tryVerify('start'); return; }
+    const cur = state.start[eng];
+    setStartValue(eng, cur === 'CONT' ? 'FLT' : 'CONT');
+  }
+
+  function toggleLight(which) {
+    if (which !== 'left' && which !== 'right') return;
+    state.lights[which] = !state.lights[which];
+    sound.toggle();
+    handleChange();
+  }
+
+  /* ------------------------------------------------------------------------
+     Event bindings: knobs, switches, MCP, NAV, selectors
+     ------------------------------------------------------------------------ */
+  function bindKnobs() {
+    bindKnob(dom.baroCaptKnob, {
+      get: () => state.baro.capt, apply: (v) => setBaro('capt', v),
+      step: 1, sensitivity: 1 / 8, min: QNH_MIN, max: QNH_MAX,
+      onClick: () => pushBaroStd('capt')
+    });
+    bindKnob(dom.baroFoKnob, {
+      get: () => state.baro.fo, apply: (v) => setBaro('fo', v),
+      step: 1, sensitivity: 1 / 8, min: QNH_MIN, max: QNH_MAX,
+      onClick: () => pushBaroStd('fo')
+    });
+    bindKnob(dom.navCrsKnob, {
+      get: () => state.nav.crs, apply: (v) => setCrs(v),
+      step: 1, sensitivity: 0.5, wrap: 360
+    });
+    bindKnob(dom.mcpSpdKnob, {
+      get: () => state.mcp.spd, apply: (v) => setMcpValue('spd', v),
+      step: 1, sensitivity: 0.5, min: 100, max: 340
+    });
+    bindKnob(dom.mcpHdgKnob, {
+      get: () => state.mcp.hdg, apply: (v) => setMcpValue('hdg', v),
+      step: 1, sensitivity: 0.5, wrap: 360
+    });
+    bindKnob(dom.mcpAltKnob, {
+      get: () => state.mcp.alt, apply: (v) => setMcpValue('alt', v),
+      step: 100, sensitivity: 8, min: 0, max: 41000
+    });
+    bindKnob(dom.mcpVsKnob, {
+      get: () => state.mcp.vs, apply: (v) => setMcpValue('vs', v),
+      step: 100, sensitivity: 20, min: -6000, max: 6000
+    });
+    bindKnob(dom.abKnob, {
+      get: () => Math.max(0, AB_POSITIONS.indexOf(state.autobrake)),
+      apply: (idx) => setAutobrake(AB_POSITIONS[clamp(idx, 0, AB_POSITIONS.length - 1)]),
+      step: 1, sensitivity: 1 / 34, min: 0, max: AB_POSITIONS.length - 1,
+      onClick: (idx) => setAutobrake(AB_POSITIONS[(idx + 1) % AB_POSITIONS.length])
+    });
+    bindKnob(dom.xpdrKnob, {
+      get: () => Math.max(0, XPDR_POSITIONS.indexOf(state.transponder)),
+      apply: (idx) => setXpdr(XPDR_POSITIONS[clamp(idx, 0, XPDR_POSITIONS.length - 1)]),
+      step: 1, sensitivity: 1 / 30, min: 0, max: XPDR_POSITIONS.length - 1,
+      onClick: (idx) => setXpdr(XPDR_POSITIONS[(idx + 1) % XPDR_POSITIONS.length])
+    });
+  }
+
+  function bindBasicControls() {
+    dom.mcpPanel.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.id === 'mcpAt') {
+        state.mcp.at = !state.mcp.at;
+        sound.click();
+        renderMCP();
+        return;
+      }
+      if (btn.dataset.mcp) pressMcpMode(btn.dataset.mcp);
+    });
+
+    dom.navXfer.addEventListener('click', pressXfer);
+    dom.navIdent.addEventListener('click', pressIdent);
+
+    $$('.start-switch').forEach((btn) => {
+      const eng = btn.dataset.start;
+      let drag = null;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button != null && e.button !== 0) return;
+        if (e.isPrimary === false) return;
+        const rail = btn.querySelector('.start-rail');
+        const stepPx = (rail ? rail.getBoundingClientRect().height : 36) / (START_POSITIONS.length - 1);
+        drag = {
+          id: e.pointerId, y: e.clientY, stepPx: Math.max(4, stepPx),
+          startIdx: Math.max(0, START_POSITIONS.indexOf(state.start[eng])), moved: false
+        };
+        try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const dy = drag.y - e.clientY;
+        if (!drag.moved && Math.abs(dy) > 5) drag.moved = true;
+        if (!drag.moved) return;
+        const idx = clamp(drag.startIdx - Math.round(dy / drag.stepPx), 0, START_POSITIONS.length - 1);
+        const pos = START_POSITIONS[idx];
+        if (pos !== state.start[eng]) setStartValue(eng, pos);
+      });
+      const end = (e) => {
+        if (!drag) return;
+        const moved = drag.moved;
+        drag = null;
+        try { btn.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        if (moved) suppressClick.start = performance.now() + 160;
+      };
+      btn.addEventListener('pointerup', end);
+      btn.addEventListener('pointercancel', () => { drag = null; });
+      btn.addEventListener('click', () => {
+        if (performance.now() < suppressClick.start) return;
+        toggleStart(eng);
+      });
+      btn.addEventListener('keydown', (e) => {
+        const idx = Math.max(0, START_POSITIONS.indexOf(state.start[eng]));
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); setStartValue(eng, START_POSITIONS[clamp(idx - 1, 0, START_POSITIONS.length - 1)]); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); setStartValue(eng, START_POSITIONS[clamp(idx + 1, 0, START_POSITIONS.length - 1)]); }
+        else if (e.key === 'Home') { e.preventDefault(); setStartValue(eng, 'CONT'); }
+        else if (e.key === 'End') { e.preventDefault(); setStartValue(eng, 'FLT'); }
+        else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStart(eng); }
+      });
+      btn.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const idx = Math.max(0, START_POSITIONS.indexOf(state.start[eng]));
+        const dir = e.deltaY < 0 ? -1 : e.deltaY > 0 ? 1 : 0;
+        if (dir) setStartValue(eng, START_POSITIONS[clamp(idx + dir, 0, START_POSITIONS.length - 1)]);
+      }, { passive: false });
+    });
+    $$('.light-switch').forEach((btn) => btn.addEventListener('click', () => toggleLight(btn.dataset.light)));
+
+    dom.abLabels.addEventListener('click', (e) => {
+      const btn = e.target.closest('.ab-pos');
+      if (btn) setAutobrake(btn.dataset.ab);
+    });
+    dom.xpdrModes.addEventListener('click', (e) => {
+      const btn = e.target.closest('.xpdr-mode');
+      if (btn) setXpdr(btn.dataset.xpdr);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Event bindings: gear lever, speed brake, flap lever
+     ------------------------------------------------------------------------ */
+  function bindLevers() {
+    // Landing gear handle: click toggles; drag up/down sets target; correct control verifies in landing phase
+    dom.gearHandle.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.isPrimary === false) return;
+      gearDrag = { id: e.pointerId, y: e.clientY, moved: false };
+      try { dom.gearHandle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    dom.gearHandle.addEventListener('pointermove', (e) => {
+      if (!gearDrag || e.pointerId !== gearDrag.id) return;
+      const dy = e.clientY - gearDrag.y;
+      if (!gearDrag.moved && Math.abs(dy) > 8) { gearDrag.moved = true; renderGear(); }
+      if (!gearDrag.moved) return;
+      const target = dy > 0 ? 'down' : 'up';
+      if (state.gear.handle !== target) setGear(target);
+    });
+    const endGearDrag = (e) => {
+      if (!gearDrag) return;
+      const moved = gearDrag.moved;
+      gearDrag = null;
+      try { dom.gearHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (moved) suppressClick.gear = performance.now() + 160;
+      renderGear();
+    };
+    dom.gearHandle.addEventListener('pointerup', endGearDrag);
+    dom.gearHandle.addEventListener('pointercancel', () => { gearDrag = null; renderGear(); });
+    dom.gearHandle.addEventListener('click', (e) => {
+      if (performance.now() < suppressClick.gear) { e.preventDefault(); return; }
+      if (canVerifyIntercept('gear')) { tryVerify('gear'); return; }
+      setGear(state.gear.handle === 'down' ? 'up' : 'down');
+    });
+    dom.gearHandle.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setGear('down'); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setGear('up'); }
+    });
+
+    // Speed brake: DOWN, ARMED and FLIGHT DETENT. Drag uses the panel's own coordinates so
+    // it works at any desktop scale and in the reflowed mobile layout.
+    const sbDetents = [
+      [dom.sbFltLabel, 'FLT'],
+      [dom.sbArmedLabel, 'ARMED'],
+      [dom.sbDownLabel, 'DOWN']
+    ];
+    dom.sbHandle.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.isPrimary === false) return;
+      const rect = dom.sbHandle.getBoundingClientRect();
+      sbDrag = {
+        id: e.pointerId, startY: e.clientY, grab: e.clientY - (rect.top + rect.height / 2),
+        moved: false
+      };
+      dom.sbHandle.classList.add('dragging');
+      try { dom.sbHandle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    dom.sbHandle.addEventListener('pointermove', (e) => {
+      if (!sbDrag || e.pointerId !== sbDrag.id) return;
+      const dy = e.clientY - sbDrag.startY;
+      if (!sbDrag.moved && Math.abs(dy) > 5) sbDrag.moved = true;
+      if (!sbDrag.moved) return;
+      // Match the lever centre to the nearest detent label. Rect-based, so it
+      // also works when the mobile board is scaled to fit the viewport.
+      const centre = e.clientY - sbDrag.grab;
+      let best = null, bestDist = Infinity;
+      for (const [el, pos] of sbDetents) {
+        const r = el.getBoundingClientRect();
+        const d = Math.abs((r.top + r.bottom) / 2 - centre);
+        if (d < bestDist) { bestDist = d; best = pos; }
+      }
+      if (best && best !== state.speedbrake) setSpeedbrake(best);
+    });
+    const endSbDrag = (e) => {
+      if (!sbDrag) return;
+      const moved = sbDrag.moved;
+      sbDrag = null;
+      dom.sbHandle.classList.remove('dragging');
+      try { dom.sbHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (moved) suppressClick.sb = performance.now() + 160;
+    };
+    dom.sbHandle.addEventListener('pointerup', endSbDrag);
+    dom.sbHandle.addEventListener('pointercancel', () => { sbDrag = null; dom.sbHandle.classList.remove('dragging'); });
+    dom.sbHandle.addEventListener('click', () => {
+      if (performance.now() < suppressClick.sb) return;
+      toggleSpeedbrakeClick();
+    });
+    dom.sbHandle.addEventListener('keydown', (e) => {
+      const idx = Math.max(0, SB_POSITIONS.indexOf(state.speedbrake));
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx + 1, 0, SB_POSITIONS.length - 1)]); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx - 1, 0, SB_POSITIONS.length - 1)]); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSpeedbrakeClick(); }
+    });
+    dom.sbArmedLabel.addEventListener('click', () => setSpeedbrake('ARMED', { click: true }));
+    dom.sbDownLabel.addEventListener('click', () => setSpeedbrake('DOWN', { click: true }));
+    dom.sbFltLabel.addEventListener('click', () => setSpeedbrake('FLT', { click: true }));
+    [dom.sbArmedLabel, dom.sbDownLabel].forEach((el) => {
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
+      });
+    });
+
+    // Flap lever: drag along the gate. The nearest detent label decides the
+    // setting, using live rects so it works at any scale or mobile layout.
+    dom.flapHandle.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.isPrimary === false) return;
+      e.preventDefault();
+      flapDrag = { id: e.pointerId, startX: e.clientX, moved: false };
+      dom.flapHandle.classList.add('dragging');
+      try { dom.flapHandle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    dom.flapHandle.addEventListener('pointermove', (e) => {
+      if (!flapDrag || e.pointerId !== flapDrag.id) return;
+      if (!flapDrag.moved && Math.abs(e.clientX - flapDrag.startX) > 5) flapDrag.moved = true;
+      if (!flapDrag.moved) return;
+      let best = null, bestDist = Infinity;
+      for (const btn of $$('.flap-detent', dom.flapDetents)) {
+        const r = btn.getBoundingClientRect();
+        const d = Math.abs((r.left + r.right) / 2 - e.clientX);
+        if (d < bestDist) { bestDist = d; best = btn; }
+      }
+      if (best) setFlaps(Number(best.dataset.flap));
+    });
+    const endFlapDrag = (e) => {
+      if (!flapDrag) return;
+      const d = flapDrag;
+      flapDrag = null;
+      dom.flapHandle.classList.remove('dragging');
+      try { dom.flapHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (d.moved) suppressClick.flap = performance.now() + 160;
+      else setFlaps(state.flaps, { click: true });
+    };
+    dom.flapHandle.addEventListener('pointerup', endFlapDrag);
+    dom.flapHandle.addEventListener('pointercancel', () => { flapDrag = null; dom.flapHandle.classList.remove('dragging'); });
+    dom.flapHandle.addEventListener('keydown', (e) => {
+      const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
+      const last = FLAP_VALUES.length - 1;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); setFlaps(FLAP_VALUES[clamp(idx - 1, 0, last)]); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); setFlaps(FLAP_VALUES[clamp(idx + 1, 0, last)]); }
+      else if (e.key === 'Home') { e.preventDefault(); setFlaps(FLAP_VALUES[0]); }
+      else if (e.key === 'End') { e.preventDefault(); setFlaps(FLAP_VALUES[last]); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFlaps(state.flaps, { click: true }); }
+    });
+    dom.flapDetents.addEventListener('click', (e) => {
+      const btn = e.target.closest('.flap-detent');
+      if (btn) setFlaps(Number(btn.dataset.flap), { click: true });
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Event bindings: sidebar, top bar, modal, drawer
+     ------------------------------------------------------------------------ */
+  function bindChrome() {
+    dom.focusCard.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'hint') toggleHint();
+      else if (action === 'run-landing') runLandingChecklist();
+      else if (action === 'reset') resetRun();
+      else if (action === 'free') enterFreePlay();
+    });
+
+    dom.checklistList.addEventListener('click', (e) => {
+      const row = e.target.closest('.check-row');
+      if (!row) return;
+      const id = row.dataset.item;
+      if (guided.mode !== 'guided') return;
+      if (guided.phase === 'landing') {
+        tryVerify(id);
+        return;
+      }
+      if (!APPROACH_MAP[id]) return;
+      guided.focusId = id;
+      sound.click();
+      renderAll();
+    });
+
+    dom.sideFoot.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      if (btn.dataset.action === 'reset') resetRun();
+      else if (btn.dataset.action === 'guided') enterGuidedMode();
+    });
+
+    dom.modeGuided.addEventListener('click', enterGuidedMode);
+    dom.modeFree.addEventListener('click', enterFreePlay);
+    dom.resetBtn.addEventListener('click', () => resetRun());
+
+    dom.soundBtn.addEventListener('click', () => {
+      sound.muted = !sound.muted;
+      renderSoundBtn();
+      if (!sound.muted) {
+        sound.ensure();
+        sound.click();
+      }
+    });
+
+    dom.modalClose.addEventListener('click', closeModal);
+    dom.modalAgain.addEventListener('click', () => resetRun());
+    dom.modalFree.addEventListener('click', () => { closeModal(); enterFreePlay(); });
+    dom.completeModal.addEventListener('click', (e) => {
+      if (e.target === dom.completeModal) closeModal();
+    });
+
+    dom.drawerToggle.addEventListener('click', () => setDrawer(!dom.sidePanel.classList.contains('open')));
+    dom.drawerClose.addEventListener('click', () => setDrawer(false));
+    if (dom.drawerScrim) dom.drawerScrim.addEventListener('click', () => setDrawer(false));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!dom.completeModal.hidden) { closeModal(); return; }
+        setDrawer(false);
+      }
+    });
+  }
+
+  function setDrawer(open) {
+    dom.sidePanel.classList.toggle('open', open);
+    if (dom.drawerScrim) dom.drawerScrim.classList.toggle('open', open);
+    if (dom.drawerToggle) dom.drawerToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  const mobileLayout = window.matchMedia('(max-width: 820px)');
+
+  function resizeCockpit() {
+    const outsideSvg = dom.cockpit.querySelector('.outside > svg');
+    // Below 820px the cockpit is a compact single-screen portrait board (see
+    // styles.css). Measure its natural size and scale/centre it above the dock.
+    if (mobileLayout.matches) {
+      const sw = dom.stage.clientWidth, sh = dom.stage.clientHeight;
+      if (!sw || !sh) return;
+      const dock = dom.stage.querySelector('.stage-caption');
+      const dockH = dock ? dock.getBoundingClientRect().height : 46;
+      dom.cockpit.style.transform = 'none';
+      if (outsideSvg) outsideSvg.setAttribute('viewBox', '300 20 720 112');
+      const cw = dom.cockpit.offsetWidth, ch = dom.cockpit.offsetHeight;
+      if (!cw || !ch) return;
+      const availW = sw - 6;
+      const availH = sh - dockH - 6;
+      const scale = Math.min(availW / cw, availH / ch, 1.25);
+      dom.cockpit.style.left = (sw / 2).toFixed(1) + 'px';
+      dom.cockpit.style.top = ((sh - dockH) / 2).toFixed(1) + 'px';
+      dom.cockpit.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(4)})`;
+      return;
+    }
+    if (outsideSvg) outsideSvg.setAttribute('viewBox', '0 0 1320 840');
+    dom.cockpit.style.left = '';
+    dom.cockpit.style.top = '';
+    const w = dom.stage.clientWidth, h = dom.stage.clientHeight;
+    if (!w || !h) return;
+    const scale = Math.min(w / 1320, h / 840);
+    const ox = (w - 1320 * scale) / 2;
+    const oy = (h - 840 * scale) / 2;
+    dom.cockpit.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+  }
+
+  /* ------------------------------------------------------------------------
+     Animation loop + startup
+     ------------------------------------------------------------------------ */
+  function tick(now) {
+    if (!sim.lastFrame) sim.lastFrame = now;
+    const dt = Math.min(100, Math.max(0, now - sim.lastFrame));
+    sim.lastFrame = now;
+    if (dt > 0) {
+      sim.t += dt / 1000;
+      tickGear(dt);
+    }
+    if (now - sim.lastDisplay >= 45) {
+      sim.lastDisplay = now;
+      const t = sim.t;
+      sim.hdg = INITIAL_HDG + Math.sin(t / 7.3) * 0.55 + Math.sin(t / 2.1) * 0.12;
+      sim.ias = 176 + Math.sin(t / 4.3) * 1.4 + Math.sin(t / 1.35) * 0.35;
+      sim.alt = Math.max(145, 2640 - t * 11.2);
+      sim.dme = Math.max(0, 8.4 - t * 0.042);
+      sim.dispHdg = sim.hdg;
+      sim.dispIas = sim.ias;
+      sim.dispAlt = sim.alt;
+      sim.dispDme = sim.dme;
+      renderPFD();
+      renderND();
+      renderDU();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function init() {
+    initStaticUi();
+    bindKnobs();
+    bindBasicControls();
+    bindLevers();
+    bindChrome();
+    window.addEventListener('resize', resizeCockpit);
+    window.addEventListener('orientationchange', resizeCockpit);
+    if (mobileLayout.addEventListener) mobileLayout.addEventListener('change', resizeCockpit);
+    else if (mobileLayout.addListener) mobileLayout.addListener(resizeCockpit);
+    resetRun(true);
+    resizeCockpit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(resizeCockpit).catch(() => {});
+    requestAnimationFrame(tick);
+  }
+
+  init();
+})();

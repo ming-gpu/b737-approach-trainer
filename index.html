@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive 737 MAX 8 approach and landing checklist trainer with a playable cockpit, set on the Eindhoven ILS X RWY 21 approach.">
+  <title>737 MAX 8 — Approach &amp; Landing Trainer</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1622'/%3E%3Cpath d='M16 4c-1.6 0-2.6 1.4-2.6 3.3v5.2L4 19v3l9.4-2.8v5.6L9 27.4V30l7-1.7 7 1.7v-2.6l-4.4-2.6v-5.6L28 22v-3l-9.4-6.5V7.3C18.6 5.4 17.6 4 16 4z' fill='%23ffb648'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/fonts.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M16 4c-1.6 0-2.6 1.4-2.6 3.3v5.2L4 19v3l9.4-2.8v5.6L9 27.4V30l7-1.7 7 1.7v-2.6l-4.4-2.6v-5.6L28 22v-3l-9.4-6.5V7.3C18.6 5.4 17.6 4 16 4z"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">737 MAX 8 <span>Trainer</span></div>
+        <div class="brand-sub">Approach &amp; landing checklists</div>
+      </div>
+    </div>
+
+    <div class="scenario-bar" aria-label="Current scenario">
+      <span class="scenario-tag"><i></i> SCENARIO</span>
+      <span class="scenario-main">EHEH · ILS X RWY 21</span>
+      <span class="scenario-meta">QNH 1008 hPa</span>
+      <span class="scenario-meta">VREF 148 kt</span>
+      <span class="scenario-meta hide-md">Dusk · Final approach</span>
+    </div>
+
+    <div class="top-actions">
+      <div class="mode-switch" role="tablist" aria-label="Practice mode">
+        <button id="modeGuided" class="mode-btn active" role="tab" aria-selected="true" title="Guided checklist flow">Guided</button>
+        <button id="modeFree" class="mode-btn" role="tab" aria-selected="false" title="Play with every control">Free play</button>
+      </div>
+      <button id="soundBtn" class="icon-btn" aria-label="Mute sound" title="Sound on">
+        <svg class="ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zm-2.5-8.8v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+        <svg class="ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm15.6 3 2.1-2.1-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></svg>
+      </button>
+      <button id="resetBtn" class="reset-btn" title="Restart scenario">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+        <span>Reset</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Workspace -->
+  <main class="workspace">
+    <section class="stage" id="stage" aria-label="Interactive 737 MAX cockpit">
+      <div class="stage-glow" aria-hidden="true"></div>
+
+      <div class="cockpit-canvas" id="cockpit">
+        <!-- Outside view -->
+        <div class="outside" aria-hidden="true">
+          <svg viewBox="0 0 1320 840" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="skyGradOut" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#050b18"/>
+                <stop offset=".38" stop-color="#14294c"/>
+                <stop offset=".7" stop-color="#445b83"/>
+                <stop offset=".9" stop-color="#c98263"/>
+                <stop offset="1" stop-color="#f4ad6c"/>
+              </linearGradient>
+              <linearGradient id="gndGradOut" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#322b33"/>
+                <stop offset=".2" stop-color="#191b25"/>
+                <stop offset="1" stop-color="#070a10"/>
+              </linearGradient>
+              <radialGradient id="sunGlow" cx=".5" cy=".5" r=".5">
+                <stop offset="0" stop-color="#ffd9a0" stop-opacity=".95"/>
+                <stop offset=".25" stop-color="#ffb266" stop-opacity=".55"/>
+                <stop offset="1" stop-color="#ff9d5c" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="rwyGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#4a4f58"/>
+                <stop offset="1" stop-color="#1b1f27"/>
+              </linearGradient>
+              <filter id="glow" x="-200%" y="-200%" width="500%" height="500%">
+                <feGaussianBlur stdDeviation="2.2" result="b"/>
+                <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+              <filter id="softBlur"><feGaussianBlur stdDeviation="6"/></filter>
+            </defs>
+            <!-- Sky -->
+            <rect x="0" y="0" width="1320" height="106" fill="url(#skyGradOut)"/>
+            <g fill="#dbe7ff">
+              <circle cx="90" cy="18" r="1" opacity=".55"/><circle cx="230" cy="34" r="1.2" opacity=".45"/>
+              <circle cx="362" cy="12" r=".9" opacity=".6"/><circle cx="510" cy="42" r="1" opacity=".35"/>
+              <circle cx="780" cy="20" r="1.1" opacity=".45"/><circle cx="960" cy="38" r=".9" opacity=".4"/>
+              <circle cx="1180" cy="16" r="1.2" opacity=".55"/><circle cx="1270" cy="46" r=".9" opacity=".4"/>
+              <circle cx="680" cy="14" r=".8" opacity=".45"/><circle cx="440" cy="60" r=".8" opacity=".3"/>
+            </g>
+            <!-- Sun glow -->
+            <ellipse cx="1040" cy="98" rx="310" ry="110" fill="url(#sunGlow)"/>
+            <circle cx="1040" cy="96" r="12" fill="#ffe1b3" opacity=".85"/>
+            <!-- Cloud bands -->
+            <g fill="#f3b58b" opacity=".22" filter="url(#softBlur)">
+              <ellipse cx="210" cy="88" rx="190" ry="10"/><ellipse cx="530" cy="96" rx="240" ry="8"/>
+              <ellipse cx="880" cy="84" rx="170" ry="9"/><ellipse cx="1150" cy="100" rx="150" ry="7"/>
+            </g>
+            <g fill="#1c2b47" opacity=".55">
+              <ellipse cx="300" cy="72" rx="210" ry="11"/><ellipse cx="760" cy="66" rx="150" ry="7"/>
+              <ellipse cx="60" cy="58" rx="140" ry="12"/>
+            </g>
+            <!-- Ground -->
+            <rect x="0" y="104" width="1320" height="736" fill="url(#gndGradOut)"/>
+            <!-- Distant ridge / city silhouette -->
+            <path d="M0 104 L0 96 L52 92 L88 98 L130 90 L180 99 L228 95 L280 101 L350 97 L430 102 L560 99 L720 102 L900 98 L1010 101 L1120 92 L1170 97 L1220 90 L1262 96 L1320 94 L1320 104 Z" fill="#111a2b"/>
+            <g fill="#0c1320">
+              <rect x="36" y="88" width="9" height="16"/><rect x="48" y="82" width="7" height="22"/><rect x="140" y="86" width="12" height="18"/>
+              <rect x="156" y="90" width="6" height="14"/><rect x="1168" y="84" width="8" height="20"/><rect x="1180" y="89" width="11" height="15"/>
+              <rect x="1244" y="86" width="7" height="18"/><rect x="1256" y="80" width="10" height="24"/>
+            </g>
+            <g fill="#ffc87c" filter="url(#glow)">
+              <circle cx="40" cy="91" r="1.1"/><circle cx="52" cy="86" r="1"/><circle cx="146" cy="89" r="1.1"/><circle cx="159" cy="93" r=".9"/>
+              <circle cx="1172" cy="87" r="1"/><circle cx="1186" cy="92" r="1.1"/><circle cx="1248" cy="89" r="1"/><circle cx="1260" cy="83" r="1.1"/>
+              <circle cx="198" cy="100" r=".8"/><circle cx="266" cy="102" r=".8"/><circle cx="1114" cy="101" r=".8"/><circle cx="1010" cy="102" r=".7"/>
+            </g>
+            <!-- Runway -->
+            <polygon points="657,104 663,104 812,170 508,170" fill="url(#rwyGrad)"/>
+            <g stroke="#e8eef5" stroke-width="1.1" opacity=".7">
+              <line x1="658" y1="107" x2="663" y2="107"/><line x1="648" y1="128" x2="652" y2="128" stroke-width="1.6"/>
+              <line x1="632" y1="142" x2="637" y2="142" stroke-width="1.8"/><line x1="590" y1="167" x2="599" y2="167" stroke-width="2"/>
+            </g>
+            <line x1="660" y1="106" x2="660" y2="146" stroke="#ffe9c4" stroke-width="1.2" stroke-dasharray="5 5" opacity=".85"/>
+            <!-- Runway edge / threshold lights -->
+            <g fill="#ffe0a8" filter="url(#glow)">
+              <circle cx="657" cy="105" r="1.6"/><circle cx="663" cy="105" r="1.6"/>
+              <circle cx="649" cy="114" r="1.3"/><circle cx="671" cy="114" r="1.3"/>
+              <circle cx="635" cy="128" r="1.3"/><circle cx="685" cy="128" r="1.3"/>
+              <circle cx="610" cy="145" r="1.4"/><circle cx="710" cy="145" r="1.4"/>
+            </g>
+            <!-- Approach lighting rabbit -->
+            <g fill="#fff4d6" filter="url(#glow)">
+              <circle class="rabbit r1" cx="660" cy="112" r="1.3"/><circle class="rabbit r2" cx="660" cy="118" r="1.5"/>
+              <circle class="rabbit r3" cx="660" cy="124" r="1.6"/><circle class="rabbit r4" cx="660" cy="130" r="1.7"/>
+              <circle class="rabbit r5" cx="660" cy="136" r="1.8"/><circle class="rabbit r6" cx="660" cy="142" r="2"/>
+            </g>
+            <!-- PAPI -->
+            <g filter="url(#glow)">
+              <circle cx="622" cy="130" r="2" fill="#ff4438"/><circle cx="630" cy="130" r="2" fill="#ff4438"/>
+              <circle cx="638" cy="130" r="2" fill="#fff5e6"/><circle cx="646" cy="130" r="2" fill="#fff5e6"/>
+            </g>
+            <!-- Taxiway lights on both sides -->
+            <g fill="#7fd0ff" opacity=".7" filter="url(#glow)">
+              <circle cx="584" cy="112" r="1.1"/><circle cx="548" cy="122" r="1.1"/><circle cx="500" cy="130" r="1"/><circle cx="444" cy="140" r="1"/>
+              <circle cx="736" cy="112" r="1.1"/><circle cx="772" cy="122" r="1.1"/><circle cx="820" cy="130" r="1"/><circle cx="876" cy="140" r="1"/>
+            </g>
+            <!-- Ground glow from city -->
+            <ellipse cx="330" cy="180" rx="260" ry="40" fill="#ffb15c" opacity=".05"/>
+            <ellipse cx="1000" cy="190" rx="260" ry="46" fill="#ffb15c" opacity=".05"/>
+          </svg>
+          <div class="windshield-pillar left"></div>
+          <div class="windshield-pillar right"></div>
+          <div class="outside-hud">
+            <span class="hud-dot"></span> EHEH <span class="hud-sep">/</span> ILS X RWY 21 <span class="hud-sep">/</span> <span id="hudDme">DME EHO 8.4</span> <span class="hud-sep">/</span> 153 KIAS
+          </div>
+        </div>
+
+        <!-- Forward overhead panel (P5 excerpt) -->
+        <div class="overhead" aria-label="Forward overhead panel">
+          <div class="ov-strip">FORWARD OVERHEAD <span>P5</span></div>
+          <div class="ctrl-panel ov-panel lights-panel" data-control="lights">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">LANDING LIGHTS</div>
+            <div class="lights-switches">
+              <button class="toggle-switch light-switch" data-light="left" type="button" role="switch" aria-checked="false" aria-label="Left landing light" title="Click to switch ON or OFF">
+                <span class="tog-label on">ON</span>
+                <span class="tog-body"><span class="tog-led"></span><span class="tog-lever"></span></span>
+                <span class="tog-label off">OFF</span>
+                <span class="tog-name">LEFT</span>
+              </button>
+              <button class="toggle-switch light-switch" data-light="right" type="button" role="switch" aria-checked="false" aria-label="Right landing light" title="Click to switch ON or OFF">
+                <span class="tog-label on">ON</span>
+                <span class="tog-body"><span class="tog-led"></span><span class="tog-lever"></span></span>
+                <span class="tog-label off">OFF</span>
+                <span class="tog-name">RIGHT</span>
+              </button>
+            </div>
+          </div>
+          <div class="ctrl-panel ov-panel start-panel" data-control="start">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">ENGINE START</div>
+            <div class="start-switches">
+              <button class="start-switch" data-start="eng1" type="button" role="slider" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" aria-valuetext="FLT" aria-checked="false" aria-label="Engine 1 start switch" title="Drag or use arrow keys for GRD, OFF, CONT, FLT. Click toggles CONT and FLT.">
+                <span class="start-name">ENG 1</span>
+                <span class="start-body">
+                  <span class="start-rail"><span class="start-knob"></span></span>
+                  <span class="start-ticks">
+                    <span class="start-tick" data-pos="GRD">GRD</span>
+                    <span class="start-tick" data-pos="OFF">OFF</span>
+                    <span class="start-tick" data-pos="CONT">CONT</span>
+                    <span class="start-tick" data-pos="FLT">FLT</span>
+                  </span>
+                </span>
+              </button>
+              <button class="start-switch" data-start="eng2" type="button" role="slider" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" aria-valuetext="FLT" aria-checked="false" aria-label="Engine 2 start switch" title="Drag or use arrow keys for GRD, OFF, CONT, FLT. Click toggles CONT and FLT.">
+                <span class="start-name">ENG 2</span>
+                <span class="start-body">
+                  <span class="start-rail"><span class="start-knob"></span></span>
+                  <span class="start-ticks">
+                    <span class="start-tick" data-pos="GRD">GRD</span>
+                    <span class="start-tick" data-pos="OFF">OFF</span>
+                    <span class="start-tick" data-pos="CONT">CONT</span>
+                    <span class="start-tick" data-pos="FLT">FLT</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Glareshield / MCP + EFIS panels -->
+        <div class="glareshield">
+          <div class="glareshield-ann left" aria-hidden="true">
+            <span class="ann-item off">MASTER CAUTION</span><span class="ann-item off">FIRE WARN</span>
+            <span class="ann-item off">A/T</span><span class="ann-item off">FMC</span>
+          </div>
+          <div class="glareshield-ann right" aria-hidden="true">
+            <span class="ann-item off">A/P</span><span class="ann-item off">SPEED BRAKE</span>
+            <span class="ann-item off">ANTI-ICE</span><span class="ann-item off">FUEL</span>
+          </div>
+          <div class="ctrl-panel efis-panel efis-capt" data-control="baro" aria-label="Captain EFIS control panel">
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+            <div class="panel-title">EFIS <span>CAPT</span></div>
+            <div class="baro-readout"><span class="seg-display" id="baroCapt">1013</span></div>
+            <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Captain altimeter setting, click to push STD" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1013" title="Drag, scroll or use arrow keys to set QNH. Click to push STD.">
+              <span class="knob-pointer"></span>
+            </div>
+            <span class="baro-name">BARO hPa</span>
+          </div>
+          <div class="mcp" id="mcpPanel" aria-label="Mode control panel">
+            <div class="mcp-col mcp-col-at">
+              <span class="mcp-mini">A/T</span>
+              <button class="mcp-btn lit" id="mcpAt" type="button" title="Autothrottle arm">A/T ARM</button>
+              <button class="mcp-btn" data-mcp="n1" type="button" title="N1 autothrottle mode">N1</button>
+            </div>
+            <div class="mcp-col">
+              <div class="mcp-btn-stack">
+                <button class="mcp-btn" data-mcp="vnav" type="button" title="VNAV">VNAV</button>
+                <button class="mcp-btn lit" data-mcp="speed" type="button" title="Speed mode">SPEED</button>
+                <button class="mcp-btn" data-mcp="lvlchg" type="button" title="Level change">LVL CHG</button>
+              </div>
+              <div class="mcp-dial">
+                <div class="mcp-display" id="mcpSpd">153</div>
+                <div class="mcp-knob knob" id="mcpSpdKnob" data-knob="speed" role="slider" tabindex="0" aria-label="MCP speed" aria-valuemin="100" aria-valuemax="340" aria-valuenow="153" title="Drag, scroll or use arrow keys"></div>
+                <span class="mcp-cap">SPEED</span>
+              </div>
+            </div>
+            <div class="mcp-col">
+              <div class="mcp-btn-stack">
+                <button class="mcp-btn" data-mcp="lnav" type="button" title="LNAV">LNAV</button>
+                <button class="mcp-btn" data-mcp="hdgSel" type="button" title="Heading select">HDG SEL</button>
+              </div>
+              <div class="mcp-dial">
+                <div class="mcp-display" id="mcpHdg">212</div>
+                <div class="mcp-knob knob" id="mcpHdgKnob" data-knob="heading" role="slider" tabindex="0" aria-label="MCP heading" aria-valuemin="0" aria-valuemax="359" aria-valuenow="212" title="Drag, scroll or use arrow keys"></div>
+                <span class="mcp-cap">HEADING</span>
+              </div>
+              <div class="mcp-btn-stack">
+                <button class="mcp-btn lit" data-mcp="app" type="button" title="Approach">APP</button>
+              </div>
+            </div>
+            <div class="mcp-col">
+              <div class="mcp-dial">
+                <div class="mcp-display" id="mcpAlt">2400</div>
+                <div class="mcp-knob knob" id="mcpAltKnob" data-knob="altitude" role="slider" tabindex="0" aria-label="MCP altitude" aria-valuemin="0" aria-valuemax="41000" aria-valuenow="2400" title="Drag, scroll or use arrow keys"></div>
+                <span class="mcp-cap">ALTITUDE</span>
+              </div>
+              <div class="mcp-btn-stack">
+                <button class="mcp-btn" data-mcp="altHld" type="button" title="Altitude hold">ALT HLD</button>
+              </div>
+            </div>
+            <div class="mcp-col">
+              <div class="mcp-dial">
+                <div class="mcp-display" id="mcpVs">-700</div>
+                <div class="mcp-knob knob" id="mcpVsKnob" data-knob="vs" role="slider" tabindex="0" aria-label="MCP vertical speed" aria-valuemin="-6000" aria-valuemax="6000" aria-valuenow="-700" title="Drag, scroll or use arrow keys"></div>
+                <span class="mcp-cap">VERT SPEED</span>
+              </div>
+              <div class="mcp-btn-stack">
+                <button class="mcp-btn" data-mcp="vsMode" type="button" title="Vertical speed">V/S</button>
+              </div>
+            </div>
+            <div class="mcp-col mcp-col-ap">
+              <button class="mcp-btn lit" data-mcp="cmdA" type="button" title="Autopilot command A">CMD A</button>
+              <button class="mcp-btn" data-mcp="cmdB" type="button" title="Autopilot command B">CMD B</button>
+              <button class="mcp-btn" data-mcp="cws" type="button" title="Control wheel steering">CWS A</button>
+            </div>
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+          </div>
+          <div class="ctrl-panel efis-panel efis-fo" data-control="baro" aria-label="First officer EFIS control panel">
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+            <div class="panel-title">EFIS <span>F/O</span></div>
+            <div class="baro-readout"><span class="seg-display" id="baroFo">1013</span></div>
+            <div class="baro-knob knob" id="baroFoKnob" role="slider" tabindex="0" aria-label="First officer altimeter setting, click to push STD" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1013" title="Drag, scroll or use arrow keys to set QNH. Click to push STD.">
+              <span class="knob-pointer"></span>
+            </div>
+            <span class="baro-name">BARO hPa</span>
+          </div>
+        </div>
+
+        <!-- Main instrument panel (display slab) -->
+        <div class="main-panel">
+          <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+
+          <!-- PFD -->
+          <div class="display-bezel pfd-bezel" data-control="pfd">
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+            <div class="display-screen">
+              <svg id="pfdSvg" viewBox="0 0 280 374" role="img" aria-label="Primary flight display">
+                <defs>
+                  <linearGradient id="pfdSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d4f9e"/><stop offset="1" stop-color="#4d9ee9"/></linearGradient>
+                  <linearGradient id="pfdGnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a6a34"/><stop offset="1" stop-color="#5d3c1d"/></linearGradient>
+                  <clipPath id="attClip"><rect x="58" y="32" width="166" height="222" rx="4"/></clipPath>
+                  <clipPath id="spdClip"><rect x="0" y="46" width="58" height="210"/></clipPath>
+                  <clipPath id="altClip"><rect x="222" y="46" width="58" height="210"/></clipPath>
+                  <clipPath id="hdgClip"><rect x="58" y="268" width="166" height="32"/></clipPath>
+                </defs>
+                <rect width="280" height="374" fill="#060a0f"/>
+                <!-- FMA -->
+                <rect x="0" y="0" width="280" height="28" fill="#0c141c"/>
+                <line x1="0" y1="28" x2="280" y2="28" stroke="#33414e" stroke-width="1"/>
+                <line x1="62" y1="4" x2="62" y2="24" stroke="#26323d"/><line x1="124" y1="4" x2="124" y2="24" stroke="#26323d"/><line x1="198" y1="4" x2="198" y2="24" stroke="#26323d"/>
+                <g font-family="B612, monospace" font-weight="700" font-size="10.4" text-anchor="middle">
+                  <text id="fmaAt" x="31" y="19" fill="#46ff86">SPEED</text>
+                  <text id="fmaRoll" x="93" y="19" fill="#46ff86">LOC</text>
+                  <text id="fmaPitch" x="161" y="19" fill="#46ff86">G/S</text>
+                  <text id="fmaAp" x="239" y="19" fill="#46ff86">CMD A</text>
+                </g>
+                <!-- Attitude -->
+                <g clip-path="url(#attClip)">
+                  <rect x="58" y="32" width="166" height="110" fill="url(#pfdSky)"/>
+                  <rect x="58" y="141" width="166" height="113" fill="url(#pfdGnd)"/>
+                  <g id="pitchLadder" stroke="#fff" stroke-width="1" fill="none" opacity=".8"></g>
+                  <line x1="58" y1="141" x2="224" y2="141" stroke="#fff" stroke-width="1.5"/>
+                  <!-- bank scale -->
+                  <g stroke="#fff" stroke-width="1" fill="none" opacity=".85">
+                    <path d="M78 65 A78 78 0 0 1 204 65"/>
+                    <line x1="141" y1="42" x2="141" y2="48"/><line x1="110" y1="47" x2="113" y2="53"/><line x1="172" y1="47" x2="169" y2="53"/>
+                    <line x1="87" y1="58" x2="92" y2="62"/><line x1="195" y1="58" x2="190" y2="62"/>
+                  </g>
+                  <polygon points="141,44 136,54 146,54" fill="#fff"/>
+                  <!-- aircraft symbol -->
+                  <g fill="#ffd400" stroke="#0a0c0f" stroke-width="1.6" stroke-linejoin="round">
+                    <rect x="92" y="138.5" width="34" height="5" rx="1"/>
+                    <rect x="126" y="135" width="8" height="11" rx="1"/>
+                    <rect x="134" y="131" width="14" height="15" rx="2"/>
+                    <rect x="148" y="135" width="8" height="11" rx="1"/>
+                    <rect x="154" y="138.5" width="34" height="5" rx="1"/>
+                  </g>
+                  <!-- flight director -->
+                  <g stroke="#4aff8c" stroke-width="1.8" fill="none">
+                    <line x1="92" y1="141" x2="128" y2="141"/><line x1="154" y1="141" x2="190" y2="141"/>
+                    <line x1="141" y1="96" x2="141" y2="130"/><line x1="141" y1="153" x2="141" y2="186"/>
+                  </g>
+                </g>
+                <rect x="58" y="32" width="166" height="222" rx="4" fill="none" stroke="#26333f" stroke-width="1.5"/>
+                <!-- Speed tape -->
+                <g clip-path="url(#spdClip)">
+                  <rect x="0" y="46" width="58" height="210" fill="#070c12" opacity=".86"/>
+                  <g id="speedTapeTicks" font-family="B612, monospace" font-size="10.5" fill="#eef4f9"></g>
+                  <line id="spdBugMcp" x1="2" x2="12" y1="150" y2="150" stroke="#ff45ef" stroke-width="2.6"/>
+                  <line id="spdBugVref" x1="15" x2="25" y1="150" y2="150" stroke="#46ff86" stroke-width="2.6"/>
+                </g>
+                <rect x="1" y="135" width="56" height="30" rx="2.5" fill="#0a1016" stroke="#e3ebf2" stroke-width="1.3"/>
+                <path d="M57 143 l5 7 -5 7z" fill="#e3ebf2"/>
+                <text id="pfdIas" x="29" y="156" fill="#fff" font-family="B612, monospace" font-weight="700" font-size="18" text-anchor="middle">176</text>
+                <!-- Altitude tape -->
+                <g clip-path="url(#altClip)">
+                  <rect x="222" y="46" width="58" height="210" fill="#070c12" opacity=".86"/>
+                  <g id="altTapeTicks" font-family="B612, monospace" font-size="10.5" fill="#eef4f9"></g>
+                  <line id="altBug" x1="270" x2="279" y1="150" y2="150" stroke="#38e8ff" stroke-width="2.6"/>
+                </g>
+                <rect x="221" y="135" width="57" height="30" rx="2.5" fill="#0a1016" stroke="#e3ebf2" stroke-width="1.3"/>
+                <path d="M222 143 l-5 7 5 7z" fill="#e3ebf2"/>
+                <text id="pfdAlt" x="249" y="156" fill="#fff" font-family="B612, monospace" font-weight="700" font-size="17" text-anchor="middle">2640</text>
+                <rect x="221" y="254" width="58" height="18" rx="2" fill="#0a1016" stroke="#314253" stroke-width="1"/>
+                <text id="pfdQnh" x="250" y="266.5" fill="#38e8ff" font-family="B612, monospace" font-size="8.6" text-anchor="middle">QNH 1008</text>
+                <text x="227" y="290" fill="#9fb0bf" font-family="B612, monospace" font-size="8.5">V/S</text>
+                <text id="pfdVs" x="275" y="290" fill="#fff" font-family="B612, monospace" font-size="10" text-anchor="end">-700</text>
+                <text x="141" y="290" fill="#9fb0bf" font-family="B612, monospace" font-size="8.5" text-anchor="middle">HDG</text>
+                <!-- Heading tape -->
+                <g clip-path="url(#hdgClip)">
+                  <rect x="58" y="268" width="166" height="32" fill="#070c12" opacity=".86"/>
+                  <g id="hdgTapeTicks" font-family="B612, monospace" font-size="9.5" fill="#eef4f9"></g>
+                </g>
+                <rect x="58" y="268" width="166" height="32" rx="3" fill="none" stroke="#33424f" stroke-width="1.2"/>
+                <polygon points="141,273 137,279 145,279" fill="#ffd400"/>
+                <rect x="121" y="284" width="40" height="15" rx="2" fill="#0a1016" stroke="#e3ebf2" stroke-width="1.1"/>
+                <text id="pfpHdg" x="141" y="295.5" fill="#fff" font-family="B612, monospace" font-weight="700" font-size="10.5" text-anchor="middle">212</text>
+                <!-- ILS deviation -->
+                <rect x="58" y="304" width="166" height="38" rx="3" fill="#080d13" stroke="#2c3b48" stroke-width="1"/>
+                <g font-family="B612, monospace" font-size="8.6" fill="#b9c7d4">
+                  <text x="64" y="318.5">LOC</text><text x="64" y="333.5">G/S</text>
+                </g>
+                <g fill="none" stroke="#d7e2ec" stroke-width="1.2">
+                  <circle cx="92" cy="315" r="2.6"/><circle cx="110" cy="315" r="2.6"/><circle cx="146" cy="315" r="2.6"/><circle cx="164" cy="315" r="2.6"/>
+                  <circle cx="92" cy="330" r="2.6"/><circle cx="110" cy="330" r="2.6"/><circle cx="146" cy="330" r="2.6"/><circle cx="164" cy="330" r="2.6"/>
+                </g>
+                <g fill="#46ff86" stroke="#0a0c0f" stroke-width=".8">
+                  <path d="M128 311 l5 4 -5 4 -5 -4z"/><path d="M128 326 l5 4 -5 4 -5 -4z"/>
+                </g>
+                <text id="pfdCrs" x="58" y="356" fill="#9fb0bf" font-family="B612, monospace" font-size="8.8">CRS 080</text>
+                <text id="pfdRa" x="224" y="356" fill="#eef4f9" font-family="B612, monospace" font-size="9.5" text-anchor="end">RA 2480</text>
+                <text id="pfdFlaps" x="58" y="369" fill="#46ff86" font-family="B612, monospace" font-weight="700" font-size="9.6">FLAPS 30</text>
+                <text id="pfdVref" x="224" y="369" fill="#46ff86" font-family="B612, monospace" font-weight="700" font-size="9.6" text-anchor="end">VREF 148</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- ND -->
+          <div class="display-bezel nd-bezel" data-control="nd">
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+            <div class="display-screen">
+              <svg id="ndSvg" viewBox="0 0 246 374" role="img" aria-label="Navigation display">
+                <defs><clipPath id="ndRoseClip"><rect x="0" y="26" width="246" height="236"/></clipPath></defs>
+                <rect width="246" height="374" fill="#060a0f"/>
+                <g font-family="B612, monospace" font-size="9.5" fill="#38e8ff">
+                  <text x="8" y="16">GS 162</text><text x="62" y="16">TAS 168</text>
+                  <text id="ndWind" x="238" y="16" text-anchor="end">WIND 250°/12</text>
+                </g>
+                <line x1="0" y1="23" x2="246" y2="23" stroke="#26333f"/>
+                <g clip-path="url(#ndRoseClip)">
+                  <g id="ndRings" fill="none" stroke="#8fa0b0" stroke-width=".8" stroke-dasharray="2 5" opacity=".4"></g>
+                  <g id="ndRoseTicks"></g>
+                  <g id="ndCourse" transform="rotate(0 123 256)">
+                    <line x1="123" y1="250" x2="123" y2="156" stroke="#46ff86" stroke-width="1.6" stroke-dasharray="7 4"/>
+                    <polygon points="123,141 115,160 123,155 131,160" fill="#46ff86"/>
+                    <line x1="116" y1="214" x2="130" y2="214" stroke="#46ff86" stroke-width="2"/>
+                  </g>
+                  <g id="ndWpt" transform="translate(0 0)">
+                    <rect x="95" y="180" width="7" height="7" fill="none" stroke="#ff55e3" stroke-width="1.3" transform="rotate(45 98.5 183.5)"/>
+                    <text x="106" y="187" fill="#ff6be8" font-family="B612, monospace" font-size="9.5">EH567</text>
+                    <text id="ndWptDme" x="106" y="198" fill="#eaf2f8" font-family="B612, monospace" font-size="9">8.4 NM</text>
+                  </g>
+                  <g>
+                    <rect x="117" y="131" width="12" height="21" rx="1.5" fill="#1a232d" stroke="#f2f6fa" stroke-width="1"/>
+                    <line x1="123" y1="134" x2="123" y2="149" stroke="#f2f6fa" stroke-width="1" stroke-dasharray="2.5 2.5"/>
+                    <text x="123" y="126" fill="#fff" font-family="B612, monospace" font-size="8.5" text-anchor="middle">RW21</text>
+                  </g>
+                  <polygon points="123,244 131,268 115,268" fill="#f3f7fa" stroke="#060a0f" stroke-width="1"/>
+                </g>
+                <line x1="0" y1="279" x2="246" y2="279" stroke="#26333f"/>
+                <line x1="0" y1="306" x2="246" y2="306" stroke="#26333f"/>
+                <g font-family="B612, monospace" font-size="10.5">
+                  <text x="10" y="296" fill="#8fa0b0">NAV1 <tspan id="ndFreq" fill="#38e8ff" font-weight="700">113.60</tspan></text>
+                  <text x="236" y="296" text-anchor="end" fill="#8fa0b0">CRS <tspan id="ndCrs" fill="#fff" font-weight="700">080°</tspan></text>
+                  <text x="10" y="327" fill="#46ff86" font-weight="700" font-size="13">ILS 21</text>
+                  <text x="236" y="327" text-anchor="end" fill="#fff" font-size="10">APP</text>
+                  <text x="10" y="347" fill="#8fa0b0" font-size="9">DME EHO</text>
+                  <text id="ndDme" x="10" y="363" fill="#fff" font-size="13" font-weight="700">8.4</text>
+                  <text x="236" y="347" text-anchor="end" fill="#ff6be8" font-size="9">ILS X</text>
+                  <text x="236" y="363" text-anchor="end" fill="#fff" font-size="9.5">GS 162 kt</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Standby instrument -->
+          <div class="display-bezel standby-bezel" data-control="standby">
+            <div class="display-screen">
+              <svg id="stbySvg" viewBox="0 0 106 96" role="img" aria-label="Standby flight display">
+                <defs>
+                  <clipPath id="stbyClip"><rect x="23" y="4" width="60" height="64" rx="2"/></clipPath>
+                  <linearGradient id="stbySky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#145ca8"/><stop offset="1" stop-color="#55a3e8"/></linearGradient>
+                </defs>
+                <rect width="106" height="96" fill="#060a0f"/>
+                <g clip-path="url(#stbyClip)">
+                  <rect x="23" y="4" width="60" height="33" fill="url(#stbySky)"/>
+                  <rect x="23" y="37" width="60" height="31" fill="#7d572b"/>
+                  <line x1="23" y1="37" x2="83" y2="37" stroke="#fff" stroke-width="1.2"/>
+                  <g stroke="#fff" stroke-width=".7" opacity=".8">
+                    <line x1="47" y1="27" x2="59" y2="27"/><line x1="50" y1="17" x2="56" y2="17"/>
+                    <line x1="47" y1="47" x2="59" y2="47"/><line x1="50" y1="57" x2="56" y2="57"/>
+                  </g>
+                  <g fill="#ffd400" stroke="#0a0c0f" stroke-width="1">
+                    <rect x="31" y="36" width="14" height="3"/><rect x="45" y="33" width="5" height="8"/><rect x="50" y="33" width="6" height="8"/><rect x="56" y="33" width="5" height="8"/><rect x="61" y="36" width="14" height="3"/>
+                  </g>
+                </g>
+                <rect x="23" y="4" width="60" height="64" rx="2" fill="none" stroke="#33414e"/>
+                <text id="stbyIas" x="19" y="53" fill="#fff" font-family="B612, monospace" font-weight="700" font-size="9.5" text-anchor="end">176</text>
+                <text id="stbyAlt" x="86" y="53" fill="#fff" font-family="B612, monospace" font-weight="700" font-size="8.4" text-anchor="end">2640</text>
+                <text x="19" y="9" fill="#8fa0b0" font-family="B612, monospace" font-size="6.5" text-anchor="end">IAS</text>
+                <text x="86" y="9" fill="#8fa0b0" font-family="B612, monospace" font-size="6.5" text-anchor="end">ALT</text>
+                <text id="stbyHdg" x="53" y="85" fill="#fff" font-family="B612, monospace" font-weight="700" font-size="11" text-anchor="middle">212</text>
+                <text x="53" y="94" fill="#8fa0b0" font-family="B612, monospace" font-size="6" text-anchor="middle">HDG</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Lower display unit -->
+          <div class="display-bezel du-bezel" data-control="du">
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+            <div class="display-screen">
+              <svg id="duSvg" viewBox="0 0 240 256" role="img" aria-label="Engine and system display">
+                <rect width="240" height="256" fill="#060a0f"/>
+                <g font-family="B612, monospace" fill="#eef4f9">
+                  <text x="58" y="15" font-size="11" font-weight="700" text-anchor="middle">ENG 1</text>
+                  <text x="182" y="15" font-size="11" font-weight="700" text-anchor="middle">ENG 2</text>
+                  <text x="120" y="15" font-size="8" fill="#8fa0b0" text-anchor="middle">N1 %</text>
+                </g>
+                <line x1="120" y1="26" x2="120" y2="184" stroke="#22303c"/>
+                <g id="eng1Gauge"></g>
+                <g id="eng2Gauge"></g>
+                <g font-family="B612, monospace">
+                  <g font-size="8" fill="#8fa0b0">
+                    <text x="8" y="146">EGT °C</text><text x="132" y="146">EGT °C</text>
+                    <text x="8" y="161">N2 %</text><text x="132" y="161">N2 %</text>
+                    <text x="8" y="176">FF</text><text x="132" y="176">FF</text>
+                  </g>
+                  <g font-size="10" fill="#fff" font-weight="700" text-anchor="end">
+                    <text id="egt1" x="112" y="146">612</text><text id="egt2" x="236" y="146">608</text>
+                    <text id="n2_1" x="112" y="161">58.4</text><text id="n2_2" x="236" y="161">58.3</text>
+                    <text id="ff1" x="112" y="176">4.2</text><text id="ff2" x="236" y="176">4.1</text>
+                  </g>
+                </g>
+                <rect x="0" y="188" width="240" height="68" fill="#0b131c"/>
+                <line x1="0" y1="188" x2="240" y2="188" stroke="#2b3a48"/>
+                <line x1="72" y1="192" x2="72" y2="252" stroke="#22303c"/><line x1="168" y1="192" x2="168" y2="252" stroke="#22303c"/>
+                <g font-family="B612, monospace">
+                  <text x="10" y="203" font-size="8" fill="#8fa0b0">FUEL</text>
+                  <text x="10" y="224" font-size="16" fill="#fff" font-weight="700">8.4</text>
+                  <text x="48" y="224" font-size="8" fill="#8fa0b0">t</text>
+                  <text x="77" y="203" font-size="8" fill="#8fa0b0">FLAPS</text>
+                  <text id="duFlaps" x="120" y="224" font-size="19" fill="#46ff86" font-weight="700" text-anchor="middle">30</text>
+                  <g id="duFlapGate"></g>
+                  <text x="173" y="203" font-size="8" fill="#8fa0b0">GW</text>
+                  <text x="173" y="220" font-size="12" fill="#fff" font-weight="700">61.2<tspan font-size="8" fill="#8fa0b0"> t</tspan></text>
+                  <text x="173" y="234" font-size="8" fill="#8fa0b0">TAT <tspan fill="#fff">-2°C</tspan></text>
+                  <text x="173" y="247" font-size="8" fill="#8fa0b0">TRIM <tspan fill="#fff">5.2</tspan></text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Center forward panel (P2) -->
+        <div class="p2-panel" aria-label="Center forward panel">
+          <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+          <div class="p2-title">CENTER FORWARD PANEL <span>P2</span></div>
+
+          <!-- Landing gear -->
+          <div class="ctrl-panel gear-panel" data-control="gear">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">LANDING GEAR</div>
+            <span class="gear-mark up" aria-hidden="true">UP</span><span class="gear-mark dn" aria-hidden="true">DN</span>
+            <div class="gear-slot" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <button class="gear-handle" id="gearHandle" type="button" role="switch" aria-checked="false" aria-label="Landing gear lever" title="Click or drag the lever">
+              <svg viewBox="0 0 44 44" aria-hidden="true">
+                <defs><radialGradient id="wheelG" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#8c97a3"/><stop offset=".55" stop-color="#434b55"/><stop offset="1" stop-color="#171b20"/></radialGradient></defs>
+                <circle cx="22" cy="22" r="19" fill="#0b0d10" stroke="#050607" stroke-width="2"/>
+                <circle cx="22" cy="22" r="17" fill="url(#wheelG)" stroke="#aab4be" stroke-width="1.2"/>
+                <circle cx="22" cy="22" r="11.5" fill="#171b20" stroke="#6f7a86" stroke-width="1.2"/>
+                <g stroke="#9da8b3" stroke-width="2.4" stroke-linecap="round"><line x1="22" y1="22" x2="22" y2="7"/><line x1="22" y1="22" x2="35" y2="29.5"/><line x1="22" y1="22" x2="9" y2="29.5"/></g>
+                <circle cx="22" cy="22" r="5" fill="#c7d0d8" stroke="#3a424b"/>
+              </svg>
+              <span class="gear-lever-arm" aria-hidden="true"></span>
+            </button>
+            <div class="gear-lights" aria-label="Landing gear indicator lights">
+              <div class="gear-light" id="gearLightNose"><i></i><span>NOSE</span></div>
+              <div class="gear-light" id="gearLightLeft"><i></i><span>LEFT</span></div>
+              <div class="gear-light" id="gearLightRight"><i></i><span>RIGHT</span></div>
+            </div>
+            <div class="gear-status" id="gearStatus">GEAR UP</div>
+          </div>
+
+          <!-- Autobrake -->
+          <div class="ctrl-panel ab-panel" data-control="autobrake">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">AUTO BRAKE</div>
+            <div class="ab-dial">
+              <div class="ab-knob knob" id="abKnob" role="slider" tabindex="0" aria-label="Autobrake selector" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" title="Click, drag or scroll to select">
+                <span class="knob-pointer"></span>
+              </div>
+              <div class="ab-labels" id="abLabels"></div>
+            </div>
+            <div class="ab-readout">
+              <div class="seg-display" id="abDisplay">OFF</div>
+              <div class="ab-lamp" id="abLamp"><i></i><span>AUTO BRAKE</span></div>
+              <div class="ab-note" id="abNote">Selector OFF</div>
+            </div>
+          </div>
+
+          <!-- Flap position indicator -->
+          <div class="ctrl-panel flap-gauge-panel" aria-label="Flap position indicator">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">FLAP POSITION</div>
+            <div class="flap-gauge">
+              <svg viewBox="0 0 160 160" role="img" aria-label="Flap position gauge">
+                <defs>
+                  <radialGradient id="flapDialG" cx=".5" cy=".42" r=".62"><stop offset="0" stop-color="#2b343d"/><stop offset=".68" stop-color="#161c22"/><stop offset="1" stop-color="#090d11"/></radialGradient>
+                </defs>
+                <circle cx="80" cy="84" r="76" fill="url(#flapDialG)" stroke="#4a5560" stroke-width="2"/>
+                <circle cx="80" cy="84" r="68" fill="none" stroke="#0b1015" stroke-width="1.5"/>
+                <g stroke="#b9c7d4" stroke-width="2" stroke-linecap="round">
+                  <line x1="25.1" y1="122.4" x2="20.2" y2="125.9"/><line x1="13.1" y1="88.4" x2="7.2" y2="88.8"/>
+                  <line x1="20.6" y1="53.1" x2="15.2" y2="50.3"/><line x1="45.2" y1="26.7" x2="42.1" y2="21.6"/>
+                  <line x1="80.0" y1="17.0" x2="80.0" y2="11.0"/><line x1="114.8" y1="26.7" x2="117.9" y2="21.6"/>
+                  <line x1="139.4" y1="53.1" x2="144.8" y2="50.3"/><line x1="146.9" y1="88.4" x2="152.8" y2="88.8"/>
+                  <line x1="134.9" y1="122.4" x2="139.8" y2="125.9"/>
+                </g>
+                <g font-family="B612, monospace" font-size="8.6" font-weight="700" fill="#cfdae4" text-anchor="middle">
+                  <text x="32.5" y="120.3">UP</text><text x="22.1" y="90.8">1</text>
+                  <text x="28.6" y="60.2">2</text><text x="49.9" y="37.4">5</text>
+                  <text x="80.0" y="29.0">10</text><text x="110.1" y="37.4">15</text>
+                  <text x="131.4" y="60.2">25</text><text x="137.9" y="90.8">30</text>
+                  <text x="127.5" y="120.3">40</text>
+                </g>
+                <g id="flapNeedle" transform="rotate(-125 80 84)">
+                  <line x1="80" y1="84" x2="80" y2="41" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                  <polygon points="80,30 74,44 86,44" fill="#fff"/>
+                </g>
+                <circle cx="80" cy="84" r="5.5" fill="#c7d0d8" stroke="#0b0f13" stroke-width="1.5"/>
+              </svg>
+            </div>
+            <div class="flap-gauge-value">FLAP <b id="flapGaugeValue">5</b></div>
+          </div>
+        </div>
+
+        <!-- Center pedestal -->
+        <div class="pedestal" aria-label="Center pedestal controls">
+          <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+
+          <!-- Speed brake quadrant -->
+          <div class="ctrl-panel sb-section" data-control="speedbrake">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="ped-title">SPEED BRAKE</div>
+              <div class="sb-track" aria-hidden="true"></div>
+              <button type="button" class="sb-detent sb-flt" id="sbFltLabel" title="Speed brake lever to flight detent (spoilers deploy)">FLIGHT DETENT</button>
+              <div class="sb-detent sb-armed" id="sbArmedLabel" role="button" tabindex="0">ARMED</div>
+              <div class="sb-detent sb-down" id="sbDownLabel" role="button" tabindex="0">DOWN</div>
+              <div class="sb-handle" id="sbHandle" role="slider" tabindex="0" aria-label="Speed brake lever" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" aria-valuetext="DOWN" title="Drag up or down, or click">
+                <span class="sb-grip"></span>
+              </div>
+              <div class="ped-status" id="sbStatus">DOWN</div>
+          </div>
+
+          <!-- Flap quadrant -->
+          <div class="ctrl-panel flap-section" data-control="flaps">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="ped-title">FLAPS</div>
+              <div class="flap-readout">FLAP <b id="flapReadout">5</b></div>
+              <div class="flap-rail">
+                <div class="flap-gate" aria-hidden="true"></div>
+                <div class="flap-handle" id="flapHandle" role="slider" tabindex="0" aria-label="Flap lever" aria-valuemin="0" aria-valuemax="8" aria-valuenow="3" aria-valuetext="Flaps 5" title="Drag along the gate, or click a detent">
+                  <span class="flap-knob"><i></i></span>
+                  <span class="flap-stem"></span>
+                </div>
+                <div class="flap-detents" id="flapDetents"></div>
+              </div>
+          </div>
+
+          <!-- Transponder (pedestal radio stack) -->
+          <div class="ctrl-panel xpdr-panel" data-control="transponder">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">TRANSPONDER</div>
+                <div class="xpdr-code seg-display">4521</div>
+                <div class="xpdr-knob knob" id="xpdrKnob" role="slider" tabindex="0" aria-label="Transponder mode" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" title="Click, drag or scroll to change mode">
+                  <span class="knob-pointer"></span>
+                </div>
+                <div class="xpdr-modes" id="xpdrModes"></div>
+          </div>
+
+          <!-- NAV / ILS receiver (pedestal radio stack) -->
+          <div class="ctrl-panel nav-panel" data-control="nav">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">NAV <span>ILS</span></div>
+                <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="navActive">113.60</span></div>
+                <div class="nav-stby"><span class="nav-tag">STBY</span><span id="navStandby">109.75</span></div>
+                <button class="mini-btn nav-xfer" id="navXfer" type="button" title="Transfer active / standby frequency">XFER <span>⇄</span></button>
+                <button class="mini-btn nav-ident" id="navIdent" type="button" title="Listen to station ident"><i class="ident-lamp" id="identLamp"></i>IDENT</button>
+                <div class="nav-crs-readout" id="navCrsReadout">CRS 080°</div>
+                <div class="crs-knob knob" id="navCrsKnob" role="slider" tabindex="0" aria-label="Course pointer" aria-valuemin="0" aria-valuemax="359" aria-valuenow="80" title="Drag, scroll or use arrow keys">
+                  <span class="knob-pointer"></span>
+                </div>
+                <span class="crs-cap">CRS</span>
+          </div>
+        </div>
+
+        <!-- Glass tint overlay -->
+        <div class="glass-tint" aria-hidden="true"></div>
+      </div>
+
+      <!-- Coach mark overlay layer (empty, styling uses .coach-target) -->
+      <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+      <div class="stage-caption">
+        <span class="live-dot"></span> LIVE COCKPIT <span class="cap-sep">·</span> <span id="captionText">Configure the aircraft for landing</span>
+      </div>
+
+      <button class="drawer-toggle" id="drawerToggle" type="button" aria-label="Show checklist panel" aria-controls="sidePanel" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>
+        Checklist
+      </button>
+    </section>
+
+    <div class="drawer-scrim" id="drawerScrim" aria-hidden="true"></div>
+
+    <!-- Checklist side panel -->
+    <aside class="side-panel" id="sidePanel" aria-label="Checklist panel">
+      <div class="side-head">
+        <button class="drawer-close" id="drawerClose" type="button" aria-label="Hide checklist panel">×</button>
+        <div class="phase-steps" id="phaseSteps"></div>
+        <div class="side-title-row">
+          <div>
+            <p class="eyebrow" id="sideEyebrow">PHASE 1 OF 2</p>
+            <h2 id="sideTitle">Approach checklist</h2>
+          </div>
+          <div class="count-badge"><b id="progressCount">0 / 9</b><small id="progressLabel">complete</small></div>
+        </div>
+        <p class="side-sub" id="sideSub">PF calls for the approach checklist. PM reads each item and sets or verifies the control.</p>
+        <div class="brief-chips" id="briefChips">
+          <span>EHEH · ILS X 21</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 148 kt</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      </div>
+
+      <div class="side-body" id="sideBody">
+        <div class="focus-card" id="focusCard"></div>
+        <div class="free-card" id="freeCard" hidden></div>
+        <ul class="checklist" id="checklistList"></ul>
+        <div class="side-note" id="sideNote">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 17h2v-6h-2v6zm1-15a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm-1-11h2V7h-2v2z"/></svg>
+          <span>Tip: use the mouse wheel or drag on any knob. Arrow keys work when a control is focused.</span>
+        </div>
+      </div>
+
+      <div class="side-foot" id="sideFoot"></div>
+    </aside>
+  </main>
+
+  <!-- Completion modal -->
+  <div class="modal-backdrop" id="completeModal" hidden>
+    <div class="complete-card" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
+      <button class="modal-close" id="modalClose" type="button" aria-label="Close and review cockpit">×</button>
+      <div class="complete-badge" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><circle cx="32" cy="32" r="23" fill="currentColor" opacity=".14"/><path d="M20 33.5 28.5 42 45 24" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="eyebrow">APPROACH &amp; LANDING FLOW COMPLETE</p>
+      <h2 id="completeTitle">Landing checklist complete</h2>
+      <p class="complete-sub">The aircraft is configured and verified. <span id="completeFlapText">Flaps 30</span>, autobrake 3, three green — stable and ready to land.</p>
+      <div class="stat-grid">
+        <div class="stat"><span>Time</span><b id="statTime">00:00</b></div>
+        <div class="stat"><span>Items</span><b id="statItems">13 / 13</b></div>
+        <div class="stat"><span>Hints used</span><b id="statHints">0</b></div>
+        <div class="stat"><span>Landing config</span><b id="statConfig">F30 · AB3</b></div>
+      </div>
+      <div class="complete-actions">
+        <button class="btn primary" id="modalAgain" type="button">Practice again</button>
+        <button class="btn ghost" id="modalFree" type="button">Explore free play</button>
+      </div>
+      <p class="disclaimer-small">Unofficial familiarization trainer. Not affiliated with The Boeing Company. Not for real-world flight operations.</p>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
