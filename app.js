@@ -41,6 +41,8 @@
   const START_DME = 9.9;
   const START_VS = -1200;
   const START_MCP_ALT = 4000;
+  const WIND_DIR = 250;
+  const WIND_SPD = 12;
   const BESTI_DIST = 3.4; // EH594 to BESTI on 064° MAG
   const BESTI_DME = 11.28; // approximate EHO DME at BESTI from chart geometry
   const BESTI_GS = 238; // 210 KIAS in the descent, with wind 250°/12 nearly aft on 064°
@@ -243,12 +245,14 @@
     'cockpit', 'stage', 'mcpPanel', 'mcpAt', 'mcpSpd', 'mcpHdg', 'mcpAlt', 'mcpVs',
     'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
-    'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs',
+    'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
+    'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
     'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'pfdIlsDev', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
     'ndRoseTicks', 'ndRings', 'ndCourse', 'ndRoute', 'ndRouteLine', 'ndGiliv', 'ndFreq', 'ndCrs', 'ndDme',
-    'ndWpt', 'ndWptName', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind',
-    'stbyIas', 'stbyAlt', 'stbyHdg',
-    'eng1Gauge', 'eng2Gauge', 'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
+    'ndWpt', 'ndWptName', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind', 'ndWindArrow',
+    'ndHdgTop', 'ndHdgBug',
+    'eng1Gauge', 'eng2Gauge', 'egt1Gauge', 'egt2Gauge', 'n2_1Gauge', 'n2_2Gauge',
+    'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
     'gearHandle', 'gearLightNose', 'gearLightLeft', 'gearLightRight', 'gearStatus',
     'abKnob', 'abLabels', 'abDisplay', 'abLamp', 'abNote',
     'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroFo', 'baroCaptKnob', 'baroFoKnob',
@@ -375,75 +379,141 @@
   /* ------------------------------------------------------------------------
      One-time SVG / control decoration
      ------------------------------------------------------------------------ */
+  const ENG_GAUGES = [
+    { prefix: 'eng1', cx: 56, cy: 87, r: 29, n1: true },
+    { prefix: 'eng2', cx: 184, cy: 87, r: 29, n1: true },
+    { prefix: 'egt1', cx: 56, cy: 164, r: 29, n1: false },
+    { prefix: 'egt2', cx: 184, cy: 164, r: 29, n1: false },
+    { prefix: 'n2_1', cx: 56, cy: 242, r: 29, n1: false },
+    { prefix: 'n2_2', cx: 184, cy: 242, r: 29, n1: false }
+  ];
+  const ENG_GAUGE_MAX = { eng1: 100, eng2: 100, egt1: 1000, egt2: 1000, n2_1: 100, n2_2: 100 };
+
+  function gaugeHtml(g) {
+    const { cx, cy, r } = g;
+    let ticks = '';
+    let labels = '';
+    for (let i = 0; i <= 10; i++) {
+      const a = (i * 18 * Math.PI) / 180;
+      const c = Math.cos(a), s = Math.sin(a);
+      const x1 = (cx + (r - 4) * c).toFixed(1), y1 = (cy + (r - 4) * s).toFixed(1);
+      const x2 = (cx + r * c).toFixed(1), y2 = (cy + r * s).toFixed(1);
+      ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#f4f8fb" stroke-width="${i % 5 === 0 ? 1.4 : 0.95}"/>`;
+      if (g.n1 && i % 2 === 0) {
+        const lr = r - 10.5;
+        const lx = cx + lr * c, ly = cy + lr * s + 2.4;
+        labels += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="#f4f8fb" font-size="7" font-weight="700" text-anchor="middle">${i}</text>`;
+      }
+    }
+    // Green N1 command bug at 90 % (reference EIS green chevron).
+    let bug = '';
+    if (g.n1) {
+      const a = (162 * Math.PI) / 180;
+      const ux = Math.cos(a), uy = Math.sin(a), tx = -uy, ty = ux;
+      const tipx = cx + ux * (r + 1), tipy = cy + uy * (r + 1);
+      const bx = cx + ux * (r + 7), by = cy + uy * (r + 7);
+      const w1x = bx + tx * 4, w1y = by + ty * 4, w2x = bx - tx * 4, w2y = by - ty * 4;
+      bug = `<path d="M ${w1x.toFixed(1)} ${w1y.toFixed(1)} L ${tipx.toFixed(1)} ${tipy.toFixed(1)} L ${w2x.toFixed(1)} ${w2y.toFixed(1)}" fill="none" stroke="#46ff86" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    // Red maximum ticks at the left end of every scale.
+    const red1a = (172 * Math.PI) / 180, red2a = (178 * Math.PI) / 180;
+    const red = `<line x1="${(cx + (r + 1) * Math.cos(red1a)).toFixed(1)}" y1="${(cy + (r + 1) * Math.sin(red1a)).toFixed(1)}" x2="${(cx + (r + 5) * Math.cos(red1a)).toFixed(1)}" y2="${(cy + (r + 5) * Math.sin(red1a)).toFixed(1)}" stroke="#ff4b3e" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="${(cx + (r + 1) * Math.cos(red2a)).toFixed(1)}" y1="${(cy + (r + 1) * Math.sin(red2a)).toFixed(1)}" x2="${(cx + (r + 5) * Math.cos(red2a)).toFixed(1)}" y2="${(cy + (r + 5) * Math.sin(red2a)).toFixed(1)}" stroke="#ff4b3e" stroke-width="1.6" stroke-linecap="round"/>`;
+    return `<path id="${g.prefix}Sector" d="" fill="#8c7f93" opacity=".55"/>
+      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy}" fill="none" stroke="#f4f8fb" stroke-width="1.7" stroke-linecap="round"/>
+      ${ticks}${labels}${bug}${red}
+      <line id="${g.prefix}Ptr" x1="${cx}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="#f7fafc" stroke-width="1.6" stroke-linecap="round"/>`;
+  }
+
   function initStaticUi() {
-    // PFD pitch ladder
+    // PFD pitch ladder (horizon at y = 138, 3.6 px per degree).
     let ladder = '';
-    for (let p = -25; p <= 25; p += 5) {
+    for (let p = -25; p <= 25; p += 2.5) {
       if (p === 0) continue;
-      const y = 141 - p * 4.2;
-      if (y < 40 || y > 246) continue;
-      const w = Math.abs(p) === 10 ? 34 : Math.abs(p) === 5 ? 26 : 22;
-      ladder += `<line x1="${141 - w}" y1="${y}" x2="${141 + w}" y2="${y}" stroke-dasharray="4 3"/>`;
-      if (Math.abs(p) <= 20) {
-        ladder += `<text x="${141 + w + 4}" y="${y + 3}" fill="#fff" stroke="none" font-family="B612, monospace" font-size="8">${Math.abs(p)}</text>`;
-        ladder += `<text x="${141 - w - 4}" y="${y + 3}" fill="#fff" stroke="none" font-family="B612, monospace" font-size="8" text-anchor="end">${Math.abs(p)}</text>`;
+      const y = 138 - p * 3.6;
+      if (y < 32 || y > 254) continue;
+      const absP = Math.abs(p);
+      const major = Math.abs(p / 5 - Math.round(p / 5)) < 1e-6;
+      if (!major) {
+        ladder += `<path d="M ${(140 - 5 - 8).toFixed(1)} ${y.toFixed(1)} H 135 M 145 ${y.toFixed(1)} H ${(140 + 5 + 8).toFixed(1)}" stroke-width=".85" opacity=".6"/>`;
+        continue;
+      }
+      const len = absP === 10 || absP === 20 ? 32 : absP === 25 ? 24 : 20;
+      const gap = 7;
+      ladder += `<path d="M ${140 - gap - len} ${y.toFixed(1)} H ${140 - gap} M ${140 + gap} ${y.toFixed(1)} H ${140 + gap + len}"/>`;
+      if (absP === 10 || absP === 20) {
+        const label = String(absP);
+        ladder += `<text x="${140 + len + 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700">${label}</text>`;
+        ladder += `<text x="${140 - len - 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700" text-anchor="end">${label}</text>`;
       }
     }
     dom.pitchLadder.innerHTML = ladder;
 
-    // ND range rings
-    dom.ndRings.innerHTML = [36, 72, 108].map((r) => `<circle cx="123" cy="256" r="${r}"/>`).join('');
+    // PFD compass arc ticks (static around the arc; the group is rotated in renderPFD).
+    const HCX = 140, HCY = 388, HR = 112;
+    let hdgTicks = '';
+    for (let h = 0; h < 360; h += 5) {
+      const a = (h * Math.PI) / 180;
+      const s = Math.sin(a), c = Math.cos(a);
+      const major = h % 10 === 0;
+      const r1 = major ? 103 : 107;
+      hdgTicks += `<line x1="${(HCX + r1 * s).toFixed(1)}" y1="${(HCY - r1 * c).toFixed(1)}" x2="${(HCX + HR * s).toFixed(1)}" y2="${(HCY - HR * c).toFixed(1)}" stroke-width="${major ? 1.3 : 0.8}" opacity="${major ? 0.95 : 0.62}"/>`;
+      if (major) {
+        const lr = 92;
+        const lx = HCX + lr * s, ly = HCY - lr * c;
+        const txt = h === 0 ? '360' : pad(h, 3);
+        hdgTicks += `<text x="${lx.toFixed(1)}" y="${(ly + 2.6).toFixed(1)}" stroke="none" font-size="7.3" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
+      }
+    }
+    dom.hdgTapeTicks.innerHTML = hdgTicks;
 
-    // ND compass rose (heading 0 at top before group rotation)
-    const cx = 123, cy = 256;
+    // ND range rings.
+    dom.ndRings.innerHTML = [88, 176].map((r) => `<circle cx="123" cy="268" r="${r}"/>`).join('');
+
+    // ND compass arc (heading-up, rotated in renderND).
+    const cx = 123, cy = 268, R = 232;
     let rose = '';
     for (let h = 0; h < 360; h += 5) {
-      const rad = (h * Math.PI) / 180;
-      const sin = Math.sin(rad), cos = Math.cos(rad);
-      const major = h % 10 === 0;
-      const r1 = major ? 111 : 115, r2 = 120;
-      rose += `<line x1="${(cx + r1 * sin).toFixed(1)}" y1="${(cy - r1 * cos).toFixed(1)}" x2="${(cx + r2 * sin).toFixed(1)}" y2="${(cy - r2 * cos).toFixed(1)}" stroke="#edf3f9" stroke-width="${major ? 1.4 : 0.8}" opacity="${major ? 0.9 : 0.5}"/>`;
-      if (h % 30 === 0) {
-        const lr = 98;
-        const lx = cx + lr * sin, ly = cy - lr * cos;
-        const txt = h === 0 ? '360' : pad(h, 3);
-        rose += `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="#f2f7fb" font-family="B612, monospace" font-size="11.5" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
+      const a = (h * Math.PI) / 180;
+      const s = Math.sin(a), c = Math.cos(a);
+      const major = h % 30 === 0, medium = h % 10 === 0;
+      const len = major ? 13 : medium ? 8 : 5;
+      const r1 = R - len;
+      rose += `<line x1="${(cx + r1 * s).toFixed(1)}" y1="${(cy - r1 * c).toFixed(1)}" x2="${(cx + R * s).toFixed(1)}" y2="${(cy - R * c).toFixed(1)}" stroke-width="${major ? 1.5 : medium ? 1.05 : 0.75}" opacity="${major ? 1 : medium ? 0.85 : 0.55}"/>`;
+      if (major) {
+        const lr = R - 25;
+        const lx = cx + lr * s, ly = cy - lr * c;
+        const txt = h === 0 ? '36' : String(h / 10);
+        rose += `<text x="${lx.toFixed(1)}" y="${(ly + 3.4).toFixed(1)}" stroke="none" font-size="10.2" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
       }
     }
     dom.ndRoseTicks.innerHTML = rose;
 
-    // Engine N1 gauges
-    const gaugeHtml = (cxg, id) => {
-      const cyg = 82, r = 36, off = r * Math.SQRT1_2;
-      const d = `M ${(cxg - off).toFixed(2)} ${(cyg + off).toFixed(2)} A ${r} ${r} 0 1 1 ${(cxg + off).toFixed(2)} ${(cyg + off).toFixed(2)}`;
-      let ticks = '';
-      for (let i = 0; i <= 10; i++) {
-        const a = ((135 + i * 27) * Math.PI) / 180;
-        const r1 = i % 5 === 0 ? 29 : 30.5, r2 = 35;
-        ticks += `<line x1="${(cxg + r1 * Math.cos(a)).toFixed(1)}" y1="${(cyg + r1 * Math.sin(a)).toFixed(1)}" x2="${(cxg + r2 * Math.cos(a)).toFixed(1)}" y2="${(cyg + r2 * Math.sin(a)).toFixed(1)}" stroke="#657787" stroke-width="${i % 5 === 0 ? 1.5 : 0.9}"/>`;
-      }
-      return `<circle cx="${cxg}" cy="${cyg}" r="43" fill="#081017" stroke="#22303c" stroke-width="1.5"/>
-        <path d="${d}" fill="none" stroke="#27353f" stroke-width="5" stroke-linecap="round"/>
-        <path id="${id}Arc" d="${d}" fill="none" stroke="#46ff86" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
-        ${ticks}
-        <text id="${id}N1" x="${cxg}" y="${cyg + 10}" text-anchor="middle" font-family="B612, monospace" font-size="23" font-weight="700" fill="#fff">57</text>
-        <text x="${cxg}" y="${cyg + 23}" text-anchor="middle" font-family="B612, monospace" font-size="8" fill="#8fa0b0">% N1</text>`;
-    };
-    dom.eng1Gauge.innerHTML = gaugeHtml(58, 'eng1');
-    dom.eng2Gauge.innerHTML = gaugeHtml(182, 'eng2');
-    dom.eng1Arc = document.getElementById('eng1Arc');
+    // Engine display gauges.
+    dom.eng1Gauge.innerHTML = gaugeHtml(ENG_GAUGES[0]);
+    dom.eng2Gauge.innerHTML = gaugeHtml(ENG_GAUGES[1]);
+    dom.egt1Gauge.innerHTML = gaugeHtml(ENG_GAUGES[2]);
+    dom.egt2Gauge.innerHTML = gaugeHtml(ENG_GAUGES[3]);
+    dom.n2_1Gauge.innerHTML = gaugeHtml(ENG_GAUGES[4]);
+    dom.n2_2Gauge.innerHTML = gaugeHtml(ENG_GAUGES[5]);
+    ENG_GAUGES.forEach((g) => {
+      dom[g.prefix + 'Sector'] = document.getElementById(g.prefix + 'Sector');
+      dom[g.prefix + 'Ptr'] = document.getElementById(g.prefix + 'Ptr');
+    });
     dom.eng1N1 = document.getElementById('eng1N1');
-    dom.eng2Arc = document.getElementById('eng2Arc');
     dom.eng2N1 = document.getElementById('eng2N1');
 
-    // DU flap gate (9 detents: UP, 1, 2, 5, 10, 15, 25, 30, 40)
-    let gate = '<line x1="78" y1="238" x2="162" y2="238" stroke="#3a4a59" stroke-width="1.2"/>';
+    // EIS flap position dial (9 detents over 315 degrees, UP at left).
+    const fcx = 184, fcy = 320, fr = 26;
+    let gate = '';
     for (let i = 0; i < FLAP_VALUES.length; i++) {
-      const x = 78 + i * 10.5;
-      const major = i === 0 || i >= FLAP_VALUES.length - 2;
-      gate += `<line x1="${x.toFixed(1)}" y1="${major ? 233 : 235}" x2="${x.toFixed(1)}" y2="${major ? 243 : 241}" stroke="${major ? '#8fa0b0' : '#4b5d6d'}" stroke-width="${major ? 1.4 : 1}"/>`;
+      const a = ((180 + (i * 315) / (FLAP_VALUES.length - 1)) * Math.PI) / 180;
+      const c = Math.cos(a), s = Math.sin(a);
+      gate += `<line x1="${(fcx + (fr - 3) * c).toFixed(1)}" y1="${(fcy + (fr - 3) * s).toFixed(1)}" x2="${(fcx + fr * c).toFixed(1)}" y2="${(fcy + fr * s).toFixed(1)}" stroke="#f4f8fb" stroke-width="${i === 0 || i === 8 ? 1.6 : 1.1}"/>`;
+      const lr = fr - 7.6;
+      gate += `<text x="${(fcx + lr * c).toFixed(1)}" y="${(fcy + lr * s + 1.8).toFixed(1)}" fill="#4bd8ff" font-size="4.9" font-weight="700" text-anchor="middle">${FLAP_LABELS[i]}</text>`;
     }
-    gate += '<polygon id="duFlapPtr" points="78,229 73,235 83,235" fill="#46ff86"/>';
+    gate += '<g id="duFlapPtr" transform="rotate(-90 184 320)"><polygon points="184,306 180.3,314.5 187.7,314.5" fill="#f4f8fb" stroke="#020406" stroke-width=".6"/></g>';
     dom.duFlapGate.innerHTML = gate;
     dom.duFlapPtr = document.getElementById('duFlapPtr');
 
@@ -468,44 +538,70 @@
   function renderPFD() {
     const ias = sim.dispIas, alt = sim.dispAlt, hdg = sim.dispHdg;
 
-    // Speed tape
+    // Speed tape: 3 px per knot, centered on the current airspeed.
+    const SPD_PX = 3;
     let spd = '';
-    for (let v = Math.floor((ias - 28) / 10) * 10; v <= ias + 28; v += 10) {
+    const spdStart = Math.floor((ias - 38) / 5) * 5;
+    for (let v = spdStart; v <= ias + 38; v += 5) {
       if (v < 0) continue;
-      const y = 150 - (v - ias) * 4.2;
-      if (y < 50 || y > 252) continue;
-      spd += `<line x1="37" y1="${y.toFixed(1)}" x2="50" y2="${y.toFixed(1)}" stroke="#dfe8f0" stroke-width="1.1"/>`;
-      spd += `<text x="33" y="${(y + 3.8).toFixed(1)}" text-anchor="end">${v}</text>`;
+      const y = 138 - (v - ias) * SPD_PX;
+      if (y < 36 || y > 262) continue;
+      const major = v % 10 === 0;
+      spd += `<line x1="${major ? 55 : 58}" y1="${y.toFixed(1)}" x2="62" y2="${y.toFixed(1)}" stroke="#f4f8fb" stroke-width="${major ? 1.15 : 0.8}"/>`;
+      if (major) spd += `<text x="53" y="${(y + 3.6).toFixed(1)}" text-anchor="end">${v}</text>`;
     }
     dom.speedTapeTicks.innerHTML = spd;
-    const spdBugY = clamp(150 - (state.mcp.spd - ias) * 4.2, 46, 256);
-    dom.spdBugMcp.setAttribute('y1', spdBugY.toFixed(1));
-    dom.spdBugMcp.setAttribute('y2', spdBugY.toFixed(1));
-    const vrefY = clamp(150 - (vrefFor(state.flaps) - ias) * 4.2, 46, 256);
-    dom.spdBugVref.setAttribute('y1', vrefY.toFixed(1));
-    dom.spdBugVref.setAttribute('y2', vrefY.toFixed(1));
+    const spdBugY = clamp(138 - (state.mcp.spd - ias) * SPD_PX, 34, 264);
+    dom.spdBugMcp.setAttribute('transform', `translate(0 ${(spdBugY - 138).toFixed(1)})`);
+    const vrefY = clamp(138 - (vrefFor(state.flaps) - ias) * SPD_PX, 34, 264);
+    dom.spdBugVref.setAttribute('transform', `translate(0 ${(vrefY - 138).toFixed(1)})`);
     dom.pfdIas.textContent = String(Math.round(ias));
+    dom.pfdSelSpd.textContent = pad(state.mcp.spd, 3);
 
     // Altitude tape. The simulation stores true altitude; the displayed altitude follows
     // the selected pressure setting (30 ft per hPa, standard-pressure = 1013 hPa).
+    const ALT_PX = 0.38;
     const baroSelected = state.baro.captStd ? 1013 : state.baro.capt;
     const indAlt = alt + (baroSelected - TARGET_QNH) * 30;
     let altTicks = '';
-    for (let v = Math.floor((indAlt - 250) / 100) * 100; v <= indAlt + 250; v += 100) {
+    const altStart = Math.floor((indAlt - 340) / 20) * 20;
+    for (let v = altStart; v <= indAlt + 340; v += 20) {
       if (v < 0) continue;
-      const y = 150 - (v - indAlt) * 0.42;
-      if (y < 50 || y > 252) continue;
-      altTicks += `<line x1="272" y1="${y.toFixed(1)}" x2="279" y2="${y.toFixed(1)}" stroke="#dfe8f0" stroke-width="1.1"/>`;
-      altTicks += `<text x="268" y="${(y + 3.8).toFixed(1)}" text-anchor="end">${v}</text>`;
+      const y = 138 - (v - indAlt) * ALT_PX;
+      if (y < 36 || y > 262) continue;
+      const major = v % 100 === 0;
+      altTicks += `<line x1="210" y1="${y.toFixed(1)}" x2="${major ? 217 : 213.5}" y2="${y.toFixed(1)}" stroke="#f4f8fb" stroke-width="${major ? 1.15 : 0.8}"/>`;
+      if (major) altTicks += `<text x="220" y="${(y + 3.4).toFixed(1)}">${v}</text>`;
     }
     dom.altTapeTicks.innerHTML = altTicks;
-    const altBugY = clamp(150 - (state.mcp.alt - indAlt) * 0.42, 46, 256);
-    dom.altBug.setAttribute('y1', altBugY.toFixed(1));
-    dom.altBug.setAttribute('y2', altBugY.toFixed(1));
-    dom.pfdAlt.textContent = String(roundTo(indAlt, 10));
+    const altBugY = clamp(138 - (state.mcp.alt - indAlt) * ALT_PX, 34, 264);
+    dom.altBug.setAttribute('transform', `translate(0 ${(altBugY - 138).toFixed(1)})`);
+    const altText = String(roundTo(indAlt, 10));
+    dom.pfdAlt.textContent = altText;
+    dom.pfdAlt.setAttribute('font-size', altText.length > 4 ? '14.5' : '17.5');
+    dom.pfdSelAlt.textContent = String(state.mcp.alt);
     dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `QNH ${state.baro.capt}`;
+
     const vs = Math.round(state.mcp.vs);
     dom.pfdVs.textContent = (vs > 0 ? '+' : '') + vs;
+    // Vertical-speed pointer: piecewise scale matching the 6-2-1-1-2-6 labels.
+    const vsScale = [[-6000, 228], [-2000, 194], [-1000, 166], [0, 138], [1000, 110], [2000, 82], [6000, 48]];
+    let vsY = 138;
+    if (vs <= -6000) vsY = 228;
+    else if (vs >= 6000) vsY = 48;
+    else {
+      for (let i = 0; i < vsScale.length - 1; i++) {
+        const a = vsScale[i], b = vsScale[i + 1];
+        if (vs >= a[0] && vs <= b[0]) {
+          vsY = a[1] + ((vs - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+          break;
+        }
+      }
+    }
+    dom.pfdVsPtr.setAttribute('transform', `translate(0 ${(clamp(vsY, 38, 260) - 138).toFixed(1)})`);
+
+    const tas = Math.round(ias * 1.077);
+    dom.pfdGs.textContent = `GS ${tas + 12}`;
     const ra = alt - 74; // EHEH elevation
     dom.pfdRa.textContent = ra > 2500 ? 'RA ---' : `RA ${Math.max(0, roundTo(ra, 10))}`;
     dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
@@ -513,24 +609,12 @@
     dom.pfdVref.textContent = `VREF ${vrefFor(state.flaps)}`;
     const ilsReady = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified;
     if (dom.pfdIlsDev) dom.pfdIlsDev.style.display = ilsReady ? '' : 'none';
+    if (dom.pfdIlsScale) dom.pfdIlsScale.style.display = ilsReady ? '' : 'none';
 
-    // Heading tape
-    let hdgTicks = '';
-    for (let h = Math.floor((hdg - 44) / 5) * 5; h <= hdg + 44; h += 5) {
-      const diff = mod(h - hdg + 180, 360) - 180;
-      const x = 141 + diff * 2.15;
-      if (x < 54 || x > 228) continue;
-      const major = mod(h, 10) === 0;
-      hdgTicks += `<line x1="${x.toFixed(1)}" y1="${major ? 270 : 274}" x2="${x.toFixed(1)}" y2="282" stroke="#dfe8f0" stroke-width="1"/>`;
-      if (major) hdgTicks += `<text x="${x.toFixed(1)}" y="293" text-anchor="middle">${pad(mod(h, 360) % 100, 2)}</text>`;
-    }
-    dom.hdgTapeTicks.innerHTML = hdgTicks;
+    // Heading arc and selected-heading bug.
+    dom.hdgTapeTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 140 388)`);
+    dom.pfdHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} 140 388)`);
     dom.pfpHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
-
-    // Standby instrument
-    dom.stbyIas.textContent = String(Math.round(ias));
-    dom.stbyAlt.textContent = String(roundTo(indAlt, 10));
-    dom.stbyHdg.textContent = pad(mod(Math.round(hdg), 360), 3);
   }
 
   function renderND() {
@@ -538,11 +622,15 @@
     const n = state.nav, md = state.mcp.modes;
     const tas = Math.round(sim.dispIas * 1.077);
     const gs = tas + 12;
-    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 123 256)`);
+    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 123 268)`);
     const courseVisible = n.active === ILS_FREQ && n.crs === ILS_CRS;
     dom.ndCourse.style.display = courseVisible ? '' : 'none';
-    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} 123 256)`);
-    if (dom.ndRoute) dom.ndRoute.setAttribute('transform', `rotate(${(-(hdg - START_HDG)).toFixed(2)} 123 256)`);
+    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} 123 268)`);
+    if (dom.ndRoute) dom.ndRoute.setAttribute('transform', `rotate(${(-(hdg - START_HDG)).toFixed(2)} 123 268)`);
+    if (dom.ndHdgBug) {
+      dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} 123 268)`);
+      dom.ndHdgBug.style.display = md.hdgSel && !md.app ? '' : 'none';
+    }
     dom.ndFreq.textContent = n.active;
     dom.ndCrs.textContent = `${pad(n.crs, 3)}°`;
     dom.ndDme.textContent = sim.dispDme.toFixed(1);
@@ -551,14 +639,22 @@
     dom.ndNext.textContent = `BESTI ${sim.dispBesti.toFixed(1)} NM`;
     dom.ndProc.textContent = (courseVisible && n.identified) ? 'ILS X' : 'IPTAS 2F';
     dom.ndMode.textContent = md.app ? 'APP' : md.lnav ? 'LNAV' : md.hdgSel ? 'HDG SEL' : 'ROLL';
+    dom.ndHdgTop.textContent = pad(mod(Math.round(hdg), 360), 3);
+    dom.ndWind.textContent = `${WIND_DIR}°/${WIND_SPD}`;
+    // Wind arrow points to the relative wind direction (from which it blows).
+    const windRel = mod(WIND_DIR - hdg, 360);
+    if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windRel - 47.7).toFixed(1)} 186.5 10)`);
 
-    // Active STAR leg: EH594 -> BESTI -> GILIV. Heading-up frame, 24 px/NM.
-    // At the start BESTI is 3.4 NM ahead and GILIV lies 5.0 NM beyond it on 122°.
+    // Active STAR leg: EH594 -> BESTI -> GILIV. Heading-up frame, 17.6 px/NM
+    // (10 NM range). At the start BESTI is 3.4 NM ahead and GILIV lies 5.0 NM
+    // beyond it on 122°.
     const toBesti = sim.dispBesti;
-    const bestiY = 256 - toBesti * 24;
-    const gilivX = 123 + Math.sin((122 - START_HDG) * Math.PI / 180) * 5 * 24;
-    const gilivY = bestiY - Math.cos((122 - START_HDG) * Math.PI / 180) * 5 * 24;
-    dom.ndRouteLine.setAttribute('points', `123,256 123,${bestiY.toFixed(1)} ${gilivX.toFixed(1)},${gilivY.toFixed(1)}`);
+    const NM = 17.6;
+    const bestiY = 268 - toBesti * NM;
+    const delta = ((122 - START_HDG) * Math.PI) / 180;
+    const gilivX = 123 + Math.sin(delta) * 5 * NM;
+    const gilivY = bestiY - Math.cos(delta) * 5 * NM;
+    dom.ndRouteLine.setAttribute('points', `123,268 123,${bestiY.toFixed(1)} ${gilivX.toFixed(1)},${gilivY.toFixed(1)}`);
     dom.ndWpt.setAttribute('transform', `translate(123 ${bestiY.toFixed(1)})`);
     dom.ndWpt.style.opacity = toBesti < 0.05 ? '0' : '1';
     dom.ndWptName.textContent = 'BESTI';
@@ -571,21 +667,44 @@
     const t = sim.t;
     const n1a = 56.8 + Math.sin(t / 3.1) * 0.5 + Math.sin(t / 0.72) * 0.12;
     const n1b = 56.5 + Math.sin(t / 3.4 + 1.2) * 0.5 + Math.sin(t / 0.67 + 0.5) * 0.12;
-    dom.eng1Arc.setAttribute('stroke-dasharray', `${clamp(n1a, 0, 100).toFixed(1)} 100`);
-    dom.eng2Arc.setAttribute('stroke-dasharray', `${clamp(n1b, 0, 100).toFixed(1)} 100`);
+    const egt1 = 508 + Math.sin(t / 2.3) * 3;
+    const egt2 = 504 + Math.sin(t / 2.6 + 0.8) * 3;
+    const n2a = 58.4 + Math.sin(t / 5.1) * 0.1;
+    const n2b = 58.3 + Math.sin(t / 5.4 + 0.4) * 0.1;
+    const ff1 = 1.92 + Math.sin(t / 4.2) * 0.05;
+    const ff2 = 1.84 + Math.sin(t / 4.5 + 0.6) * 0.05;
+
+    const vals = { eng1: n1a, eng2: n1b, egt1, egt2, n2_1: n2a, n2_2: n2b };
+    ENG_GAUGES.forEach((g) => {
+      const max = ENG_GAUGE_MAX[g.prefix];
+      const frac = clamp(vals[g.prefix] / max, 0, 1);
+      const a = frac * Math.PI;
+      const px = g.cx + g.r * Math.cos(a), py = g.cy + g.r * Math.sin(a);
+      const sector = dom[g.prefix + 'Sector'];
+      const ptr = dom[g.prefix + 'Ptr'];
+      if (sector) {
+        sector.setAttribute('d', frac <= 0.001 ? '' :
+          `M ${g.cx} ${g.cy} L ${g.cx + g.r} ${g.cy} A ${g.r} ${g.r} 0 0 1 ${px.toFixed(2)} ${py.toFixed(2)} Z`);
+      }
+      if (ptr) {
+        ptr.setAttribute('x2', px.toFixed(2));
+        ptr.setAttribute('y2', py.toFixed(2));
+      }
+    });
+
     dom.eng1N1.textContent = n1a.toFixed(1);
     dom.eng2N1.textContent = n1b.toFixed(1);
-    dom.egt1.textContent = String(Math.round(508 + Math.sin(t / 2.3) * 3));
-    dom.egt2.textContent = String(Math.round(504 + Math.sin(t / 2.6 + 0.8) * 3));
-    dom.n2_1.textContent = (58.4 + Math.sin(t / 5.1) * 0.1).toFixed(1);
-    dom.n2_2.textContent = (58.3 + Math.sin(t / 5.4 + 0.4) * 0.1).toFixed(1);
-    dom.ff1.textContent = (1.92 + Math.sin(t / 4.2) * 0.05).toFixed(2);
-    dom.ff2.textContent = (1.84 + Math.sin(t / 4.5 + 0.6) * 0.05).toFixed(2);
+    dom.egt1.textContent = String(Math.round(egt1));
+    dom.egt2.textContent = String(Math.round(egt2));
+    dom.n2_1.textContent = n2a.toFixed(1);
+    dom.n2_2.textContent = n2b.toFixed(1);
+    dom.ff1.textContent = ff1.toFixed(2);
+    dom.ff2.textContent = ff2.toFixed(2);
 
     dom.duFlaps.textContent = flapsLabel(state.flaps);
     const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
-    const px = 78 + idx * 10.5;
-    if (dom.duFlapPtr) dom.duFlapPtr.setAttribute('points', `${px.toFixed(1)},229 ${(px - 5).toFixed(1)},235 ${(px + 5).toFixed(1)},235`);
+    const rot = (idx * 315) / (FLAP_VALUES.length - 1) - 90;
+    if (dom.duFlapPtr) dom.duFlapPtr.setAttribute('transform', `rotate(${rot.toFixed(1)} 184 320)`);
   }
 
   function renderDisplays() {
@@ -607,6 +726,10 @@
     dom.fmaRoll.textContent = roll;
     dom.fmaPitch.textContent = pitch;
     dom.fmaAp.textContent = ap;
+    dom.fmaAt.setAttribute('fill', state.mcp.at && (m.n1 || m.speed) ? '#46ff86' : '#f4f8fb');
+    dom.fmaRoll.setAttribute('fill', (m.app || m.lnav || m.hdgSel) ? '#46ff86' : '#f4f8fb');
+    dom.fmaPitch.setAttribute('fill', (m.app || m.vnav || m.altHld || m.vsMode || m.lvlchg) ? '#46ff86' : '#f4f8fb');
+    dom.fmaAp.setAttribute('fill', (m.cmdA || m.cmdB || m.cws) ? '#46ff86' : '#f4f8fb');
   }
 
   function renderMCP() {
@@ -999,7 +1122,7 @@
       <ul class="free-try">
         <li><b>Disarm the autobrake</b> and watch the AUTO BRAKE lamp go out.</li>
         <li><b>Raise the gear</b> and watch the lights turn red in transit, then go dark.</li>
-        <li><b>Sweep the flaps</b> through all nine detents and follow the pointer on the lower DU.</li>
+        <li><b>Sweep the flaps</b> through all nine detents and follow the pointer on the engine display (EIS).</li>
         <li><b>Tune the MCP</b> knobs and press mode buttons — PFD bugs, FMA and FMA annunciations follow.</li>
         <li><b>Transfer NAV</b> away from 109.75, then try IDENT: only the EHO ILS station responds.</li>
       </ul>`;

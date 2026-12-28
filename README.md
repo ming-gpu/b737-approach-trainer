@@ -51,6 +51,16 @@ Interaction:
 - **Engine start switches**: click to toggle CONT/FLT, drag through all four positions, or use arrow keys/wheel. Selecting GRD runs the starter sound and springs back to OFF.
 - **Switches and buttons**: click landing lights, MCP mode buttons, NAV XFER/IDENT, and transponder modes.
 
+## Instrument displays
+
+The three main displays follow the 737 MAX 8 layout:
+
+- **PFD**: FMA columns, full-screen attitude, translucent speed / altitude / vertical-speed tapes, ILS deviation scales, and the bottom compass arc with heading bug.
+- **ND**: heading-up map with compass arc, range rings, solid magenta STAR legs, active waypoint data, ILS course arrow when tuned, and NAV / CRS / DME / NEXT blocks.
+- **Engine display (EIS)**: N1, EGT and N2 arcs with digital readouts, fuel flow, oil pressure / temperature / quantity, vibration, flap position dial, and fuel quantity.
+
+The center-panel standby instrument (ISFD) is omitted to keep the unofficial trainer compact and single-screen.
+
 ## Layout and device targets
 
 ### Desktop (1080p browser)
@@ -64,7 +74,7 @@ Below 820 px the fixed 1320×840 cockpit becomes a compact single-screen portrai
 - slim runway scene strip
 - Forward Overhead (P5): landing lights + engine start side by side
 - EFIS CAPT and F/O BARO panels, with the six-column MCP underneath
-- Main Instruments: PFD, ND, standby and lower DU in one row
+- Main Instruments: PFD, ND and engine display (EIS) in one row
 - Center Forward Panel (P2): landing gear, autobrake and flap gauge in one row
 - Center Pedestal: speed brake + flaps on top, transponder + NAV/ILS below
 

@@ -441,8 +441,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .pfd-bezel { left: 16px; top: 14px; width: 300px; height: 394px; }
 .nd-bezel { left: 326px; top: 14px; width: 266px; height: 394px; }
-.standby-bezel { left: 604px; top: 12px; width: 120px; height: 112px; padding: 8px; border-radius: 10px; }
-.du-bezel { left: 604px; top: 130px; width: 258px; height: 274px; padding: 9px; }
+.du-bezel { left: 604px; top: 14px; width: 258px; height: 394px; padding: 9px; }
 
 /* Center forward panel (P2) */
 .p2-panel {
@@ -1220,7 +1219,7 @@ button:focus-visible, [role="slider"]:focus-visible {
   .mcp-knob::after { height: 44%; width: 1.5px; }
   .mcp-cap { font-size: 5.4px; letter-spacing: .04em; }
 
-  /* 3. Main instruments: four displays in one row */
+  /* 3. Main instruments: PFD, ND and EIS in one row */
   .main-panel {
     position: relative; left: auto; top: auto; width: 100%; height: auto; z-index: 1;
     border-radius: 8px; padding: 3px; display: flex; align-items: flex-start; gap: 3px;
@@ -1231,16 +1230,14 @@ button:focus-visible, [role="slider"]:focus-visible {
     position: relative !important; left: auto !important; top: auto !important;
     width: auto !important; height: auto !important; padding: 2px; border-radius: 5px;
   }
-  .pfd-bezel { flex: 1.15 1 0; }
-  .nd-bezel { flex: 1 1 0; }
-  .standby-bezel { flex: .52 1 0; }
-  .du-bezel { flex: 1.02 1 0; }
+  .pfd-bezel { flex: 1.17 1 0; }
+  .nd-bezel { flex: 1.03 1 0; }
+  .du-bezel { flex: 1 1 0; }
   .display-screen { width: 100%; height: auto; border-radius: 3px; }
   .display-screen::after { border-radius: 3px; }
   .pfd-bezel .display-screen { aspect-ratio: 280 / 374; }
   .nd-bezel .display-screen { aspect-ratio: 246 / 374; }
-  .standby-bezel .display-screen { aspect-ratio: 106 / 96; }
-  .du-bezel .display-screen { aspect-ratio: 240 / 256; }
+  .du-bezel .display-screen { aspect-ratio: 240 / 376; }
 
   /* 4. Center forward panel (P2): gear, autobrake, flap gauge in one row */
   .p2-panel {
