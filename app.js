@@ -66,8 +66,8 @@
 
   // Navigation display map: 10 NM range, heading-up, airplane symbol fixed at the map centre.
   const ND_CX = 123;
-  const ND_CY = 180;
-  const ND_SCALE = 12; // px per NM
+  const ND_CY = 226;
+  const ND_SCALE = 11.2; // px per NM (10 NM range)
 
   const flapsLabel = (v) => (v === 0 ? 'UP' : String(v));
   const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'DOWN' ? 'DOWN' : 'FLIGHT DETENT');
@@ -357,7 +357,7 @@
     'cockpit', 'stage', 'mcpPanel', 'mcpAt', 'mcpSpd', 'mcpHdg', 'mcpAlt', 'mcpVs',
     'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
-    'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'fdPitchBar', 'fdRollBar',
+    'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'pfdSlipSkid', 'pfdSpeedLimits', 'pfdTas', 'pfdMach', 'pfdIlsId', 'pfdDme', 'fdPitchBar', 'fdRollBar',
     'pfdLocPtr', 'pfdGsPtr', 'pfdVnavPtr', 'pfdVnavScale', 'pfdVnavDev', 'pfdSelAltBox', 'pfdAltBox', 'pfdVsBug',
     'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
     'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
@@ -365,7 +365,7 @@
     'fmaRollArmed', 'fmaPitchArmed', 'fmaAp2', 'fmaHlAt', 'fmaHlRoll', 'fmaHlPitch', 'fmaHlAp',
     'ndRoseTicks', 'ndRings', 'ndCourse', 'ndRoute', 'ndRouteLine', 'ndRoutePoints',
     'ndFreq', 'ndCrs', 'ndDme',
-    'ndWpt', 'ndWptName', 'ndWptAlt', 'ndWptDme', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind', 'ndWindArrow',
+    'ndWpt', 'ndWptName', 'ndWptAlt', 'ndWptDme', 'ndWptMapName', 'ndGs', 'ndTas', 'ndNext', 'ndProc', 'ndMode', 'ndWind', 'ndWindArrow', 'ndRxLabel',
     'ndHdgTop', 'ndHdgBug',
     'eng1Gauge', 'eng2Gauge', 'egt1Gauge', 'egt2Gauge', 'n2_1Gauge', 'n2_2Gauge',
     'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
@@ -514,11 +514,11 @@
       const c = Math.cos(a), s = Math.sin(a);
       const x1 = (cx + (r - 4) * c).toFixed(1), y1 = (cy + (r - 4) * s).toFixed(1);
       const x2 = (cx + r * c).toFixed(1), y2 = (cy + r * s).toFixed(1);
-      ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#f4f8fb" stroke-width="${i % 5 === 0 ? 1.4 : 0.95}"/>`;
+      ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#f2f2f2" stroke-width="${i % 5 === 0 ? 1.4 : 0.95}"/>`;
       if (g.n1 && i % 2 === 0) {
         const lr = r - 10.5;
         const lx = cx + lr * c, ly = cy + lr * s + 2.4;
-        labels += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="#f4f8fb" font-size="7" font-weight="700" text-anchor="middle">${i}</text>`;
+        labels += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="#f2f2f2" font-size="7" font-weight="700" text-anchor="middle">${i}</text>`;
       }
     }
     // Green N1 command bug at 90 % (reference EIS green chevron).
@@ -529,14 +529,14 @@
       const tipx = cx + ux * (r + 1), tipy = cy + uy * (r + 1);
       const bx = cx + ux * (r + 7), by = cy + uy * (r + 7);
       const w1x = bx + tx * 4, w1y = by + ty * 4, w2x = bx - tx * 4, w2y = by - ty * 4;
-      bug = `<path d="M ${w1x.toFixed(1)} ${w1y.toFixed(1)} L ${tipx.toFixed(1)} ${tipy.toFixed(1)} L ${w2x.toFixed(1)} ${w2y.toFixed(1)}" fill="none" stroke="#46ff86" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+      bug = `<path d="M ${w1x.toFixed(1)} ${w1y.toFixed(1)} L ${tipx.toFixed(1)} ${tipy.toFixed(1)} L ${w2x.toFixed(1)} ${w2y.toFixed(1)}" fill="none" stroke="#50ff46" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
     // Red maximum ticks at the left end of every scale.
     const red1a = (172 * Math.PI) / 180, red2a = (178 * Math.PI) / 180;
     const red = `<line x1="${(cx + (r + 1) * Math.cos(red1a)).toFixed(1)}" y1="${(cy + (r + 1) * Math.sin(red1a)).toFixed(1)}" x2="${(cx + (r + 5) * Math.cos(red1a)).toFixed(1)}" y2="${(cy + (r + 5) * Math.sin(red1a)).toFixed(1)}" stroke="#ff4b3e" stroke-width="1.6" stroke-linecap="round"/>
       <line x1="${(cx + (r + 1) * Math.cos(red2a)).toFixed(1)}" y1="${(cy + (r + 1) * Math.sin(red2a)).toFixed(1)}" x2="${(cx + (r + 5) * Math.cos(red2a)).toFixed(1)}" y2="${(cy + (r + 5) * Math.sin(red2a)).toFixed(1)}" stroke="#ff4b3e" stroke-width="1.6" stroke-linecap="round"/>`;
     return `<path id="${g.prefix}Sector" d="" fill="#8c7f93" opacity=".55"/>
-      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy}" fill="none" stroke="#f4f8fb" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy}" fill="none" stroke="#f2f2f2" stroke-width="1.7" stroke-linecap="round"/>
       ${ticks}${labels}${bug}${red}
       <line id="${g.prefix}Ptr" x1="${cx}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="#f7fafc" stroke-width="1.6" stroke-linecap="round"/>`;
   }
@@ -558,60 +558,63 @@
       ladder += `<path d="M ${-gap - len} ${y.toFixed(1)} H ${-gap} M ${gap} ${y.toFixed(1)} H ${gap + len}"/>`;
       if (absP === 10 || absP === 20) {
         const label = String(absP);
-        ladder += `<text x="${len + 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700">${label}</text>`;
-        ladder += `<text x="${-len - 10}" y="${(y + 2.6).toFixed(1)}" fill="#f4f8fb" stroke="none" font-size="7.4" font-weight="700" text-anchor="end">${label}</text>`;
+        ladder += `<text x="${len + 10}" y="${(y + 2.6).toFixed(1)}" fill="#f2f2f2" stroke="none" font-size="7.0" font-weight="700">${label}</text>`;
+        ladder += `<text x="${-len - 10}" y="${(y + 2.6).toFixed(1)}" fill="#f2f2f2" stroke="none" font-size="7.0" font-weight="700" text-anchor="end">${label}</text>`;
       }
     }
     dom.pitchLadder.innerHTML = ladder;
 
     // PFD fixed bank scale around the attitude centre.
-    let bankSvg = '<path d="M67.3 96 A84 84 0 0 1 212.7 96" fill="none" stroke-width="1.15" opacity=".9"/>';
+    const BR = 78;
+    const bEnd = (BR * Math.sin((60 * Math.PI) / 180)).toFixed(1);
+    const bTop = (138 - BR * Math.cos((60 * Math.PI) / 180)).toFixed(1);
+    let bankSvg = `<path d="M${(140 - Number(bEnd)).toFixed(1)} ${bTop} A${BR} ${BR} 0 0 1 ${(140 + Number(bEnd)).toFixed(1)} ${bTop}" fill="none" stroke-width="1.05" opacity=".92"/>`;
     [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60].forEach((deg) => {
       const a = (deg * Math.PI) / 180;
       const major = deg === 0 || Math.abs(deg) === 30 || Math.abs(deg) === 60;
-      const r1 = 84, r2 = major ? 75 : 79;
+      const r1 = BR, r2 = major ? BR - 8 : BR - 5;
       const x1 = 140 + r1 * Math.sin(a), y1 = 138 - r1 * Math.cos(a);
       const x2 = 140 + r2 * Math.sin(a), y2 = 138 - r2 * Math.cos(a);
-      bankSvg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${major ? 1.4 : 0.85}" opacity="${major ? 0.95 : 0.7}"/>`;
+      bankSvg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${major ? 1.25 : 0.8}" opacity="${major ? 0.95 : 0.72}"/>`;
     });
     dom.pfdBankScale.innerHTML = bankSvg;
 
     // PFD compass arc ticks (static around the arc; the group is rotated in renderPFD).
-    const HCX = 140, HCY = 388, HR = 112;
+    const HCX = 140, HCY = 374, HR = 96;
     let hdgTicks = '';
     for (let h = 0; h < 360; h += 5) {
       const a = (h * Math.PI) / 180;
       const s = Math.sin(a), c = Math.cos(a);
       const major = h % 10 === 0;
-      const r1 = major ? 103 : 107;
-      hdgTicks += `<line x1="${(HCX + r1 * s).toFixed(1)}" y1="${(HCY - r1 * c).toFixed(1)}" x2="${(HCX + HR * s).toFixed(1)}" y2="${(HCY - HR * c).toFixed(1)}" stroke-width="${major ? 1.3 : 0.8}" opacity="${major ? 0.95 : 0.62}"/>`;
+      const r1 = major ? HR - 8 : HR - 4;
+      hdgTicks += `<line x1="${(HCX + r1 * s).toFixed(1)}" y1="${(HCY - r1 * c).toFixed(1)}" x2="${(HCX + HR * s).toFixed(1)}" y2="${(HCY - HR * c).toFixed(1)}" stroke-width="${major ? 1.15 : 0.75}" opacity="${major ? 0.95 : 0.65}"/>`;
       if (major) {
-        const lr = 92;
+        const lr = HR - 16;
         const lx = HCX + lr * s, ly = HCY - lr * c;
-        const txt = h === 0 ? '360' : pad(h, 3);
-        hdgTicks += `<text x="${lx.toFixed(1)}" y="${(ly + 2.6).toFixed(1)}" stroke="none" font-size="7.3" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
+        const txt = h === 0 ? '36' : String(h / 10);
+        hdgTicks += `<text x="${lx.toFixed(1)}" y="${(ly + 2.5).toFixed(1)}" stroke="none" font-size="7.2" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
       }
     }
     dom.hdgTapeTicks.innerHTML = hdgTicks;
 
-    // ND range rings: 5 and 10 NM at 12 px/NM.
-    dom.ndRings.innerHTML = [60, 120].map((r) => `<circle cx="${ND_CX}" cy="${ND_CY}" r="${r}"/>`).join('');
+    // ND range rings: 5 and 10 NM.
+    dom.ndRings.innerHTML = [ND_SCALE * 5, ND_SCALE * 10].map((r) => `<circle cx="${ND_CX}" cy="${ND_CY}" r="${r.toFixed(1)}"/>`).join('');
 
     // ND compass arc (heading-up, rotated in renderND).
-    const cx = ND_CX, cy = ND_CY, R = 144;
+    const cx = ND_CX, cy = ND_CY, R = 184;
     let rose = '';
     for (let h = 0; h < 360; h += 5) {
       const a = (h * Math.PI) / 180;
       const s = Math.sin(a), c = Math.cos(a);
       const major = h % 30 === 0, medium = h % 10 === 0;
-      const len = major ? 13 : medium ? 8 : 5;
+      const len = major ? 11 : medium ? 7 : 4;
       const r1 = R - len;
       rose += `<line x1="${(cx + r1 * s).toFixed(1)}" y1="${(cy - r1 * c).toFixed(1)}" x2="${(cx + R * s).toFixed(1)}" y2="${(cy - R * c).toFixed(1)}" stroke-width="${major ? 1.5 : medium ? 1.05 : 0.75}" opacity="${major ? 1 : medium ? 0.85 : 0.55}"/>`;
       if (major) {
-        const lr = R - 25;
+        const lr = R - 22;
         const lx = cx + lr * s, ly = cy - lr * c;
         const txt = h === 0 ? '36' : String(h / 10);
-        rose += `<text x="${lx.toFixed(1)}" y="${(ly + 3.4).toFixed(1)}" stroke="none" font-size="10.2" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
+        rose += `<text x="${lx.toFixed(1)}" y="${(ly + 3.0).toFixed(1)}" stroke="none" font-size="9.0" font-weight="700" text-anchor="middle" transform="rotate(${h} ${lx.toFixed(1)} ${ly.toFixed(1)})">${txt}</text>`;
       }
     }
     dom.ndRoseTicks.innerHTML = rose;
@@ -621,9 +624,9 @@
     const routePts = ROUTE_POINTS.map((wp) => {
       const lbl = wp.label;
       const sym = wp.id === 'RWY21'
-        ? `<path d="M-4.4 -2.5 H4.4 M-4.4 2.5 H4.4 M-1.5 -2.5 V2.5 M1.5 -2.5 V2.5" fill="none" stroke="#ff58e6" stroke-width="1.05"/>`
-        : `<path d="M0 -4 L1.2 -1.2 L4 0 L1.2 1.2 L0 4 L-1.2 1.2 L-4 0 L-1.2 -1.2Z" fill="#ff58e6" stroke="#ff7bea" stroke-width=".65"/>`;
-      return `<g class="nd-wp" data-wp="${wp.id}">${sym}<text class="nd-wp-label" x="${lbl.dx}" y="${lbl.dy}" text-anchor="${lbl.anchor}" fill="#ff7bea" font-size="8.1" font-weight="700" stroke="#020406" stroke-width="1.5" paint-order="stroke">${wp.name}</text></g>`;
+        ? `<path d="M-4.4 -2.5 H4.4 M-4.4 2.5 H4.4 M-1.5 -2.5 V2.5 M1.5 -2.5 V2.5" fill="none" stroke="#ff4dff" stroke-width="1.0"/>`
+        : `<path d="M0 -4 L1.2 -1.2 L4 0 L1.2 1.2 L0 4 L-1.2 1.2 L-4 0 L-1.2 -1.2Z" fill="#ff4dff" stroke="#ff4dff" stroke-width=".55"/>`;
+      return `<g class="nd-wp" data-wp="${wp.id}">${sym}<text class="nd-wp-label" x="${lbl.dx}" y="${lbl.dy}" text-anchor="${lbl.anchor}" fill="#ff4dff" font-size="7.2" font-weight="700" stroke="#000000" stroke-width="1.25" paint-order="stroke">${wp.name}</text></g>`;
     }).join('');
     dom.ndRoutePoints.innerHTML = routePts;
     dom.wpGroups = {};
@@ -649,11 +652,11 @@
     for (let i = 0; i < FLAP_VALUES.length; i++) {
       const a = ((180 + (i * 315) / (FLAP_VALUES.length - 1)) * Math.PI) / 180;
       const c = Math.cos(a), s = Math.sin(a);
-      gate += `<line x1="${(fcx + (fr - 3) * c).toFixed(1)}" y1="${(fcy + (fr - 3) * s).toFixed(1)}" x2="${(fcx + fr * c).toFixed(1)}" y2="${(fcy + fr * s).toFixed(1)}" stroke="#f4f8fb" stroke-width="${i === 0 || i === 8 ? 1.6 : 1.1}"/>`;
+      gate += `<line x1="${(fcx + (fr - 3) * c).toFixed(1)}" y1="${(fcy + (fr - 3) * s).toFixed(1)}" x2="${(fcx + fr * c).toFixed(1)}" y2="${(fcy + fr * s).toFixed(1)}" stroke="#f2f2f2" stroke-width="${i === 0 || i === 8 ? 1.6 : 1.1}"/>`;
       const lr = fr - 7.6;
-      gate += `<text x="${(fcx + lr * c).toFixed(1)}" y="${(fcy + lr * s + 1.8).toFixed(1)}" fill="#4bd8ff" font-size="4.9" font-weight="700" text-anchor="middle">${FLAP_LABELS[i]}</text>`;
+      gate += `<text x="${(fcx + lr * c).toFixed(1)}" y="${(fcy + lr * s + 1.8).toFixed(1)}" fill="#38d9f5" font-size="4.9" font-weight="700" text-anchor="middle">${FLAP_LABELS[i]}</text>`;
     }
-    gate += '<g id="duFlapPtr" transform="rotate(-90 184 320)"><polygon points="184,306 180.3,314.5 187.7,314.5" fill="#f4f8fb" stroke="#020406" stroke-width=".6"/></g>';
+    gate += '<g id="duFlapPtr" transform="rotate(-90 184 320)"><polygon points="184,306 180.3,314.5 187.7,314.5" fill="#f2f2f2" stroke="#020406" stroke-width=".6"/></g>';
     dom.duFlapGate.innerHTML = gate;
     dom.duFlapPtr = document.getElementById('duFlapPtr');
 
@@ -695,15 +698,19 @@
     return (Math.asin(clamp(vsFpm / denom, -0.9, 0.9)) * 180) / Math.PI;
   }
 
+  const FLAP_MAX_SPEED = { 0: 340, 1: 250, 2: 250, 5: 250, 10: 210, 15: 200, 25: 190, 30: 175, 40: 166 };
+  const MIN_MANEUVER_SPEED = [220, 198, 190, 176, 176, 166, 156, 148, 146];
+
   function renderPFD() {
     const ias = sim.ias, alt = sim.alt, hdg = sim.hdg;
     const m = state.mcp, md = m.modes;
     const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
     const selectedSpeed = vnavActive ? sim.fmcSpeed : m.spd;
 
-    // Moving artificial horizon.
+    // Moving artificial horizon (upper 278 px only; lower region is black).
     dom.pfdHorizon.setAttribute('transform', `translate(140 138) rotate(${(-sim.roll).toFixed(2)}) translate(0 ${(sim.pitch * 3.6).toFixed(1)})`);
     dom.pfdBankPointer.setAttribute('transform', `rotate(${sim.roll.toFixed(2)} 140 138)`);
+    if (dom.pfdSlipSkid) dom.pfdSlipSkid.setAttribute('transform', 'translate(0 0)');
 
     // Flight director command bars follow the FD commands.
     const aoa = aoaFor(ias);
@@ -714,10 +721,10 @@
     const showRollFd = !md.cws && md.rollMode && md.rollMode !== 'CWS R';
     dom.fdPitchBar.style.display = showPitchFd ? '' : 'none';
     dom.fdRollBar.style.display = showRollFd ? '' : 'none';
-    dom.fdPitchBar.setAttribute('transform', `translate(0 ${(138 - clamp(pitchErr * 3.6 * 1.7, -70, 70)).toFixed(1)})`);
-    dom.fdRollBar.setAttribute('transform', `translate(${clamp(rollErr * 1.8, -58, 58).toFixed(1)} 0)`);
+    dom.fdPitchBar.setAttribute('transform', `translate(0 ${(138 - clamp(pitchErr * 3.6 * 1.7, -64, 64)).toFixed(1)})`);
+    dom.fdRollBar.setAttribute('transform', `translate(${clamp(rollErr * 1.8, -54, 54).toFixed(1)} 0)`);
 
-    // Speed tape: 3 px per knot, centered on the current airspeed.
+    // Speed tape: 3 px per knot, numbered every 20 kt, ticks every 5 kt.
     const SPD_PX = 3;
     let spd = '';
     const spdStart = Math.floor((ias - 38) / 5) * 5;
@@ -725,27 +732,54 @@
       if (v < 0) continue;
       const y = 138 - (v - ias) * SPD_PX;
       if (y < 36 || y > 262) continue;
-      const major = v % 10 === 0;
-      spd += `<line x1="${major ? 55 : 58}" y1="${y.toFixed(1)}" x2="62" y2="${y.toFixed(1)}" stroke="#f4f8fb" stroke-width="${major ? 1.15 : 0.8}"/>`;
-      if (major) spd += `<text x="53" y="${(y + 3.6).toFixed(1)}" text-anchor="end">${v}</text>`;
+      const major = v % 20 === 0, medium = v % 10 === 0;
+      spd += `<line x1="${major ? 53 : medium ? 57.5 : 59.2}" y1="${y.toFixed(1)}" x2="62" y2="${y.toFixed(1)}" stroke="#f2f2f2" stroke-width="${major ? 1.05 : medium ? .8 : .62}" opacity="${major ? .95 : medium ? .82 : .62}"/>`;
+      if (major) spd += `<text x="52" y="${(y + 3.1).toFixed(1)}" text-anchor="end">${v}</text>`;
     }
     dom.speedTapeTicks.innerHTML = spd;
+
+    // Operative speed envelope: red/black max-speed bar (right edge) and amber/black
+    // minimum-maneuver-speed bar (left edge), driven from flap/gear limits.
+    const flapVal = flapDisplayValue();
+    const flapIdx = clamp(Math.round(flapDisplayIndex(state)), 0, FLAP_VALUES.length - 1);
+    const maxSpeed = Math.min(340, FLAP_MAX_SPEED[flapVal] != null ? FLAP_MAX_SPEED[flapVal] : 340, state.gear.position === 'down' ? 270 : 340);
+    const yMax = clamp(138 - (maxSpeed - ias) * SPD_PX, 34, 264);
+    const minSpeed = MIN_MANEUVER_SPEED[flapIdx] != null ? MIN_MANEUVER_SPEED[flapIdx] : 146;
+    const yMin = clamp(138 - (minSpeed - ias) * SPD_PX, 34, 264);
+    let limits = '';
+    for (let y = 34, k = 0; y < yMax - 0.5; y += 4, k++) {
+      const h = Math.min(4, yMax - y);
+      limits += `<rect x="55.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ff3030'}"/>`;
+    }
+    const shakerSpeed = Math.max(80, minSpeed - 15);
+    const yShaker = clamp(138 - (shakerSpeed - ias) * SPD_PX, 34, 264);
+    for (let y = yMin, k = 0; y < yShaker - 0.5; y += 4.5, k++) {
+      const h = Math.min(4.5, yShaker - y);
+      limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ffb629'}"/>`;
+    }
+    for (let y = yShaker, k = 0; y < 263.5; y += 4, k++) {
+      const h = Math.min(4, 264 - y);
+      limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ff3030'}"/>`;
+    }
+    if (dom.pfdSpeedLimits) dom.pfdSpeedLimits.innerHTML = limits;
+
     const trendKt = clamp(sim.iasRate * 10, -45, 45);
     if (Math.abs(trendKt) >= 1.2) {
       const yTip = clamp(138 - trendKt * SPD_PX, 38, 260);
-      dom.pfdSpeedTrend.setAttribute('d', `M 60 138 L 60 ${yTip.toFixed(1)} M ${(60 - 3.5).toFixed(1)} ${(yTip + (trendKt > 0 ? 4 : -4)).toFixed(1)} L 60 ${yTip.toFixed(1)} L ${(60 + 3.5).toFixed(1)} ${(yTip + (trendKt > 0 ? 4 : -4)).toFixed(1)}`);
+      const dir = trendKt > 0 ? 1 : -1;
+      dom.pfdSpeedTrend.setAttribute('d', `M 59.5 138 L 59.5 ${yTip.toFixed(1)} M 56 ${(yTip + dir * 4).toFixed(1)} L 59.5 ${yTip.toFixed(1)} L 63 ${(yTip + dir * 4).toFixed(1)}`);
     } else {
       dom.pfdSpeedTrend.setAttribute('d', '');
     }
     const spdBugY = clamp(138 - (selectedSpeed - ias) * SPD_PX, 34, 264);
     dom.spdBugMcp.setAttribute('transform', `translate(0 ${(spdBugY - 138).toFixed(1)})`);
-    const vrefY = clamp(138 - (vrefFor(flapDisplayValue()) - ias) * SPD_PX, 34, 264);
+    const vrefY = clamp(138 - (vrefFor(flapVal) - ias) * SPD_PX, 34, 264);
     dom.spdBugVref.setAttribute('transform', `translate(0 ${(vrefY - 138).toFixed(1)})`);
     dom.pfdIas.textContent = String(Math.round(ias));
     dom.pfdSelSpd.textContent = pad(Math.round(selectedSpeed), 3);
 
-    // Altitude tape. The simulation stores true altitude; the displayed altitude follows
-    // the selected pressure setting (30 ft per hPa, standard-pressure = 1013 hPa).
+    // Altitude tape. Displayed altitude follows the selected pressure setting;
+    // labels every 200 ft with 20 ft minor graduations, numeric readout in 20 ft steps.
     const ALT_PX = 0.38;
     const baroSelected = state.baro.captStd ? 1013 : state.baro.capt;
     const indAlt = alt + (baroSelected - TARGET_QNH) * 30;
@@ -755,27 +789,27 @@
       if (v < 0) continue;
       const y = 138 - (v - indAlt) * ALT_PX;
       if (y < 36 || y > 262) continue;
-      const major = v % 100 === 0;
-      altTicks += `<line x1="210" y1="${y.toFixed(1)}" x2="${major ? 217 : 213.5}" y2="${y.toFixed(1)}" stroke="#f4f8fb" stroke-width="${major ? 1.15 : 0.8}"/>`;
-      if (major) altTicks += `<text x="220" y="${(y + 3.4).toFixed(1)}">${v}</text>`;
+      const major = v % 200 === 0, medium = v % 100 === 0;
+      altTicks += `<line x1="210" y1="${y.toFixed(1)}" x2="${major ? 218 : medium ? 215.5 : 213}" y2="${y.toFixed(1)}" stroke="#f2f2f2" stroke-width="${major ? 1.05 : medium ? .85 : .65}" opacity="${major ? .95 : medium ? .82 : .63}"/>`;
+      if (major) altTicks += `<text x="220.5" y="${(y + 2.9).toFixed(1)}">${v}</text>`;
     }
     dom.altTapeTicks.innerHTML = altTicks;
     const altBugY = clamp(138 - (m.alt - indAlt) * ALT_PX, 34, 264);
     dom.altBug.setAttribute('transform', `translate(0 ${(altBugY - 138).toFixed(1)})`);
-    const altText = String(roundTo(indAlt, 10));
+    const altText = String(roundTo(indAlt, 20));
     dom.pfdAlt.textContent = altText;
-    dom.pfdAlt.setAttribute('font-size', altText.length > 4 ? '14.5' : '17.5');
+    dom.pfdAlt.setAttribute('font-size', altText.length > 4 ? '13.4' : '15.5');
     dom.pfdSelAlt.textContent = String(m.alt);
-    dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `QNH ${state.baro.capt}`;
+    dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `${state.baro.capt} hPa`;
     const alert = sim.altAlert;
     const flash = Math.floor(sim.t * 4) % 2 === 0;
-    dom.pfdSelAltBox.setAttribute('stroke', alert === 'acquire' ? '#f4f8fb' : 'none');
-    dom.pfdSelAltBox.setAttribute('stroke-width', alert === 'acquire' ? '1.35' : '0');
-    dom.pfdAltBox.setAttribute('stroke', alert === 'deviation' ? (flash ? '#ffb648' : '#7a5b26') : '#f4f8fb');
-    dom.pfdAltBox.setAttribute('stroke-width', alert === 'acquire' ? '2.6' : '1.8');
-    dom.pfdAlt.setAttribute('fill', alert === 'deviation' ? (flash ? '#ffb648' : '#d59a43') : '#f4f8fb');
+    dom.pfdSelAltBox.setAttribute('stroke', alert === 'acquire' ? '#f2f2f2' : 'none');
+    dom.pfdSelAltBox.setAttribute('stroke-width', alert === 'acquire' ? '1.25' : '0');
+    dom.pfdAltBox.setAttribute('stroke', alert === 'deviation' ? (flash ? '#ffb629' : '#7a5b26') : '#f2f2f2');
+    dom.pfdAltBox.setAttribute('stroke-width', alert === 'acquire' ? '2.35' : '1.65');
+    dom.pfdAlt.setAttribute('fill', alert === 'deviation' ? (flash ? '#ffb629' : '#d59a43') : '#f2f2f2');
 
-    // Vertical speed: actual ADIRS V/S, selected V/S bug when V/S is engaged/armed.
+    // Vertical speed: actual ADIRS V/S and selected V/S bug when V/S is active/armed.
     const vs = Math.round(sim.vs);
     dom.pfdVs.textContent = Math.abs(vs) >= 400 ? ((vs > 0 ? '+' : '') + vs) : '';
     const vsY = vsToY(vs);
@@ -786,24 +820,42 @@
       dom.pfdVsBug.setAttribute('transform', `translate(0 ${(clamp(vsToY(m.vs), 38, 260) - 138).toFixed(1)})`);
     }
 
+    // Secondary readouts: GS/TAS in lower compass area, QNH, REF speed, conditional RA.
     dom.pfdGs.textContent = `GS ${Math.round(sim.gs)}`;
+    if (dom.pfdTas) dom.pfdTas.textContent = `TAS ${Math.round(sim.tas)}`;
     const ra = alt - RUNWAY_ELEV;
-    dom.pfdRa.textContent = ra > 2500 ? 'RA ---' : `RA ${Math.max(0, roundTo(ra, 10))}`;
+    if (ra > 2500) {
+      dom.pfdRa.style.display = 'none';
+      dom.pfdRa.textContent = '';
+    } else {
+      dom.pfdRa.style.display = '';
+      dom.pfdRa.textContent = `RA ${Math.max(0, roundTo(ra, 10))}`;
+    }
     dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
-    const flapVal = flapDisplayValue();
-    dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(flapVal)}`;
-    dom.pfdVref.textContent = `VREF ${vrefFor(flapVal)}`;
-    dom.pfdProc.textContent = (state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS && state.nav.identified) ? 'ILS X' : 'IPTAS 2F';
+    dom.pfdVref.textContent = `REF ${vrefFor(flapVal)}`;
+    const soundSpeed = 38.967 * Math.sqrt(273.15 - 2);
+    const mach = sim.tas / soundSpeed;
+    if (dom.pfdMach) dom.pfdMach.textContent = mach >= 0.4 ? mach.toFixed(2).replace(/^0/, '') : '';
+    const pfdIlsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    dom.pfdProc.textContent = (pfdIlsTuned && state.nav.identified) ? 'ILS X' : (pfdIlsTuned ? 'ILS' : 'IPTAS 2F');
+    dom.pfdProc.style.display = pfdIlsTuned ? '' : 'none';
+    dom.pfdCrs.style.display = pfdIlsTuned ? '' : 'none';
+    if (dom.pfdIlsId) {
+      dom.pfdIlsId.style.display = pfdIlsTuned ? '' : 'none';
+      if (pfdIlsTuned) dom.pfdIlsId.textContent = `${state.nav.identified ? 'EHO ' : 'ILS '}${state.nav.active}`;
+    }
+    if (dom.pfdDme) {
+      dom.pfdDme.style.display = pfdIlsTuned ? '' : 'none';
+      if (pfdIlsTuned) dom.pfdDme.textContent = `DME ${sim.dme.toFixed(1)}`;
+    }
 
-    // ILS and VNAV deviation scales and pointers. Both vertical scales share the
-    // same geometry (center y=202, 16 px per dot); the pointer centers on the scale
-    // when the aircraft is on the glideslope or VNAV path.
+    // ILS and VNAV deviation scales and diamond pointers.
     const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
     const vnavDriving = (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') && !md.gsCaptured;
     const setPtrStyle = (path, full) => {
       if (!path) return;
-      path.setAttribute('fill', full ? '#ff4fe8' : 'none');
-      path.setAttribute('stroke', full ? '#05080b' : '#ff4fe8');
+      path.setAttribute('fill', full ? '#ff4dff' : 'none');
+      path.setAttribute('stroke', full ? '#000000' : '#ff4dff');
     };
     dom.pfdIlsScale.style.display = ilsTuned ? '' : 'none';
     dom.pfdIlsDev.style.display = ilsTuned ? '' : 'none';
@@ -827,9 +879,9 @@
       setPtrStyle(dom.pfdVnavPtr.querySelector('path'), Math.abs(sim.vnavDots || 0) <= 2.5);
     }
 
-    // Heading arc, selected heading bug and selected heading readout.
-    dom.hdgTapeTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 140 388)`);
-    dom.pfdHdgBug.setAttribute('transform', `rotate(${(m.hdg - hdg).toFixed(2)} 140 388)`);
+    // Compass arc, selected-heading bug and selected heading readout.
+    dom.hdgTapeTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} 140 374)`);
+    dom.pfdHdgBug.setAttribute('transform', `rotate(${(m.hdg - hdg).toFixed(2)} 140 374)`);
     dom.pfpHdg.textContent = pad(mod(Math.round(m.hdg), 360), 3);
   }
 
@@ -841,18 +893,18 @@
   }
 
   function renderND() {
-    const hdg = sim.hdg;
     const n = state.nav, md = state.mcp.modes;
+    const trk = sim.track;
     const tas = Math.round(sim.tas);
     const gs = Math.round(sim.gs);
-    const trueHdgRad = ((hdg + VAR_DEG) * Math.PI) / 180;
-    const sinT = Math.sin(trueHdgRad), cosT = Math.cos(trueHdgRad);
-    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
+    const trueTrkRad = ((trk + VAR_DEG) * Math.PI) / 180;
+    const sinT = Math.sin(trueTrkRad), cosT = Math.cos(trueTrkRad);
+    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-trk).toFixed(2)} ${ND_CX} ${ND_CY})`);
     const courseVisible = n.active === ILS_FREQ && n.crs === ILS_CRS;
     dom.ndCourse.style.display = courseVisible ? '' : 'none';
-    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
+    dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - trk).toFixed(2)} ${ND_CX} ${ND_CY})`);
     if (dom.ndHdgBug) {
-      dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
+      dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - trk).toFixed(2)} ${ND_CX} ${ND_CY})`);
       dom.ndHdgBug.style.display = '';
     }
     dom.ndFreq.textContent = n.active;
@@ -861,13 +913,14 @@
     dom.ndGs.textContent = `GS ${gs}`;
     dom.ndTas.textContent = `TAS ${tas}`;
     dom.ndProc.textContent = (courseVisible && n.identified) ? 'ILS X' : 'IPTAS 2F';
-    dom.ndMode.textContent = md.cws ? 'CWS R' : md.rollMode === 'LNAV' ? 'LNAV' : md.rollMode === 'VOR/LOC' ? 'VOR LOC' : md.rollMode === 'HDG SEL' ? 'HDG SEL' : 'ROLL';
-    dom.ndHdgTop.textContent = pad(mod(Math.round(hdg), 360), 3);
+    dom.ndMode.textContent = 'MAP';
+    if (dom.ndRxLabel) dom.ndRxLabel.textContent = n.active === ILS_FREQ ? 'ILS 1' : 'VOR 1';
+    dom.ndHdgTop.innerHTML = `TRK ${pad(mod(Math.round(trk), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`;
     dom.ndWind.textContent = `${WIND_DIR}°/${WIND_SPD}`;
-    const windRel = mod(WIND_DIR - hdg, 360);
-    if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windRel - 47.7).toFixed(1)} 186.5 10)`);
+    const windRel = mod(WIND_DIR - trk, 360);
+    if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windRel - 45).toFixed(1)} 56 23)`);
 
-    // Heading-up moving map centered on the airplane's current simulated position.
+    // Track-up moving map centered on the simulated airplane position.
     const acX = sim.x, acY = sim.y;
     const project = (p) => {
       const rx = p.x - acX, ry = p.y - acY;
@@ -891,6 +944,7 @@
     if (next) {
       const ap = project(next.wp.pos);
       dom.ndWpt.setAttribute('transform', `translate(${ap.x.toFixed(1)} ${ap.y.toFixed(1)})`);
+      if (dom.ndWptMapName) dom.ndWptMapName.textContent = next.wp.name;
       dom.ndWptName.textContent = next.wp.name;
       if (dom.ndWptAlt) dom.ndWptAlt.textContent = next.wp.alt || '';
       dom.ndWptDme.textContent = `${next.dist.toFixed(1)} NM`;
@@ -959,7 +1013,7 @@
     const m = state.mcp, md = m.modes;
     const apOn = md.cmdA || md.cmdB;
     const at = md.atMode || '';
-    const atColor = at === 'ARM' ? '#f4f8fb' : at ? '#46ff86' : '#f4f8fb';
+    const atColor = at === 'ARM' ? '#f2f2f2' : at ? '#50ff46' : '#f2f2f2';
     const cwsRoll = !md.cws && md.rollMode === 'CWS R';
     const cwsPitch = !md.cws && md.pitchMode === 'CWS P';
     const roll = md.cws ? '' : (md.rollMode || '');
@@ -969,15 +1023,15 @@
     if (!md.cws && md.vsArmed && md.pitchMode === 'ALT HOLD' && !pitchArmed.includes('V/S')) {
       pitchArmed = pitchArmed ? pitchArmed + ' V/S' : 'V/S';
     }
-    let ap = '', ap2 = '', apColor = '#46ff86';
+    let ap = '', ap2 = '', apColor = '#50ff46';
     if (md.cws) {
       ap = 'CWS R';
       ap2 = 'CWS P';
-      apColor = '#ffb648';
+      apColor = '#ffb629';
     } else if (apOn) {
       if (md.locCaptured && (md.cmdA !== md.cmdB)) {
         ap = 'SINGLE CH';
-        apColor = '#ffb648';
+        apColor = '#ffb629';
       } else {
         ap = 'CMD';
       }
@@ -992,12 +1046,12 @@
     dom.fmaPitchArmed.textContent = pitchArmed;
     dom.fmaAp2.textContent = ap2;
     dom.fmaAt.setAttribute('fill', atColor);
-    dom.fmaRoll.setAttribute('fill', cwsRoll ? '#ffb648' : (roll ? '#46ff86' : '#f4f8fb'));
-    dom.fmaPitch.setAttribute('fill', cwsPitch ? '#ffb648' : (pitch ? '#46ff86' : '#f4f8fb'));
+    dom.fmaRoll.setAttribute('fill', cwsRoll ? '#ffb629' : (roll ? '#50ff46' : '#f2f2f2'));
+    dom.fmaPitch.setAttribute('fill', cwsPitch ? '#ffb629' : (pitch ? '#50ff46' : '#f2f2f2'));
     dom.fmaAp.setAttribute('fill', apColor);
     dom.fmaAp2.setAttribute('fill', apColor);
-    dom.fmaRollArmed.setAttribute('fill', '#f4f8fb');
-    dom.fmaPitchArmed.setAttribute('fill', '#f4f8fb');
+    dom.fmaRollArmed.setAttribute('fill', '#f2f2f2');
+    dom.fmaPitchArmed.setAttribute('fill', '#f2f2f2');
     // FCOM mode-change highlight: box the engaged mode for 10 s after engagement.
     const sig = { at, roll, pitch, ap };
     const hl = { at: dom.fmaHlAt, roll: dom.fmaHlRoll, pitch: dom.fmaHlPitch, ap: dom.fmaHlAp };
@@ -1008,7 +1062,7 @@
       }
       const show = !!sig[k] && sim.t - sim.modeTimes[k] >= 0 && sim.t - sim.modeTimes[k] < 10;
       hl[k].style.display = show ? '' : 'none';
-      if (show) hl[k].setAttribute('stroke', k === 'at' ? atColor : (k === 'ap' ? apColor : (sig[k] === 'CWS R' || sig[k] === 'CWS P' ? '#ffb648' : '#46ff86')));
+      if (show) hl[k].setAttribute('stroke', k === 'at' ? atColor : (k === 'ap' ? apColor : (sig[k] === 'CWS R' || sig[k] === 'CWS P' ? '#ffb629' : '#50ff46')));
     });
   }
 

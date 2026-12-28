@@ -417,23 +417,17 @@ button:focus-visible, [role="slider"]:focus-visible {
 .display-bezel .screw.br, .ctrl-panel .screw.br { right: 5px; bottom: 5px; }
 
 .display-bezel {
-  position: absolute; padding: 10px; border-radius: 14px; border: 1px solid #4a545f;
-  background: linear-gradient(145deg, #414a54 0%, #262c33 36%, #15191e 100%);
-  box-shadow: 0 8px 16px rgba(0, 0, 0, .68), inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -2px 3px rgba(0, 0, 0, .5), 0 0 0 2px #090b0e;
+  position: absolute; padding: 9px; border-radius: 8px; border: 1px solid #414a54;
+  background: linear-gradient(150deg, #343b43 0%, #242a31 40%, #181c21 100%);
+  box-shadow: 0 6px 12px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 -1px 2px rgba(0, 0, 0, .45), 0 0 0 1px #090b0e;
   z-index: 4;
 }
 .display-screen {
-  position: relative; width: 100%; height: 100%; border-radius: 7px; overflow: hidden;
-  background: #05080b;
-  box-shadow: inset 0 0 0 2px #000, 0 0 0 1px #4d5761;
+  position: relative; width: 100%; height: 100%; border-radius: 3px; overflow: hidden;
+  background: #000000;
+  box-shadow: inset 0 0 0 1px #000000, 0 0 0 1px #3f4852;
 }
 .display-screen svg { display: block; width: 100%; height: 100%; }
-.display-screen::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: 7px;
-  background:
-    linear-gradient(118deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .018) 19%, transparent 38%),
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, .09) 0 1px, transparent 1px 3px);
-}
 .pfd-bezel { left: 16px; top: 14px; width: 300px; height: 394px; }
 .nd-bezel { left: 326px; top: 14px; width: 266px; height: 394px; }
 .du-bezel { left: 604px; top: 14px; width: 258px; height: 394px; padding: 9px; }
@@ -1230,7 +1224,6 @@ button:focus-visible, [role="slider"]:focus-visible {
   .nd-bezel { flex: 1.03 1 0; }
   .du-bezel { flex: 1 1 0; }
   .display-screen { width: 100%; height: auto; border-radius: 3px; }
-  .display-screen::after { border-radius: 3px; }
   .pfd-bezel .display-screen { aspect-ratio: 280 / 374; }
   .nd-bezel .display-screen { aspect-ratio: 246 / 374; }
   .du-bezel .display-screen { aspect-ratio: 240 / 376; }

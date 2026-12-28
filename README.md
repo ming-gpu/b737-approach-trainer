@@ -74,6 +74,16 @@ The flight model, AFDS and displays are driven from the 737 MAX FCOM (Chapter 4 
 - **Autopilot disconnect**: pushing an illuminated CMD/CWS switch disengages the A/P while FD guidance and modes remain; `FD` is annunciated. F/D command bars follow the computed pitch and roll commands. Mode changes carry the FCOM 10-second highlight box.
 - **Simplifications**: this is a familiarization aid, not a full FMC/IRS/airframe simulation. VNAV uses the published route altitude constraints and a one-path vertical profile; terrain, fuel burn, hydraulics, failures and full autoland rollout are not modelled. Always use current official charts, FCOM/FCTM and operator procedures for real flight.
 
+## Display fidelity
+
+The PFD and ND were rebuilt against production MAX 8 photographs and the supplied MAX FCOM display/automatic-flight chapters: upper horizon + lower black compass region, three-column FMA with separate AFDS status field, centered pitch ladder, bank/roll pointer, independent FD bars, speed/altitude tapes with computed envelope bars and 20 kt/200 ft labels, conditional RA and approach reference, track-up MAP ND with real geographic positions, active waypoint block, and corner receiver data. See [`docs/DISPLAY_FIDELITY.md`](docs/DISPLAY_FIDELITY.md) for the reference matrix, 112-item checklist status, screenshot metadata and residual approximations.
+
+Run the display regression test with:
+
+```sh
+node tests/display-fidelity.cjs
+```
+
 ## Layout and device targets
 
 ### Desktop (1080p browser)
@@ -103,4 +113,6 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 - `index.html` — cockpit, sidebar, and modal markup
 - `styles.css` — layout, cockpit styling, responsive drawer
 - `app.js` — state, display rendering, Web Audio sounds, checklist logic
+- `tests/display-fidelity.cjs` — Playwright display/state regression checks
+- `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots
 - `assets/fonts.css`, `assets/fonts/` — locally hosted B612, Barlow Condensed, Inter, JetBrains Mono
