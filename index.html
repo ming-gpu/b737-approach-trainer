@@ -472,6 +472,13 @@
 
                   <!-- MAP route (computed from the simulated geographic positions) -->
                   <g id="ndRoute">
+                    <g id="ndMissed" font-size="7" font-weight="700">
+                      <polyline id="ndMissedLine" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
+                      <g id="ndMissedFix"><path d="M0 -4 L4 0 0 4 -4 0 Z" fill="#000" stroke="currentColor"/>
+                        <text x="6" y="2" fill="currentColor" stroke="#000" stroke-width="1.4" paint-order="stroke"></text></g>
+                      <g id="ndHoldFix"><path d="M0 -4 L4 0 0 4 -4 0 Z" fill="#000" stroke="currentColor"/>
+                        <text x="-6" y="2" text-anchor="end" fill="currentColor" stroke="#000" stroke-width="1.4" paint-order="stroke">EHOJI 3000</text></g>
+                    </g>
                     <polyline id="ndRouteLine" points="" fill="none" stroke="#ff4dff" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/>
                     <g id="ndRoutePoints"></g>
                     <g id="ndWpt" transform="translate(123 188)">
@@ -766,7 +773,9 @@
       <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
       <div class="stage-caption">
-        <span class="live-dot"></span> LIVE COCKPIT <span class="cap-sep">·</span> <span id="captionText">Configure the aircraft for landing</span>
+        <button class="flight-action" type="button" id="landBtn" title="Call landing · visual assist on LOC/RNP (L)" aria-keyshortcuts="L" disabled>LAND</button>
+        <button class="flight-action" type="button" id="goAroundBtn" title="Start missed approach · trainer preset (G)" aria-keyshortcuts="G" disabled>TO/GA</button>
+        <span id="captionText">Configure the aircraft for landing</span>
         <button class="fp-toggle" id="fpToggle" type="button" aria-expanded="false" hidden>Flight ▾</button>
       </div>
 
@@ -777,6 +786,7 @@
           <span>GS <b id="fpGs">--</b></span>
           <span id="fpRemaining">RWY --</span>
         </div>
+        <div id="fpDecision" hidden></div>
         <div class="fp-stats" id="fpStats" hidden></div>
         <button class="fp-btn" id="landingRestart" type="button" hidden>Restart final</button>
       </div>
@@ -892,24 +902,14 @@
         <button type="button" class="dialog-close" data-close="rnpDialog" aria-label="Close RNP verification">×</button></div>
       <div id="rnpReview"></div>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close="rnpDialog">Back to controls</button>
-        <button type="button" class="btn ghost" id="rnpMissed" hidden>Fly initial missed</button>
         <button type="button" class="btn primary" id="verifyRnp">Verify approach</button></div>
-    </div>
-  </dialog>
-
-  <!-- Non-precision practice decision point -->
-  <dialog id="decisionDialog" class="trainer-dialog decision-dialog" aria-labelledby="decisionTitle">
-    <div class="dialog-card">
-      <div class="dialog-head"><div><p class="eyebrow">PRACTICE ONLY · NOT OPERATIONAL MINIMA</p><h2 id="decisionTitle">Decision point</h2></div></div>
-      <canvas id="decisionView" aria-label="Windshield at the decision point"></canvas>
-      <div id="decisionContent"></div>
-      <div class="dialog-actions"><button id="decisionRetry" type="button" class="btn ghost">Retry short final</button><button id="decisionClose" type="button" class="btn ghost" hidden>Review cockpit</button><button id="decisionMissed" type="button" class="btn primary">Fly initial missed</button><button id="decisionContinue" type="button" class="btn ghost">Visual · end drill</button></div>
     </div>
   </dialog>
 
 <script src="eheh-ground.js"></script>
 <script src="runway.js"></script>
 <script src="approaches.js"></script>
+<script src="missed.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

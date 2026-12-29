@@ -110,7 +110,7 @@ Statuses: **Done** = implemented; **Partial** = implemented with documented simp
 | 90, 91 | Partial | Active route solid magenta; inactive/modified styles and computed fly-by turn arcs are not drawn as separate ND geometry. |
 | 92–94 | Done | Active waypoint block top-right; `#ndNext` floating label hidden; distance shown in block. |
 | 95–97 | Partial / Deferred | Runway endpoint/identifier shown; no green runway arrow; runway extension depiction deferred (needs localizer/approach policy). |
-| 98–102 | Partial | Green altitude prediction arc based on current rates. MAP supports the straight initial missed leg. No holds, T/D, T/C, VSD or full constraint data. |
+| 98–102 | Partial | Green altitude prediction arc based on current rates. MAP previews the missed flight plan and the EHOJI hold, with active LNAV tracking. No T/D, T/C, VSD or full constraint data. |
 | 103 | Deferred | Airport/VOR/NDB fix database is not part of the scenario data. |
 | 104 | Done | Invented full-width ND footer and divider removed. |
 | 105–108 | Done | Corner receiver labels/frequency, procedure source label, DME, and active-waypoint distance/altitude integrated; no oversized `ILS X`/`NEXT` footer. |
@@ -134,7 +134,7 @@ Optional P2 formats (AUX, full/split inboard, VSD, terrain, weather, TCAS, syste
 | TEST_SCENARIOS IDs | Covered | Notes |
 |---|---|---|
 | T05, T06, T07, T08-partial, T12 | Yes in DOM/state tests and screenshots | Heading wrap, HDG SEL/alt capture, APP armed, LOC/G/S capture/centering, configured approach. |
-| T01–T04, T09 | Not directly reproducible | No takeoff or TO/GA state fixtures. The initial missed exercise uses selected MCP modes. |
+| T01–T04, T09 | Not directly reproducible | No takeoff or Boeing TO/GA mode fixtures. The missed exercise uses a trainer preset with existing MCP modes. |
 | T10 | Partial | Missing/untuned ILS hides scales/pointers and APP is inhibited; no full air-data fault model. |
 | T11, T13, T14 | Partial | MAP, APP and mobile/desktop aspects covered; other ND formats, extreme range changes/negative altitude/off-scale stress fixtures not all present. |
 

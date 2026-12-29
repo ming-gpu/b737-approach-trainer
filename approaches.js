@@ -311,7 +311,7 @@
     }
     const first = points[0], last = points[points.length - 1];
     const decision = decisionAlt(runwayId, v.id);
-    const missed = `Climb to 2,000 ft on track ${String(r.crs).padStart(3, '0')}° MAG. At ${r.missedFix}${v.kind === 'RNP' ? '' : ' (' + r.missedDist.toFixed(1) + ' EHV)'}, turn ${r.missedTurn} and climb to 3,000 ft to join the EHOJI hold. Inform ATC. Turn and hold are briefing only.`;
+    const missed = `Climb to 2,000 ft on track ${String(r.crs).padStart(3, '0')}° MAG. At ${r.missedFix}${v.kind === 'RNP' ? '' : ' (' + r.missedDist.toFixed(1) + ' EHV)'}, turn ${r.missedTurn} and climb to 3,000 ft to join the EHOJI hold. Inform ATC. MAP shows the simulated turn and left-hand hold.`;
     const course = r.crs;
     const freq = '109.75';
     const ident = r.loc;

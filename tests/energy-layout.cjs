@@ -26,7 +26,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
   const fail = (m) => errors.push('ASSERT: ' + m);
 
   // Phone-size one-screen layout, real time.
-  for (const [w, h] of [[430, 932], [390, 844], [360, 800]]) {
+  for (const [w, h] of [[430, 932], [390, 844], [360, 800], [375, 667], [320, 640], [844, 390], [667, 375]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const p = await ctx.newPage();
     p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${w} console: ${m.text()}`); });
@@ -50,7 +50,9 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
       });
       const panels = Array.from(document.querySelectorAll('.cockpit-canvas > .outside, .cockpit-canvas > .overhead, .cockpit-canvas > .glareshield, .cockpit-canvas > .main-panel, .cockpit-canvas > .p2-panel, .cockpit-canvas > .pedestal')).map(r);
       const overlaps = [];
-      for (let i = 1; i < panels.length; i++) if (panels[i].t < panels[i - 1].b - 1) overlaps.push(i);
+      panels.forEach((a, i) => panels.slice(i + 1).forEach(b => {
+        if (Math.min(a.b, b.b) > Math.max(a.t, b.t) + 1 && Math.min(a.r, b.r) > Math.max(a.l, b.l) + 1) overlaps.push(i);
+      }));
       return {
         scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
         cockpit: r(c), top: top.bottom, dock: dock.top, overlaps, offscreen, blocked,
@@ -73,6 +75,16 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
     if (info.hud || info.ident || info.brandMark || /737\s*MAX/i.test(info.brand)) fail(`${w}: removed clutter still present`);
     if (!/DME.*\d+\.\d/.test(info.dme)) fail(`${w}: top-bar DME missing`);
     if (info.sb !== 'OFF' || info.xpdr !== 'TA/RA' || !info.pause) fail(`${w}: defaults wrong ${info.sb}/${info.xpdr}/${info.pause}`);
+    await p.tap('#shortFinalBtn');
+    for (const id of ['landBtn', 'goAroundBtn', 'fpToggle', 'drawerToggle']) {
+      const reachable = await p.evaluate(id => {
+        const el = document.getElementById(id);
+        const b = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+        return el.contains(hit) && b.height >= 32 && b.bottom <= innerHeight;
+      }, id);
+      if (!reachable) fail(`${w}x${h} cannot tap ${id}`);
+    }
     await p.screenshot({ path: `/tmp/opencode/energy-layout-${w}.png` });
     await ctx.close();
   }

@@ -1104,7 +1104,7 @@ button:focus-visible, [role="slider"]:focus-visible {
    Below 820px the whole cockpit fits one phone viewport as a compact vertical
    board: no tabs, no scroll. JS scales the board slightly when needed.
    ========================================================================== */
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
   html, body { height: 100%; overflow: hidden; }
   #app { height: 100vh; height: 100dvh; overflow: hidden; }
 
@@ -1583,7 +1583,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 .fp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(96, 124, 148, .28); font: 600 9px var(--ui); color: #b9cbd9; }
 .fp-stats span { white-space: normal; overflow: visible; line-height: 1.25; }
 .fp-stats b { color: #f4fbff; font-weight: 700; }
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
   .fp-head { flex-wrap: wrap; row-gap: 2px; }
   .fp-head span { white-space: normal; }
 }
@@ -1596,7 +1596,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .fp-btn:hover { border-color: #72c6da; color: #fff; }
 
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
   .short-final-btn { height: 28px; padding: 0 7px; font-size: 8.7px; border-radius: 8px; }
   .flight-panel {
     position: fixed; right: 8px; top: auto; bottom: calc(52px + env(safe-area-inset-bottom, 0px));
@@ -1796,7 +1796,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 .display-zoom-hint { font: 600 10px var(--ui); letter-spacing: .08em; color: #b9cbd9; text-align: center; }
 .display-zoom .inboard-bezel { display: block; }
 
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
   .efis-right {
     grid-column: 1 / -1; grid-row: 2; position: relative !important; left: auto !important; top: auto !important;
     width: 100% !important; height: 36px !important; border-radius: 6px;
@@ -1836,4 +1836,248 @@ button:focus-visible, [role="slider"]:focus-visible {
   .display-zoom { padding: 10px; }
   .display-zoom .display-bezel { padding: 8px !important; }
   .display-zoom .display-bezel .display-screen { width: min(92vw, calc(72vh * var(--zoom-ratio, .7487))) !important; }
+}
+
+/* ==========================================================================
+   Compact phone board and desktop checklist density
+   ========================================================================== */
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
+  /* Same board order; tighter gaps and shorter chrome rows leave more scale for instruments. */
+  .cockpit-canvas { gap: 2px; padding: 2px; }
+  .outside { height: 58px; border-radius: 5px; }
+
+  /* Overhead: slimmer strip, controls stay fully accessible. */
+  .overhead { height: 44px; padding: 2px; gap: 2px; border-radius: 6px; }
+  .ov-panel .panel-title { top: 1px; font-size: 5.6px; }
+  .lights-switches, .start-switches { top: 4px; }
+  .overhead .toggle-switch { gap: 0; }
+  .overhead .tog-label, .overhead .tog-name { font-size: 5.1px; line-height: 1; }
+  .overhead .tog-body { width: 19px; height: 22px; }
+  .start-name { font-size: 5.6px; }
+  .start-body { height: 28px; gap: 2px; }
+  .start-rail { width: 8px; height: 27px; }
+  .start-knob { width: 13px; height: 7px; margin-left: -6.5px; }
+  .start-switch[data-pos="GRD"] .start-knob { top: 0; }
+  .start-switch[data-pos="OFF"] .start-knob { top: 7px; }
+  .start-switch[data-pos="CONT"] .start-knob { top: 13px; }
+  .start-switch[data-pos="FLT"] .start-knob { top: 20px; }
+  .start-ticks { gap: 0; }
+  .start-tick { font-size: 5px; line-height: 1.02; padding: 0 1px; }
+
+  /* Glareshield: 30px EFIS bars + one-row compact MCP columns. */
+  .glareshield { padding: 2px; gap: 2px; border-radius: 6px; }
+  .efis-panel { height: 30px !important; border-radius: 5px; }
+  .efis-panel .panel-title { display: none; }
+  .efis-panel .baro-readout { left: 6px; top: 5px; }
+  .efis-panel .baro-readout .seg-display { min-width: 52px; height: 18px; padding: 1px 3px; font-size: 12px; line-height: 15px; }
+  .efis-panel .baro-knob { right: 6px; top: 3px; width: 24px; height: 24px; }
+  .efis-panel .baro-name { right: 2px; top: 21px; width: 32px; font-size: 4.6px; }
+  .efis-crs .nav-crs-readout { left: 6px; top: 5px; width: 50px; padding: 3px 0; font-size: 7px; }
+  .efis-crs .crs-knob { right: 6px; top: 3px; width: 24px; height: 24px; }
+  .efis-right .panel-title { display: none; }
+  .efis-mins { left: 2px; top: 1px; width: 42%; height: 28px; }
+  .mins-mode { left: 0; top: 3px; gap: 2px; }
+  .mins-btn { width: 28px; height: 22px; font-size: 8px; border-radius: 4px; }
+  .efis-right .efis-min-readout { left: 62px; top: 5px; }
+  .efis-right .efis-min-readout .seg-display { min-width: 30px; height: 18px; padding: 1px 2px; font-size: 10px; line-height: 14px; }
+  .efis-mins #minsKnob { right: 1px; top: 3px; width: 22px; height: 22px; }
+  .efis-range { left: 43%; top: 1px; width: 30%; height: 28px; }
+  .efis-right .efis-range-readout { left: 1px; top: 5px; }
+  .efis-right .efis-range-readout .seg-display { min-width: 24px; height: 18px; font-size: 10px; line-height: 14px; }
+  .efis-range #rangeKnob { right: 0; top: 3px; width: 22px; height: 22px; }
+  .efis-mini-cap { top: 10px; left: 31px; font-size: 6.8px; }
+  .nd-mode-select { right: 2px; top: 3px; width: 25%; gap: 2px; }
+  .nd-mode-btn { height: 22px; font-size: 8px; }
+
+  .glareshield .mcp {
+    grid-template-columns: 0.92fr 1.25fr 1.7fr 1.1fr 1.08fr 1fr;
+    gap: 2px; padding: 2px;
+  }
+  .mcp-col, .mcp-col-at, .mcp-col-ap,
+  .mcp-col:nth-of-type(2), .mcp-col:nth-of-type(3), .mcp-col:nth-of-type(4), .mcp-col:nth-of-type(5) {
+    gap: 1px; padding: 2px 1px; justify-content: center;
+  }
+  .mcp-mini { font-size: 4.9px; letter-spacing: .03em; }
+  .mcp-btn { height: 17px; font-size: 5.9px; padding: 0 1px; letter-spacing: 0; }
+  .mcp-btn-stack { gap: 2px; }
+  .mcp-dial { gap: 1px; }
+  .mcp-display { height: 18px; line-height: 16px; font-size: 10.8px; }
+  .mcp-knob { width: 23px; height: 23px; }
+  .mcp-knob::before { inset: 4px; }
+  .mcp-cap { font-size: 4.5px; letter-spacing: 0; }
+  .knob-fluted, .knob-winged { width: 23px; height: 23px; }
+  .knob-wing { width: 32px; height: 7px; margin: -3.5px 0 0 -16px; }
+  .knob-wheel { width: 19px; height: 23px; }
+  .mcp-col-at .mcp-btn { height: 17px; font-size: 5.8px; }
+  .mcp-at-switch { height: 17px; min-width: 0; padding: 0 1px 0 11px; font-size: 5.6px; }
+  .mcp-at-switch .at-lever { left: 3px; top: 3px; width: 6px; height: 10px; }
+  .mcp-at-switch.lit .at-lever { top: 2px; }
+  .mcp-col-ap { grid-template-columns: 1fr 1fr; grid-auto-rows: 17px; gap: 2px; padding: 2px; }
+  .mcp-col-ap .mcp-btn { height: 17px; font-size: 5.4px; }
+  /* The heading column carries two button stacks; place them either side of its dial. */
+  .glareshield .mcp-col:nth-of-type(3) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1px; }
+  .glareshield .mcp-col:nth-of-type(3) .mcp-btn { font-size: 5.1px; }
+  /* Speed column stack sits beside its dial. */
+  .glareshield .mcp-col:nth-of-type(2) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px; }
+  .glareshield .mcp-col:nth-of-type(2) .mcp-btn { font-size: 5.2px; }
+  .mcp-btn::before { top: 1px; width: 7px; height: 1.4px; }
+  .mcp-btn.lit::after { top: 1.4px; width: 5px; height: .8px; }
+
+  /* Main displays: thin bezels increase live screen area. */
+  .main-panel { padding: 1px; gap: 1px; border-radius: 6px; }
+  .display-bezel { padding: 1px; border-radius: 4px; }
+  .inboard-bezel { padding: 1px; }
+  .inboard-bezel .du-bezel { padding-left: 1px; }
+
+  /* P2: 90px controls keep gear, autobrake and flap indications legible. */
+  .p2-panel { padding: 2px; gap: 2px; border-radius: 6px; }
+  .gear-panel, .ab-panel, .flap-gauge-panel { height: 90px !important; border-radius: 5px; }
+  .gear-panel .panel-title, .ab-panel .panel-title, .flap-gauge-panel .panel-title { top: 1px; font-size: 5.8px; }
+  .gear-mark { left: 44px; font-size: 4.8px; }
+  .gear-mark.up { top: 17px; }
+  .gear-mark.dn { top: 52px; }
+  .gear-slot { left: 13px; top: 16px; height: 46px; }
+  .gear-slot::before { background: repeating-linear-gradient(180deg, transparent 0 6px, rgba(140,160,178,.45) 6px 7px); }
+  .gear-handle { left: -2px; top: 13px; width: 42px; height: 42px; }
+  .gear-handle svg { width: 30px; height: 30px; }
+  .gear-lever-arm { top: 23px; width: 8px; height: 12px; margin-left: -4px; }
+  .gear-handle[data-pos="up"] { top: 13px; }
+  .gear-handle[data-pos="down"] { top: 38px; }
+  .gear-lights { left: 55px; top: 20px; gap: 6px; }
+  .gear-light { gap: 2px; font-size: 4.9px; }
+  .gear-light i { width: 14px; height: 14px; border-width: 1.5px; }
+  .gear-status { left: 55px; top: 56px; font-size: 6.2px; }
+  .ab-dial { top: 2px; transform: translateX(-50%) scale(.58); }
+  .ab-readout { top: 65px; gap: 0; }
+  #abDisplay { min-width: 48px; font-size: 12.5px; padding: 1px 4px; }
+  .ab-lamp { font-size: 5.2px; }
+  .flap-gauge { top: 4px; width: 70px; height: 70px; }
+  .flap-gauge-value { top: 76px; font-size: 5px; }
+  .flap-gauge-value b { font-size: 7.6px; }
+
+  /* Pedestal: 66/72px rows, aligned detents, compact radio stack with NAV clear of XFER/RNP. */
+  .pedestal { grid-template-columns: 1fr 2fr; grid-template-rows: 66px 72px; gap: 2px; padding: 2px; border-radius: 6px; }
+  .sb-section, .flap-section { height: 66px !important; }
+  .xpdr-panel, .nav-panel { height: 72px !important; }
+  .ped-title { top: 1px; font-size: 5.7px; }
+
+  .sb-track { left: 11px; top: 11px; width: 10px; height: 46px; }
+  .sb-track::before { background: repeating-linear-gradient(180deg, transparent 0 6px, rgba(140,160,178,.4) 6px 7px); }
+  .sb-detent { left: 52px; font-size: 5.4px; letter-spacing: .02em; padding: 2px 3px; }
+  .sb-flt { top: 46px; }
+  .sb-armed { top: 24px; }
+  .sb-down { top: 5px; }
+  .sb-handle { left: 0; top: 7px; width: 51px; height: 17px; }
+  .sb-handle[data-pos="armed"] { top: 26px; }
+  .sb-handle[data-pos="off"] { top: 7px; }
+  .sb-handle[data-pos="flt"] { top: 48px; }
+  .sb-handle[data-pos="deployed"] { top: 52px; }
+  .sb-grip { left: 5px; right: 5px; }
+  .sb-grip::after { height: 3px; margin-top: -1.5px; }
+
+  .flap-readout { right: 5px; top: 1px; font-size: 5.4px; }
+  .flap-readout b { font-size: 7px; }
+  .flap-rail { left: 8px; right: 8px; top: 12px; height: 52px; }
+  .flap-gate { top: 17px; height: 8px; }
+  .flap-handle { top: 0; width: 20px; height: 34px; margin-left: -10px; }
+  .flap-knob { width: 20px; height: 21px; border-radius: 5px; }
+  .flap-stem { top: 19px; width: 6px; height: 14px; margin-left: -3px; }
+  .flap-detents { top: 32px; height: 20px; }
+  .flap-detent { top: 0; font-size: 6.2px; min-width: 18px; padding: 4px 0; border-radius: 3px; }
+
+  .xpdr-panel .panel-title, .nav-panel .panel-title { top: 1px; font-size: 5.5px; }
+  .xpdr-code { left: 5px; top: 10px; width: 45px; height: 18px; padding: 1px 2px; font-size: 10.5px; line-height: 14px; }
+  .xpdr-knob { left: 10px; top: 40px; width: 28px; height: 28px; }
+  .xpdr-knob::before { inset: 5px; }
+  .xpdr-modes { left: 56px; top: 10px; width: 59px; gap: 1px; }
+  .xpdr-mode { font-size: 5.1px; padding: 3px 1px; }
+
+  .nav-act { left: 6px; top: 10px; width: 86px; gap: 2px; }
+  .nav-tag { font-size: 4.9px; padding: 1px 2px; }
+  .nav-act .seg-display { font-size: 12px; line-height: 16px; padding: 1px 2px; }
+  .nav-stby { left: 6px; top: 31px; width: 88px; gap: 2px; }
+  #navStandby { font-size: 10px; }
+  .nav-xfer { left: 100px; top: 10px; width: 38px; height: 21px; font-size: 5.6px; gap: 1px; }
+  .nav-xfer span { font-size: 7.6px; }
+  .nav-rnp { left: 100px; top: 34px; width: 94px; padding: 1px 3px; gap: 0; }
+  .nav-rnp span { font-size: 5.2px; line-height: 1.08; }
+  #navGpsUpdate { font-size: 4.7px; }
+}
+
+@media (min-width: 821px) {
+  .side-head { padding: 12px 16px 10px; }
+  .side-body { padding: 10px 14px 8px; }
+  .focus-card { margin-bottom: 9px; padding: 10px 12px 9px 14px; }
+  .focus-title { font-size: 22px; }
+  .checklist { gap: 4px; }
+  .check-row { padding: 7px 9px; }
+  .side-note { margin-top: 9px; padding: 8px 9px; }
+  .side-foot { padding: 8px 14px; }
+}
+
+/* Keep both decisions within reach without covering the windshield or levers. */
+.stage-caption {
+  left: 0; right: 0; bottom: 0; height: 40px; max-width: none; padding: 3px 10px;
+  border: 0; border-top: 1px solid #293847; border-radius: 0; gap: 7px;
+  color: #d3e2ed; font: 600 12px/1.2 var(--ui); letter-spacing: 0;
+}
+#captionText { flex: 1; min-width: 0; white-space: normal; }
+.flight-action {
+  flex: none; height: 32px; min-width: 76px; padding: 0 7px; cursor: pointer;
+  pointer-events: auto; font: 700 12px var(--cond); letter-spacing: .05em;
+  border-radius: 5px; background: #102530; border: 1px solid #508fa7; color: #b6edff;
+}
+#goAroundBtn { background: #282220; border-color: #b58d50; color: #ffe1a0; }
+.flight-action:disabled { opacity: .48; cursor: default; }
+.flight-action.selected { opacity: 1; border-color: #6ae598; color: #8dffb8; }
+.flight-action:enabled:hover, .flight-action:focus-visible { box-shadow: inset 0 0 0 1px currentColor; }
+#fpDecision { margin-top: 7px; font: 500 11px/1.4 var(--ui); color: #d2e6ef; white-space: pre-line; }
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
+  .stage-caption {
+    height: calc(46px + env(safe-area-inset-bottom, 0px));
+    padding: 0 47px env(safe-area-inset-bottom, 0px) 5px; gap: 4px; font-size: 10px;
+  }
+  .stage-caption .fp-toggle { position: static; transform: none; height: 35px; padding: 0 6px; }
+  .flight-action { height: 35px; min-width: 49px; padding: 0 4px; font-size: 11px; }
+  .drawer-toggle {
+    right: 5px; bottom: calc(5.5px + env(safe-area-inset-bottom, 0px));
+    width: 37px; height: 35px; border-radius: 6px; font-size: 0; padding: 0; justify-content: center; gap: 0;
+  }
+  .drawer-toggle svg { width: 19px; height: 19px; }
+  .flight-panel { width: min(250px, 85vw); padding: 9px; }
+  #fpDecision { font-size: 10px; }
+}
+
+/* Preserve runway proportions in the cropped phone windshield. */
+@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
+  .outside > canvas { object-fit: cover; object-position: center 63%; }
+  .topbar { height: 38px; }
+  .cockpit-canvas { min-width: 356px; }
+}
+@media (max-width: 350px) {
+  .topbar { padding: 0 3px; gap: 2px; }
+  .top-actions { gap: 2px; }
+  .mode-btn { padding-inline: 4px; }
+  .top-dme { padding-inline: 3px; }
+}
+@media (max-width: 500px) and (max-height: 740px) {
+  .cockpit-canvas { min-width: 410px; }
+}
+@media (min-width: 560px) and (max-width: 960px) and (max-height: 500px) {
+  .topbar { width: 52%; height: 44px; padding: 0 4px; }
+  .top-actions { gap: 2px; }
+  .mode-btn { padding-inline: 4px; }
+  .top-dme { padding-inline: 3px; }
+  .cockpit-canvas {
+    width: 964px; display: grid; grid-template-columns: 526px 1fr;
+    grid-template-areas: 'overhead mcp' 'view mcp' 'instruments switches' 'instruments pedestal';
+    grid-template-rows: 44px auto auto auto; align-items: start;
+  }
+  .overhead { grid-area: overhead; }
+  .outside { grid-area: view; height: 100%; }
+  .main-panel { grid-area: instruments; align-self: center; }
+  .glareshield { grid-area: mcp; }
+  .p2-panel { grid-area: switches; }
+  .pedestal { grid-area: pedestal; }
+  .flight-panel { max-height: calc(100dvh - 100px); overflow: auto; pointer-events: auto; }
 }

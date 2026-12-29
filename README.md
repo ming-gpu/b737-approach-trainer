@@ -27,7 +27,7 @@ The full exercise loads the route with **HDG SEL** and **V/S** active. To follow
 
 High entries start at FL070 with STD, 210 KIAS and flaps up. Set QNH at the indicated changeover fix. Low entries start on QNH at 180 KIAS with flaps 5. Both use a wind-corrected heading for the outbound leg. ILS and LOC starts have the receiver tuned and course set. RNP uses GNSS: the NAV panel shows `GNSS`, `RNP 0.3` and `GPS UPDATE ON`, and the ND MAP shows `RNP 0.3`. NAV frequencies remain monitor-only; XFER swaps them for follow-up/missed approach without changing FMC GNSS guidance. For RNP, set the practice BARO MINS and local QNH, then open the RNP checklist row or GNSS status block to verify the approach. MAP shows simulated ANP and final deviation. The optional accuracy-loss exercise pauses at 1.6 NM.
 
-See [Eindhoven IFR practice](docs/IFR_PRACTICE.md) for three walkthroughs, a comparison with published data and the limits of the simulation.
+See [Eindhoven IFR practice](docs/IFR_PRACTICE.md) for four walkthroughs, a comparison with published data and the limits of the simulation.
 
 | Procedure on either runway | Entry options | Final guidance in this trainer |
 | --- | --- | --- |
@@ -41,8 +41,10 @@ See [Eindhoven IFR practice](docs/IFR_PRACTICE.md) for three walkthroughs, a com
 - **RWY 03** uses course 032°, EHZ 109.75 and FAF EH573. CDO entries are IPTAS 2D, OKLOV 2D, RUMER 2D and SOPVI 2D via ERSUL. ILS/LOC Y uses EH574 with entries from ITILV, MITSA or simulated vectors.
 - **RWY 21** uses course 212°, EHO 109.75 and FAF EH567. CDO entries are IPTAS 2F, OKLOV 2F, RUMER 2F and SOPVI 2F via GILIV. ILS/LOC Y uses EH568 with entries from GEMTI or simulated vectors. The catalog has 42 manual runway/procedure/entry combinations including simulated vectors, and 38 valid random entries.
 - **Weather** is synthetic. Choose random conditions, good visibility, breakout near minimums, fog, gusty crosswind or a cold-temperature exercise. **New weather** returns to the random generator. The random generator selects wind from within 40° of the magnetic course, limits crosswind to 12 kt, varies QNH between 990 and 1030 hPa, and varies ceiling and visibility from low overcast to clearer conditions. ILS practice allows ceilings up to 1,800 ft and visibility up to 6.5 km; non-precision practice allows up to 3,500 ft and 10 km. Ceiling generation uses the selected Category C obstacle clearance height as a reference. In the outside view, distance haze follows reported visibility and an overcast deck hides the runway until descent through the generated cloud base; approach lights remain visible somewhat farther. These are exercise settings, independent of live METARs, RVR and actual operating limits.
-- **Plate** pauses the flight and opens a local sketch with legs, altitude profile, radio data, obstacle clearance and missed approach notes. The north-up leg diagram prints published fix restrictions in chart format (`FL 070`, `4000 AMSL`). Use the official PDF controls for the corresponding LVNL chart online. The sketch uses rounded courses and distances. Profile interpolation and vector starts are simulation assumptions. An initial missed approach preset stops before the turn and hold.
-- **Practice decision** pauses LOC and RNP finals and the fog and marginal ILS drills near a reference altitude rounded up from Category C OCA. The reference is separate from the adjustable EFIS MINS alert. Review the frozen windshield and final approach samples. Choose the initial missed exercise or report visual references when available. Visual continuation ends the non-ILS drill. Only the ILS exercises include dual-channel flare and autoland.
+- **Plate** pauses the flight and opens a local sketch with legs, altitude profile, radio data, obstacle clearance and missed approach notes. The north-up leg diagram prints published fix restrictions in chart format (`FL 070`, `4000 AMSL`). Use the official PDF controls for the corresponding LVNL chart online. The sketch uses rounded courses and distances. Profile interpolation and vector starts are simulation assumptions.
+- **LAND (L)** records a landing call. On RNP and LOC it also requests the trainer’s visual landing assist below 180 ft RA after the decision point. On ILS, the existing dual-channel flare logic still applies.
+- **TO/GA (G)** starts the missed approach, even after LAND while still airborne. Watch the climb, raise the gear and monitor the MCP. MAP previews the route in dashed cyan and shows it in magenta with LNAV active. The exercise continues through the turn to EHOJI and the hold.
+- **Decision feedback** appears in the bottom strip without pausing. The exercise uses a practice DA or MDA rounded from Category C OCA, separate from the EFIS MINS alert. Without a call the aircraft continues in its current modes. Open **Flight** on a phone for the decision, reasons, timing and approach samples.
 
 The catalog follows [LVNL EHEH AD 2.22 and 2.24, AIRAC 13/2026](https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/eAIP/EH-AD%202%20EHEH%201-en-GB.html?amdt=show), effective 24 December 2026. Its six chart references are fixed to this edition. The simulator does not check for AIRAC changes, outages or NOTAMs.
 
@@ -60,7 +62,7 @@ The initial approach is **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, in
 
 ## Modes
 
-- **Guided**: nine-item approach checklist, then four-item landing verification. The sidebar shows the current item and hints. Completion shows time, items, hints used, and landing config. The transponder starts verified as TA/RA. The other items depend on the selected exercise.
+- **Guided**: nine-item approach checklist, then four-item landing verification. The sidebar shows the current item and hints. Completion shows time, items, hints used and landing configuration. On final, the checklist finishes quietly in the sidebar. The transponder starts verified as TA/RA. The other items depend on the selected exercise.
 - **Free play**: every control stays live, the guided checklist is snapshotted and restored when you return.
 - **Short final** enters free play at 2.0 NM with the selected weather, QNH set, flaps 30, Vref+5 (151 kt), gear down, landing lights on, spoilers armed and autobrake 3. It uses the final modes in the table above. ILS starts with dual CMD and FLARE armed. **Restart final** repeats the preset.
 - **Pause / Resume**: the top-bar button freezes the flight model, flight timer, flap/gear transit timers, touchdown/rollout state, outside view and scheduled completion. Resume continues from the same state.
@@ -111,7 +113,7 @@ The model approximates selected 737-8 AFDS, instrument and performance behavior 
 - **Energy management**: weight is fixed at **65,752 kg** (80% of the 82,190 kg MTOW). A drag polar fitted to FCOM PI.10.59/64 terminal-area level-flight N1 tables and PI.10.74 final-approach tables gives real flap, gear and speedbrake drag; bank angle increases wing loading and induced drag (`n = 1/cos φ`, capped at 45°); engine thrust is a calibrated function of N1 and density; speed changes follow `m dV/dt = T - D - W sin γ`. Flight detent spoilers add calibrated drag (FCTM 4.20 descent-rate difference), so the A/T must raise N1 and speed decays if the A/T reaches its limit. Flaps and gear similarly increase required N1. See [`docs/ENERGY_MODEL.md`](docs/ENERGY_MODEL.md) for equations, coefficients and sources.
 - **ILS and autoland**: runway geometry and the true 3° path through 50 ft RDH are shared by the flight director, G/S capture, PFD/ND deviations, RA and the outside renderer. G/S capture requires approaching from below inside a normal beam window; localizer deviation uses angular full-scale outside 1 NM with a 700 ft course-width floor at the threshold, so it does not peg at close range. Dual CMD arms `FLARE` below 1500 ft RA and engages at about 50 ft; `RETARD` is commanded at about 27 ft. `FLARE` requires both CMD, captured LOC in `VOR/LOC` and landing flaps 30/40, and drops out on loss of dual CMD or approach guidance. After both beams capture, other roll and pitch selectors such as HDG SEL and V/S are inhibited. To exit captured guidance in this simulation, retune NAV or disengage the autopilot and switch off the linked flight director. On ILS, single CMD never arms or engages `FLARE` and is reported as a non-successful touchdown.
 - **Touchdown and rollout**: a successful dual-channel landing reduces sink smoothly to touchdown with peak pitch near 4.6°, smoothly decrabs and lowers the nose, shows touchdown IAS/GS, sink rate, threshold distance and runway remaining, then rolls out and stops using rolling friction, automatic spoiler deployment when armed and the selected autobrake target total deceleration (1/2/3/MAX = 4/5/6/7.5 ft/s², not added to other forces). A/T disconnects about 2 s after touchdown and engines spool to ground idle. Landing before the displaced threshold is short; gear-up, off-runway, flap-not-set, missing ILS flare, hard, excursion and overrun cases are never reported as successful. Gear retraction and CMD/CWS engagement are inhibited on the ground. The landing status panel lives in the right sidebar on desktop and as a collapsible dock panel on small screens, with live RA/GS/remaining runway, touchdown stats, status and **Restart final**.
-- **Simplifications**: this familiarization aid uses a preloaded route and synthetic wind, including an optional gust profile. It omits full FMC/IRS logic, independent receivers and flight directors, manual flight controls, TO/GA and missed approach turns and holds. RNP 0.3 stays selected with GPS updating on. ANP is scripted. RAIM and RNP AR functions are outside the model. Weight/fuel burn, reverse thrust, nosewheel steering, hydraulics, failures, LAM/MLA spoiler lift effects and fail-operational autoland rollout are not modelled; rollout straight-tracks the runway centerline after touchdown. Always use current official charts, FCOM/FCTM and operator procedures for real flight.
+- **Simplifications**: this familiarization aid uses a preloaded route and synthetic wind, including an optional gust profile. It omits full FMC/IRS logic, independent receivers and flight directors, manual flight controls and aircraft-specific TO/GA logic. The missed approach uses selected MCP modes and approximate turn and hold geometry. RNP 0.3 stays selected with GPS updating on. ANP is scripted. RAIM and RNP AR functions are outside the model. Weight/fuel burn, reverse thrust, nosewheel steering, hydraulics, failures, LAM/MLA spoiler lift effects and fail-operational autoland rollout are not modelled; rollout straight-tracks the runway centerline after touchdown. Always use current official charts, FCOM/FCTM and operator procedures for real flight.
 
 ## Display fidelity
 
@@ -121,11 +123,11 @@ The PFD and ND were rebuilt against production MAX 8 photographs and the supplie
 
 ### Desktop (1080p browser)
 
-At 1920×1080 (and typical 1080p browser viewports) the cockpit keeps its fixed 1320×840 coordinate layout and scales to fill the stage, with the 388 px checklist sidebar docked on the right. Below 1180 px the sidebar becomes an overlay drawer with a dimming scrim and the Checklist toggle. The top bar carries the compact title, scenario pill, live DME readout and Pause/Reset/sound controls.
+At 1920×1080 (and typical 1080p browser viewports) the cockpit keeps its fixed 1320×928 coordinate layout and scales to fill the stage, with the 388 px checklist sidebar docked on the right. Below 1180 px the sidebar becomes an overlay drawer with a dimming scrim and the Checklist toggle. The top bar carries the compact title, scenario pill, live DME readout and Pause/Reset/sound controls.
 
 ### iPhone 15 Pro Max (430×932 portrait)
 
-Below 820 px the fixed 1320×840 cockpit becomes a compact single-screen portrait board — no tabs and no scrolling. The board is tightened so it fits one screen with room to spare:
+In portrait the phone cockpit fits one screen. From the top down it includes
 
 - live centered perspective windshield strip (runway/approach lights, no outside HUD text)
 - Forward Overhead (P5): landing lights + engine start side by side
@@ -134,11 +136,11 @@ Below 820 px the fixed 1320×840 cockpit becomes a compact single-screen portrai
 - Center Forward Panel (P2): landing gear, autobrake and flap gauge in one row
 - Center Pedestal: speed brake + flaps on top, compact transponder + NAV/ILS below (no IDENT button)
 
-The board keeps its natural proportions and is scaled/centred by `resizeCockpit()` to fit the space above the bottom dock. On phones the top bar and fixed caption/Checklist dock are 46 px tall; the brand icon/title is hidden and DME moves into the menu bar. The checklist opens as a bottom sheet only when requested. Drag controls use live element positions, so levers and knobs work under touch and at any scale.
+The fixed dock keeps **LAND**, **TO/GA**, feedback and checklist access within reach. Tap a display to enlarge it. Wider portrait screens use spare height for the windshield. In phone landscape the instruments sit below the windshield on the left, with the MCP, gear and pedestal on the right.
 
 ### iPad mini
 
-- **Portrait (744×1133)**: same single-screen board, scaled up (up to 1.25×, 520 px natural width) with a 54 px top bar, 52 px dock, larger top-bar targets, and a centred checklist sheet capped at 620 px.
+- **Portrait (744×1133)**: same single-screen board, scaled up (up to 1.25×, 520 px natural width) with larger top-bar targets and a centred checklist sheet capped at 620 px.
 - **Landscape (1133×744)**: full-width cockpit with the checklist in a slide-in overlay drawer. Tap Checklist, close, or the scrim to toggle it.
 
 ## Files
@@ -146,8 +148,10 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 - `index.html` — cockpit, side-panel, landing-status and modal markup
 - `styles.css` — gray-blue cockpit paint, layout, responsive drawer and landing status
 - `approaches.js`, `approaches.css` — EHEH catalog, route builder, weather, plates and dialog styling
+- `missed.js` — shared MAP and LNAV geometry for the missed approach and hold
 - `runway.js` — shared EHEH runway geometry and procedural canvas outside view
 - `app.js` — state, energy model, AFDS/flare/rollout, display rendering, Web Audio sounds, checklist logic
+- `tests/procedures.cjs` — decision timing, assisted landing, RNP failures, missed turns and hold tracking
 - `tests/approaches.cjs` — approach selection, weather, guidance, practice decisions and chart controls
 - `tests/random-approach.cjs` — seeded random approach selection, coherent starts, pause/reset, mobile layout and flight progression
 - `tests/flaps-arc-preview.cjs` — flap maneuver-speed bugs, altitude range arc, inverted speed-brake geometry/drag and live chooser route chart/altitude restrictions

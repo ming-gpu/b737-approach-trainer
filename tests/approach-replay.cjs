@@ -11,8 +11,6 @@ catch { ({ chromium } = require(require('node:os').homedir() + '/.npm-global/lib
 // Insert only into the local browser's test response. Run the normal physics
 // at the animation loop's maximum step without rendering every frame.
 function replay(runway, variant, transition, short) {
-  const decision = document.querySelector('#decisionDialog');
-  if (decision.open) decision.close();
   installScenario(EHEHApproaches.buildScenario({ runway, variant, transition }));
   resetRun(true);
   const { isIls, isLoc, rnp, weather } = ACTIVE;
@@ -37,7 +35,7 @@ function replay(runway, variant, transition, short) {
 
   let configured = false, descending = false, fafAltitude, invalidGuidance = false;
   const visited = new Set();
-  for (let i = 0; i < 10000 && !paused && sim.phase === 'air'; i++) {
+  for (let i = 0; i < 10000 && !paused && sim.phase === 'air' && (isIls || !sim.decision); i++) {
     const md = state.mcp.modes;
     visited.add(ROUTE_POINTS[sim.activeWp].id);
     if (!isIls && (md.gsCaptured || md.flareArmed || md.cmdB || md.pitchArmed === 'G/S')) invalidGuidance = true;
@@ -75,7 +73,9 @@ function replay(runway, variant, transition, short) {
     baroFinal: sim.baroFinal, mcpAlt: state.mcp.alt, visited: [...visited], route: ROUTE_POINTS.slice(1).map(w => w.id), fafAltitude,
     invalidGuidance, phase: sim.phase, ias: sim.ias, crossM: sim.locLat * 1852,
     wind: [weather.windDir, weather.windSpd], flare: sim.flareUsed, touchdown: sim.touchdown?.success,
-    decision: paused && decision.open && sim.decisionShown, delta: sim.alt - ACTIVE.decisionAltFt
+    decision: !paused && !!sim.decision, paused, decisionAlt: sim.decision ? sim.decision.alt : null,
+    decisionLabel: sim.decision ? sim.decision.label : null, minimumAlt: ACTIVE.decisionAltFt,
+    minimumLabel: `${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft`, delta: sim.alt - ACTIVE.decisionAltFt
   };
 }
 
@@ -129,7 +129,8 @@ function replay(runway, variant, transition, short) {
         if (route[1].startsWith('ILS')) {
           assert.ok(f.phase === 'rollout' && f.flare && f.touchdown, msg);
         } else {
-          assert.ok(f.phase === 'air' && f.decision && Math.abs(f.delta) <= 5 && !f.flare, msg);
+          assert.ok(f.phase === 'air' && f.decision && !f.paused && Math.abs(f.decisionAlt - f.minimumAlt) <= 5 &&
+            f.decisionLabel === f.minimumLabel && Math.abs(f.delta) <= 5 && !f.flare, msg);
         }
       }
     }

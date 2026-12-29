@@ -235,20 +235,29 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   if (/-20°C/.test(await txt('#plateContent'))) fail('Baro-VNAV -20C shown on LNAV-only plate');
   await p.keyboard.press('Escape');
 
-  // Nonprecision practice decision point triggers naturally during descent to DA/MDA.
-  let decOpen = false;
+  // Nonprecision decision point is nonblocking: record crossing, keep sim time advancing, no dialog.
+  let decision = null;
   for (let i = 0; i < 120; i++) {
-    decOpen = await p.locator('#decisionDialog').evaluate(e => e.open);
-    if (decOpen) break;
+    const s = await snap();
+    if (s.sim.decision) { decision = s.sim.decision; break; }
     await p.waitForTimeout(50);
   }
-  if (!decOpen) fail('Practice decision dialog did not open near nonprecision DA/MDA');
-  if (!/MDA/.test(await txt('#decisionTitle')) || !/450 ft/.test(await txt('#decisionTitle'))) fail('RNP LNAV decision title/label wrong: ' + await txt('#decisionTitle'));
-  const decTxt = await txt('#decisionContent');
-  if (!/Practice only|not operational minima/.test(decTxt) || !/Missed approach/.test(decTxt) || !/no autoland/.test(decTxt) || !/indicated \d+ ft/.test(decTxt)) fail('Decision dialog content incomplete: ' + decTxt);
-  await p.locator('#decisionRetry').click();
+  if (!decision) fail('Nonprecision decision was not recorded near DA/MDA');
+  else {
+    if (decision.label !== 'MDA 450 ft') fail('RNP LNAV decision label wrong: ' + decision.label);
+    if (!(Math.abs(decision.alt - 450) <= 5)) fail('RNP LNAV decision altitude wrong: ' + decision.alt);
+  }
+  const decSnap = await snap();
+  const decT0 = decSnap.sim.t;
+  const dialogOpen = await p.evaluate(() => !!document.querySelector('#decisionDialog')?.open);
+  if (dialogOpen) fail('Nonprecision decision opened a blocking decision dialog');
+  if ((await p.locator('#pauseBtn').getAttribute('aria-pressed')) !== 'false') fail('Nonprecision decision paused the simulator');
+  await p.waitForTimeout(120);
+  const decLater = await snap();
+  if (!(decLater.sim.t > decT0)) fail('Simulator time did not advance after nonprecision decision');
+  await p.locator('#shortFinalBtn').click();
   await p.waitForTimeout(80);
-  if (!/SHORT FINAL/.test(await txt('#fpPhase'))) fail('Decision retry did not restart short final');
+  if (!/SHORT FINAL/.test(await txt('#fpPhase'))) fail('Short final restart after decision failed');
 
   // Training profile is continuous and FAF/IF constraints preserved; LNAV VNAV holds platform.
   const prof = await snap();
