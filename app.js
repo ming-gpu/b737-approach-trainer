@@ -486,25 +486,241 @@
   let zoomedDisplay = null;
 
   /* ------------------------------------------------------------------------
-     WebAudio sound engine
+     Sound engine: 737 audio files with WebAudio synth fallback
      ------------------------------------------------------------------------ */
+  const SOUND_BASE = 'assets/sounds/';
+  const SOUND_LOOPS = {
+    ambience: 'ambience-737.mp3',
+    engineLow: 'engine-low.mp3',
+    engineHigh: 'engine-high.mp3',
+    wind: 'wind.mp3',
+    rumble: 'rumble.mp3',
+    flaps: 'flaps.mp3'
+  };
+  const SOUND_SAMPLES = {
+    click: { file: 'click.wav', volume: 0.45, pool: 4 },
+    toggle: { file: 'toggle.wav', volume: 0.5, pool: 3 },
+    lever: { file: 'lever.wav', volume: 0.55, pool: 3 },
+    starter: { file: 'starter.mp3', volume: 0.5, pool: 2 },
+    gearLock: { file: 'gear-lock.wav', volume: 0.55, pool: 3 },
+    chimeItem: { file: 'chime-item.mp3', volume: 0.5, pool: 2 },
+    chimeComplete: { file: 'chime-complete.mp3', volume: 0.55, pool: 2 },
+    warning: { file: 'warning.wav', volume: 0.42, pool: 3 },
+    apDisconnect: { file: 'ap-disconnect.mp3', volume: 0.5, pool: 2 },
+    altAlert: { file: 'alt-alert.mp3', volume: 0.55, pool: 2 },
+    minimums: { file: 'minimums.mp3', volume: 0.65, pool: 2 },
+    touchdown: { file: 'touchdown.mp3', volume: 0.55, pool: 2 }
+  };
+
   const sound = {
     ctx: null, master: null, muted: false,
+    audioStarted: false,
+    loops: null,
+    gearMotor: null,
+    _loopVol: null,
+    _pools: null,
+    _poolIdx: null,
+    _preloaded: false,
+    _audioReady: false,
+    _gearMotorVol: 0,
+    _prevGearTransit: false,
+    _gearTransitLatched: false,
+    _lastAltAlert: -1e9,
     ensure() {
+      let hasCtx = false;
       if (this.ctx) {
         if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-        return true;
+        hasCtx = true;
+      } else {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          try {
+            this.ctx = new AC();
+            this.master = this.ctx.createGain();
+            this.master.gain.value = 0.55;
+            this.master.connect(this.ctx.destination);
+            if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+            hasCtx = true;
+          } catch (err) { this.ctx = null; this.master = null; }
+        }
       }
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return false;
+      if (!this.muted && this._audioReady) {
+        this.audioStarted = true;
+        this._startLoops();
+      }
+      return hasCtx;
+    },
+    _makeAudio(file, loop) {
+      if (typeof Audio === 'undefined') return null;
       try {
-        this.ctx = new AC();
-        this.master = this.ctx.createGain();
-        this.master.gain.value = 0.55;
-        this.master.connect(this.ctx.destination);
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        const a = new Audio();
+        a.preload = 'auto';
+        a.loop = !!loop;
+        a.src = SOUND_BASE + file;
+        if (typeof a.load === 'function') a.load();
+        return a;
+      } catch (err) { return null; }
+    },
+    _playEl(a) {
+      if (!a || this.muted) return false;
+      try {
+        const p = a.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
         return true;
-      } catch (err) { this.ctx = null; return false; }
+      } catch (err) { return false; }
+    },
+    preload() {
+      if (this._preloaded) return;
+      this._preloaded = true;
+      if (typeof Audio === 'undefined') return;
+      this._audioReady = true;
+      this.loops = {};
+      this._loopVol = {};
+      Object.keys(SOUND_LOOPS).forEach((name) => {
+        const a = this._makeAudio(SOUND_LOOPS[name], true);
+        if (!a) return;
+        a.volume = 0;
+        this.loops[name] = a;
+        this._loopVol[name] = 0;
+      });
+      this.gearMotor = this._makeAudio('gear-motor.mp3', false);
+      if (this.gearMotor) this.gearMotor.volume = 0;
+      this._pools = {};
+      this._poolIdx = {};
+      Object.keys(SOUND_SAMPLES).forEach((name) => {
+        const def = SOUND_SAMPLES[name];
+        const pool = [];
+        for (let i = 0; i < def.pool; i++) {
+          const a = this._makeAudio(def.file, false);
+          if (!a) continue;
+          a.volume = def.volume;
+          pool.push(a);
+        }
+        if (pool.length) this._pools[name] = pool;
+        this._poolIdx[name] = 0;
+      });
+    },
+    _startLoops() {
+      if (!this._audioReady || !this.loops || this.muted || !this.audioStarted) return;
+      Object.keys(this.loops).forEach((name) => {
+        const a = this.loops[name];
+        if (a && a.paused) this._playEl(a);
+      });
+    },
+    playSample(name) {
+      if (this.muted) return false;
+      this.ensure();
+      const def = SOUND_SAMPLES[name];
+      const pool = this._pools && this._pools[name];
+      if (!def || !pool || !pool.length) return false;
+      const idx = (this._poolIdx[name] || 0) % pool.length;
+      this._poolIdx[name] = (idx + 1) % pool.length;
+      const a = pool[idx];
+      try { a.pause(); a.currentTime = 0; } catch (err) {}
+      try { a.volume = def.volume; } catch (err) {}
+      return this._playEl(a);
+    },
+    silence() {
+      this.audioStarted = false;
+      if (this.loops) {
+        Object.keys(this.loops).forEach((name) => {
+          const a = this.loops[name];
+          if (!a) return;
+          try { a.volume = 0; a.pause(); a.currentTime = 0; } catch (err) {}
+          this._loopVol[name] = 0;
+        });
+      }
+      if (this.gearMotor) {
+        try { this.gearMotor.volume = 0; this.gearMotor.pause(); this.gearMotor.currentTime = 0; } catch (err) {}
+      }
+      this._gearMotorVol = 0;
+      if (this._pools) {
+        Object.keys(this._pools).forEach((name) => {
+          this._pools[name].forEach((a) => {
+            try { a.volume = 0; a.pause(); a.currentTime = 0; } catch (err) {}
+          });
+        });
+      }
+      this._prevGearTransit = false;
+      this._gearTransitLatched = false;
+    },
+    _restartGearMotor() {
+      const a = this.gearMotor;
+      if (!a || this.muted) return;
+      try { a.pause(); a.currentTime = 0; } catch (err) {}
+      try { a.volume = 0; } catch (err) {}
+      this._gearMotorVol = 0;
+      this._playEl(a);
+    },
+    update(dtSeconds, info) {
+      if (!this._audioReady) return;
+      const dt = Math.max(0, Math.min(0.25, Number(dtSeconds) || 0));
+      const sim = info && info.sim ? info.sim : null;
+      const paused = !!(info && info.paused);
+      const flapMoving = !!(info && info.flapMoving);
+      const gearTransit = !!(info && info.gearTransit);
+      const active = this.audioStarted && !this.muted && !paused;
+      const ias = sim ? Math.max(0, Number(sim.ias) || 0) : 0;
+      const n1 = sim ? Math.max(0, Number(sim.n1) || 0) : 0;
+      const gs = sim ? Math.max(0, Number(sim.groundSpeed) || 0) : 0;
+      const onGround = !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
+      const lowWeight = clamp((62 - n1) / 20, 0, 1);
+      const highWeight = clamp((n1 - 44) / 20, 0, 1);
+      const targets = {
+        ambience: active ? 0.34 + 0.08 * clamp(ias / 300, 0, 1) : 0,
+        engineLow: active && sim ? lowWeight * 0.30 : 0,
+        engineHigh: active && sim ? highWeight * 0.32 : 0,
+        wind: active ? clamp((ias - 90) / 160, 0, 1) * 0.34 : 0,
+        rumble: active && onGround ? clamp(gs / 120, 0, 1) * 0.48 : 0,
+        flaps: active && flapMoving ? 0.38 : 0
+      };
+      if (this.loops) {
+        const k = 1 - Math.exp(-dt / (active ? 0.28 : 0.06));
+        Object.keys(targets).forEach((name) => {
+          const a = this.loops[name];
+          if (!a) return;
+          const cur = this._loopVol[name] || 0;
+          const next = cur + (targets[name] - cur) * k;
+          this._loopVol[name] = next;
+          if (Math.abs(a.volume - next) > 0.002) {
+            try { a.volume = clamp(next, 0, 1); } catch (err) {}
+          }
+        });
+        if (sim) {
+          const rate = Math.max(0.5, clamp(0.82 + ((n1 - 30) / 70) * 0.38, 0.82, 1.2));
+          [this.loops.engineLow, this.loops.engineHigh].forEach((a) => {
+            if (a && Math.abs(a.playbackRate - rate) > 0.005) {
+              try { a.playbackRate = rate; } catch (err) {}
+            }
+          });
+        }
+      }
+      if (this.gearMotor) {
+        if (active && gearTransit) {
+          const gm = this.gearMotor;
+          const needStart = (!this._prevGearTransit && !this._gearTransitLatched) || gm.paused;
+          if (needStart) this._restartGearMotor();
+        }
+        const cur = this._gearMotorVol || 0;
+        const target = active && gearTransit ? 0.52 : 0;
+        const k = 1 - Math.exp(-dt / (active ? 0.18 : 0.06));
+        const next = cur + (target - cur) * k;
+        this._gearMotorVol = next;
+        if (Math.abs(this.gearMotor.volume - next) > 0.002) {
+          try { this.gearMotor.volume = clamp(next, 0, 1); } catch (err) {}
+        }
+        if (!active || !gearTransit) {
+          if (next < 0.004) {
+            this._gearMotorVol = 0;
+            try {
+              if (!this.gearMotor.paused) this.gearMotor.pause();
+              if (this.gearMotor.currentTime !== 0) this.gearMotor.currentTime = 0;
+            } catch (err) {}
+          }
+        }
+      }
+      this._gearTransitLatched = false;
+      this._prevGearTransit = gearTransit;
     },
     tone(freq, dur, type = 'sine', gain = 0.08, delay = 0, slideTo = null) {
       if (this.muted || !this.ensure()) return;
@@ -537,33 +753,65 @@
       src.connect(filt); filt.connect(g); g.connect(this.master);
       src.start(t0);
     },
-    click() { this.noise(0.025, 0.045, 0, 2600); this.tone(1250, 0.025, 'square', 0.022); },
-    toggle() { this.tone(520, 0.04, 'triangle', 0.06, 0, 320); this.noise(0.035, 0.05, 0, 1600); },
-    lever() { this.tone(170, 0.07, 'triangle', 0.09, 0, 95); this.noise(0.05, 0.06, 0, 900); },
-    starter() { this.noise(0.5, 0.07, 0, 320); this.tone(58, 0.48, 'sawtooth', 0.055, 0, 98); },
-    clunk() { this.tone(86, 0.17, 'sine', 0.2, 0, 48); this.noise(0.09, 0.11, 0, 380); },
+    click() {
+      if (this.muted) return;
+      if (!this.playSample('click')) { this.noise(0.025, 0.045, 0, 2600); this.tone(1250, 0.025, 'square', 0.022); }
+    },
+    toggle() {
+      if (this.muted) return;
+      if (!this.playSample('toggle')) { this.tone(520, 0.04, 'triangle', 0.06, 0, 320); this.noise(0.035, 0.05, 0, 1600); }
+    },
+    lever() {
+      if (this.muted) return;
+      if (!this.playSample('lever')) { this.tone(170, 0.07, 'triangle', 0.09, 0, 95); this.noise(0.05, 0.06, 0, 900); }
+    },
+    starter() {
+      if (this.muted) return;
+      if (!this.playSample('starter')) { this.noise(0.5, 0.07, 0, 320); this.tone(58, 0.48, 'sawtooth', 0.055, 0, 98); }
+    },
+    clunk() {
+      if (this.muted) return;
+      if (!this.playSample('gearLock')) { this.tone(86, 0.17, 'sine', 0.2, 0, 48); this.noise(0.09, 0.11, 0, 380); }
+    },
     gearStart() {
-      if (this.muted || !this.ensure()) return;
-      const ctx = this.ctx;
-      const t0 = ctx.currentTime;
-      const osc = ctx.createOscillator(); osc.type = 'sawtooth';
-      const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 380;
-      const g = ctx.createGain();
-      osc.frequency.setValueAtTime(52, t0);
-      osc.frequency.linearRampToValueAtTime(74, t0 + 1.8);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.09);
-      g.gain.setValueAtTime(0.07, t0 + 1.7);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.05);
-      osc.connect(filt); filt.connect(g); g.connect(this.master);
-      osc.start(t0); osc.stop(t0 + 2.1);
-      this.noise(0.07, 0.08, 0, 700);
+      if (this.muted) return;
+      this.ensure();
+      this._restartGearMotor();
+      this._gearTransitLatched = true;
     },
-    itemDone() { this.tone(880, 0.11, 'sine', 0.075); this.tone(1318.5, 0.16, 'sine', 0.075, 0.09); },
+    itemDone() {
+      if (this.muted) return;
+      if (!this.playSample('chimeItem')) { this.tone(880, 0.11, 'sine', 0.075); this.tone(1318.5, 0.16, 'sine', 0.075, 0.09); }
+    },
     chime() {
-      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.095, i * 0.13));
+      if (this.muted) return;
+      if (!this.playSample('chimeComplete')) {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.095, i * 0.13));
+      }
     },
-    warn() { this.tone(190, 0.16, 'sawtooth', 0.07); this.tone(150, 0.18, 'sawtooth', 0.07, 0.18); },
+    warn() {
+      if (this.muted) return;
+      if (!this.playSample('warning')) { this.tone(190, 0.16, 'sawtooth', 0.07); this.tone(150, 0.18, 'sawtooth', 0.07, 0.18); }
+    },
+    apDisconnect() {
+      if (this.muted) return;
+      this.playSample('apDisconnect');
+    },
+    altAlert() {
+      if (this.muted) return;
+      const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      if (now - this._lastAltAlert < 1200) return;
+      this._lastAltAlert = now;
+      this.playSample('altAlert');
+    },
+    minimums() {
+      if (this.muted) return;
+      this.playSample('minimums');
+    },
+    touchdown() {
+      if (this.muted) return;
+      this.playSample('touchdown');
+    },
     identStation() {
       const morse = { E: '.', H: '....', O: '---', Z: '--..' };
       const dot = 0.075, dash = 0.225, intra = 0.075, gap = 0.21, lead = 0.04;
@@ -850,6 +1098,7 @@
 
   function updateMinsState() {
     const e = state.efis;
+    const wasAlert = e.minsAlert;
     if (!e.minsActive || sim.phase !== 'air') {
       e.minsAlert = false;
       if (sim.phase !== 'air') e.minsAck = false;
@@ -858,6 +1107,7 @@
     const below = currentMinimumValue() < selectedMinimum();
     if (!below && e.minsAck && currentMinimumValue() > selectedMinimum() + 20) e.minsAck = false;
     e.minsAlert = below && !e.minsAck;
+    if (!wasAlert && e.minsAlert && e.minsMode === 'RADIO') sound.minimums();
   }
 
   function roundRaDisplay(raFt) {
@@ -1809,6 +2059,7 @@
 
   function updateAltitudeAlert() {
     const m = state.mcp, md = m.modes;
+    const prev = sim.altAlert;
     if (md.gsCaptured || flapDisplayValue() >= 25) { sim.altAlert = 'none'; return; }
     const diff = selectedAltTrue() - sim.alt;
     const abs = Math.abs(diff);
@@ -1818,6 +2069,7 @@
     } else {
       sim.altAlert = 'none';
     }
+    if (sim.altAlert !== prev && (sim.altAlert === 'acquire' || sim.altAlert === 'deviation')) sound.altAlert();
   }
 
   function landingFlapsSet() {
@@ -2067,6 +2319,7 @@
       sound.warn();
       toast(`<b>Landing not successful</b> — ${reason}${reason === 'NO FLARE' ? ' (single channel / autoflare not engaged)' : ''}.`, 'warn', 4800);
     } else {
+      sound.touchdown();
       sound.chime();
       toast(`<b>Touchdown</b> — ${Math.round(remainingFt)} ft runway remaining.`, 'ok', 3000);
     }
@@ -4473,7 +4726,7 @@
         }
         if (md.cmdA) {
           md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
-          sound.warn();
+          sound.apDisconnect();
           toast('<b>Autopilot</b> — disengaged. Flight director guidance remains.', 'info', 2200);
         } else if (md.cmdB) {
           if (ACTIVE.hasGs && (md.app || md.locCaptured)) { md.cmdA = true; }
@@ -4495,7 +4748,7 @@
         }
         if (md.cmdB) {
           md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
-          sound.warn();
+          sound.apDisconnect();
           toast('<b>Autopilot</b> — disengaged. Flight director guidance remains.', 'info', 2200);
         } else if (md.cmdA) {
           if (ACTIVE.hasGs && (md.app || md.locCaptured)) { md.cmdB = true; }
@@ -5034,6 +5287,14 @@
   }
 
   function bindChrome() {
+    const unlockSound = (e) => {
+      if (e.target && e.target.closest && e.target.closest('#soundBtn')) return;
+      sound.ensure();
+      window.removeEventListener('pointerdown', unlockSound, true);
+      window.removeEventListener('keydown', unlockSound, true);
+    };
+    window.addEventListener('pointerdown', unlockSound, true);
+    window.addEventListener('keydown', unlockSound, true);
     $$('.display-bezel[data-zoom]').forEach((el) => {
       el.setAttribute('aria-expanded', 'false');
       el.addEventListener('click', () => { if (!zoomedDisplay) openDisplayZoom(el); });
@@ -5094,7 +5355,9 @@
     dom.soundBtn.addEventListener('click', () => {
       sound.muted = !sound.muted;
       renderSoundBtn();
-      if (!sound.muted) {
+      if (sound.muted) {
+        sound.silence();
+      } else {
         sound.ensure();
         sound.click();
       }
@@ -5197,6 +5460,9 @@
       updateMinsState();
       checkDecisionPoint();
     }
+    const flapMoving = Math.abs(state.flapPos - flapTravelFor(state.flaps)) > 1e-4;
+    const gearTransit = !!state.gear.transit;
+    sound.update(dt / 1000, { sim, paused, flapMoving, gearTransit });
     const realNow = performance.now();
     if (realNow - sim.lastDisplay >= 40) {
       sim.lastDisplay = realNow;
@@ -5227,6 +5493,7 @@
     window.addEventListener('orientationchange', resizeCockpit);
     if (mobileLayout.addEventListener) mobileLayout.addEventListener('change', resizeCockpit);
     else if (mobileLayout.addListener) mobileLayout.addListener(resizeCockpit);
+    sound.preload();
     resetRun(true);
     resizeCockpit();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(resizeCockpit).catch(() => {});

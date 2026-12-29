@@ -143,6 +143,18 @@ The fixed dock keeps **LAND**, **TO/GA**, feedback and checklist access within r
 - **Portrait (744×1133)**: same single-screen board, scaled up (up to 1.25×, 520 px natural width) with larger top-bar targets and a centred checklist sheet capped at 620 px.
 - **Landscape (1133×744)**: full-width cockpit with the checklist in a slide-in overlay drawer. Tap Checklist, close, or the scrim to toggle it.
 
+## Sound
+
+The trainer plays real 737 recordings under a soft, airspeed- and N1-responsive mix:
+cabin ambience, two CFM56 engine layers, wind and ground-roll rumble, flap and gear
+motor sounds, 737 switch/lever clicks, engine start, touchdown weight-on-wheels,
+cabin chimes, fire bell caution, altitude alert, minimums callout and A/P disconnect.
+Clicks, chimes and callouts use short HTML Audio pools; continuous layers crossfade
+in the animation loop. The sound button mutes everything, and the Web Audio
+synthesized sounds remain as fallbacks. All files are bundled locally in
+`assets/sounds/` for offline use; attribution and licences are in
+[`assets/sounds/CREDITS.md`](assets/sounds/CREDITS.md).
+
 ## Files
 
 - `index.html` — cockpit, side-panel, landing-status and modal markup
@@ -164,6 +176,7 @@ The fixed dock keeps **LAND**, **TO/GA**, feedback and checklist access within r
 - `docs/ENERGY_MODEL.md` — drag/thrust calibration equations, coefficients and FCOM/FCTM sources
 - `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots
 - `assets/fonts.css`, `assets/fonts/` — locally hosted B612, Barlow Condensed, Inter, JetBrains Mono
+- `assets/sounds/` — 737 cockpit recordings and sound credits/licenses
 
 Run the regressions with:
 
