@@ -266,6 +266,7 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
     const sr = svg ? svg.getBoundingClientRect() : null;
     const hr = host.getBoundingClientRect();
     const dr = dlg.getBoundingClientRect();
+    const overlaps = (a, b) => !(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2);
     const fixes = [...document.querySelectorAll('#approachLegs .route-fix')].map((g) => {
       const boxEl = g.querySelector('.route-fix-box');
       const r = boxEl.getBoundingClientRect();
@@ -276,76 +277,100 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
         return {
           cls: t.getAttribute('class') || '', text: (t.textContent || '').trim(),
           fontSize: parseFloat(tcs.fontSize) || 0,
+          rect: { x1: tr.left, y1: tr.top, x2: tr.right, y2: tr.bottom },
           visible: tr.width > 0 && tr.height > 0 && tcs.display !== 'none' && tcs.visibility !== 'hidden' && Number(tcs.opacity) !== 0
         };
       });
-      const roleText = (g.querySelector('.route-fix-role')?.textContent || '').trim();
       return {
         name: g.dataset.fix, role: g.dataset.role, floor: g.dataset.floor, kind: g.dataset.kind,
         text: (g.textContent || '').replace(/\s+/g, ' ').trim(),
         box: { x1: r.left, y1: r.top, x2: r.right, y2: r.bottom },
         visible: r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) !== 0 && texts.every((t) => t.visible),
-        texts, roleText
+        hasName: !!g.querySelector('.route-fix-name'), hasFloor: !!g.querySelector('.route-fix-floor'),
+        texts
       };
     });
-    const overlaps = [];
+    const boxOverlaps = [];
     for (let i = 0; i < fixes.length; i++) {
       for (let j = i + 1; j < fixes.length; j++) {
-        const a = fixes[i].box, b = fixes[j].box;
-        if (!(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2)) overlaps.push(fixes[i].name + '/' + fixes[j].name);
+        if (overlaps(fixes[i].box, fixes[j].box)) boxOverlaps.push(fixes[i].name + '/' + fixes[j].name);
       }
     }
     const outside = [];
+    const textOut = [];
     for (const f of fixes) {
       const b = f.box;
       if (b.x1 < sr.left - 1 || b.x2 > sr.right + 1 || b.y1 < sr.top - 1 || b.y2 > sr.bottom + 1 ||
           b.x1 < hr.left - 1 || b.x2 > hr.right + 1 || b.y1 < hr.top - 1 || b.y2 > hr.bottom + 1 ||
           b.x1 < dr.left - 1 || b.x2 > dr.right + 1) outside.push(f.name);
-    }
-    const fontOf = (cls) => Math.min(...fixes.flatMap((f) => f.texts.filter((t) => t.cls.split(' ')[0] === cls).map((t) => t.fontSize)));
-    const markers = [...document.querySelectorAll('#approachLegs .route-fix-symbol')];
-    const markerNums = [...document.querySelectorAll('#approachLegs .route-marker-num')].map((t) => t.textContent.trim());
-    const calloutNums = [...document.querySelectorAll('#approachLegs .route-fix-num')].map((t) => t.textContent.trim());
-    const badgeRects = [...document.querySelectorAll('#approachLegs .route-marker-num-bg')].map((e) => e.getBoundingClientRect());
-    let markerBadgeOverlaps = 0;
-    for (let i = 0; i < badgeRects.length; i++) {
-      for (let j = i + 1; j < badgeRects.length; j++) {
-        const a = badgeRects[i], b = badgeRects[j];
-        if (!(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)) markerBadgeOverlaps++;
+      for (const t of f.texts) {
+        if (t.rect.x1 < b.x1 - 0.5 || t.rect.x2 > b.x2 + 0.5 || t.rect.y1 < b.y1 - 0.5 || t.rect.y2 > b.y2 + 0.5) textOut.push(f.name + ':' + t.cls);
       }
     }
+    const symbolEls = [...document.querySelectorAll('#approachLegs .route-fix-symbol')];
+    const symbolRects = symbolEls.map((e) => { const r = e.getBoundingClientRect(); return { x1: r.left, y1: r.top, x2: r.right, y2: r.bottom }; });
+    const markerOverlaps = [];
+    for (const f of fixes) {
+      symbolRects.forEach((s, i) => { if (overlaps(f.box, s)) markerOverlaps.push(f.name + '/' + i); });
+    }
+    const cueRects = [...document.querySelectorAll('#approachLegs .route-chart-axis, #approachLegs .route-scale, #approachLegs .route-chart-note')]
+      .map((e) => { const r = e.getBoundingClientRect(); return { x1: r.left, y1: r.top, x2: r.right, y2: r.bottom }; });
+    const cueOverlaps = [];
+    for (const f of fixes) cueRects.forEach((c, i) => { if (overlaps(f.box, c)) cueOverlaps.push(f.name + '/cue' + i); });
+    const leaders = [...document.querySelectorAll('#approachLegs .route-leader')].map((l) => ({
+      fix: l.dataset.fix, x1: Number(l.getAttribute('x1')), y1: Number(l.getAttribute('y1')),
+      x2: Number(l.getAttribute('x2')), y2: Number(l.getAttribute('y2'))
+    }));
+    const ctm = svg ? svg.getScreenCTM() : null;
+    const conv = (x, y) => { const pt = svg.createSVGPoint(); pt.x = x; pt.y = y; return pt.matrixTransform(ctm); };
+    const leaderIssues = [];
+    fixes.forEach((f, i) => {
+      const l = leaders.find((x) => x.fix === f.name);
+      if (!l) { leaderIssues.push(f.name + ':missing'); return; }
+      const s = symbolRects[i];
+      if (!s) { leaderIssues.push(f.name + ':marker'); return; }
+      const p1 = conv(l.x1, l.y1);
+      const sx = (s.x1 + s.x2) / 2, sy = (s.y1 + s.y2) / 2;
+      if (Math.hypot(p1.x - sx, p1.y - sy) > 2.5) leaderIssues.push(f.name + ':start');
+      const p2 = conv(l.x2, l.y2);
+      if (p2.x < f.box.x1 - 1.5 || p2.x > f.box.x2 + 1.5 || p2.y < f.box.y1 - 1.5 || p2.y > f.box.y2 + 1.5) leaderIssues.push(f.name + ':end');
+    });
+    const fontOf = (cls) => Math.min(...fixes.flatMap((f) => f.texts.filter((t) => t.cls.split(' ')[0] === cls).map((t) => t.fontSize)));
+    const gridArtifacts = document.querySelectorAll('#approachLegs .route-fix-role, #approachLegs .route-fix-num, #approachLegs .route-marker-num, #approachLegs .route-marker-num-bg').length;
     return {
       hasSvg: !!svg, layout: svg ? svg.dataset.layout : '', hostLayout: host.dataset.chartLayout || '',
       legs: document.querySelectorAll('#approachLegs .route-leg').length,
       polyline: !!document.querySelector('#approachLegs .route-path'),
       runway: !!document.querySelector('#approachLegs .route-rwy'),
       cues: !!(document.querySelector('#approachLegs .route-chart-axis') && document.querySelector('#approachLegs .route-scale') && document.querySelector('#approachLegs .route-chart-note')),
-      fixes, overlaps, outside, scrollH: dlg.scrollHeight, clientH: dlg.clientHeight,
+      fixes, overlaps: boxOverlaps, outside, textOut, markerOverlaps, cueOverlaps, leaderIssues,
+      scrollH: dlg.scrollHeight, clientH: dlg.clientHeight,
       hostScrollW: host.scrollWidth, hostClientW: host.clientWidth,
       scrollerScrollW: scroller.scrollWidth, scrollerClientW: scroller.clientWidth,
       dialogScrollW: dlg.scrollWidth, dialogClientW: dlg.clientWidth,
       svgW: sr ? sr.width : 0, svgH: sr ? sr.height : 0, hostW: hr.width,
-      markerCount: markers.length, markerNums, calloutNums, markerBadgeOverlaps,
-      minNameFont: fontOf('route-fix-name'), minFloorFont: fontOf('route-fix-floor'), minRoleFont: fontOf('route-fix-role')
+      markerCount: symbolEls.length, leaderCount: leaders.length, gridArtifacts,
+      minNameFont: fontOf('route-fix-name'), minFloorFont: fontOf('route-fix-floor')
     };
   });
   const assertChartOk = (st, label, layout) => {
     if (!st.hasSvg || !st.polyline || !st.runway || !st.cues) fail(`${label}: chart structure/cues missing`);
     if (st.layout !== layout || st.hostLayout !== layout) fail(`${label}: layout ${st.layout}/${st.hostLayout}, expected ${layout}`);
     if (st.markerCount !== st.fixes.length) fail(`${label}: marker count ${st.markerCount} != fixes ${st.fixes.length}`);
-    if (!st.fixes.length || st.fixes.some((f) => !f.visible || !f.text || !f.floor)) fail(`${label}: fix not visible/annotated`);
+    if (st.gridArtifacts) fail(`${label}: old numbered/card grid artifacts present (${st.gridArtifacts})`);
+    if (!st.fixes.length || st.fixes.some((f) => !f.visible || !f.text || !f.floor || !f.hasName || !f.hasFloor || f.texts.length !== 2)) {
+      fail(`${label}: fix callout not visible or lacks name/floor`);
+    }
+    if (st.leaderCount !== st.fixes.length || st.leaderIssues.length) fail(`${label}: leader association failed count=${st.leaderCount} ${st.leaderIssues.join(', ')}`);
     if (st.overlaps.length) fail(`${label}: callouts overlap ${st.overlaps.join(', ')}`);
+    if (st.markerOverlaps.length) fail(`${label}: callouts cover markers ${st.markerOverlaps.join(', ')}`);
+    if (st.cueOverlaps.length) fail(`${label}: callouts cover chart cues ${st.cueOverlaps.join(', ')}`);
+    if (st.textOut.length) fail(`${label}: callout text outside box ${st.textOut.join(', ')}`);
     if (st.outside.length) fail(`${label}: callouts outside chart/dialog ${st.outside.join(', ')}`);
     if (st.hostScrollW > st.hostClientW + 1 || st.scrollerScrollW > st.scrollerClientW + 1 || st.dialogScrollW > st.dialogClientW + 1) {
       fail(`${label}: horizontal overflow host ${st.hostScrollW}/${st.hostClientW} scroll ${st.scrollerScrollW}/${st.scrollerClientW} dialog ${st.dialogScrollW}/${st.dialogClientW}`);
     }
     if (!(st.minNameFont >= 10) || !(st.minFloorFont >= 10)) fail(`${label}: callout font too small name=${st.minNameFont} floor=${st.minFloorFont}`);
-    if (layout === 'compact') {
-      if (!(st.minRoleFont >= 9.5)) fail(`${label}: compact role font too small ${st.minRoleFont}`);
-      if (st.markerBadgeOverlaps) fail(`${label}: marker number badges overlap (${st.markerBadgeOverlaps})`);
-      if (st.markerNums.length !== st.fixes.length || st.markerNums.join(',') !== st.calloutNums.join(',')) fail(`${label}: marker/callout numbers mismatch`);
-      if (st.fixes.some((f) => !f.roleText)) fail(`${label}: compact fix missing visible role`);
-    }
   };
   const fixOf = (st, name) => st.fixes.find((f) => f.name === name) || {};
 
@@ -388,7 +413,7 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   if (await p.locator('#weatherPreview').isVisible() === false || await p.locator('#selStart').isVisible() === false) fail('Weather/start inaccessible in chooser');
 
   // ---------------------------------------------------------------------
-  // 6. Responsive route chart: desktop wide layout, phone compact grid,
+  // 6. Responsive route chart: desktop wide layout, phone in-chart callouts,
   // resize/orientation update while open, all 42 combinations.
   // ---------------------------------------------------------------------
   await p.selectOption('#selRunway', '21');
@@ -455,7 +480,7 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
     const tr = document.getElementById('selTransition');
     tr.value = c.transition; tr.dispatchEvent(new Event('change', { bubbles: true }));
   }, combo);
-  for (const [width, height, layout] of [[1440, 900, 'wide'], [320, 700, 'compact']]) {
+  for (const [width, height, layout] of [[1440, 900, 'wide'], [320, 700, 'compact'], [360, 780, 'compact'], [390, 844, 'compact'], [430, 932, 'compact']]) {
     await p.setViewportSize({ width, height });
     if (!await waitFor(p, async () => (await p.locator('#approachLegs svg.route-chart').getAttribute('data-layout')) === layout, 3000)) {
       fail(`Chart not ${layout} for all-42 sweep at ${width}x${height}`);

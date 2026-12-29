@@ -52,10 +52,6 @@
 .route-scale line { stroke: #9fb3c8; stroke-width: 1; }
 .route-scale text { fill: #9fb3c8; font: 600 9px var(--ui); }
 .route-chart-note { fill: #58748d; font: 700 8px var(--cond); letter-spacing: .1em; }
-.route-fix-role { fill: #8fa8bf; font: 600 10px var(--cond); letter-spacing: .025em; }
-.route-fix-num-bg, .route-marker-num-bg { fill: #13283a; stroke: #5d7f9d; stroke-width: 1; }
-.route-fix-num, .route-marker-num { fill: #eaf4ff; font: 700 10px var(--ui); }
-.route-marker-leader { stroke: #607c96; stroke-width: 1; stroke-dasharray: 2 2; }
 
 .trainer-dialog {
   border: 0; padding: 0; background: transparent; color: #e8f0f8;
