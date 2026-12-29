@@ -103,7 +103,8 @@ function expectedWind(s) {
     if (!Number.isFinite(sim.vnavPathAlt) || Math.abs(sim.vnavPathAlt - sim.alt) > 5 || Math.abs(sim.vnavDots) > 0.2) fail('VNAV path not initialized on aircraft');
     for (let i = 1; i < rp.length; i++) if (rp[i].altFt > rp[i - 1].altFt + 1) fail('Random training route climbs at ' + rp[i].name);
     if (!s.guided || s.guided.mode !== 'guided' || s.guided.phase !== 'approach') fail('Random start not in guided approach flow');
-    if (!s.guided.done.nav || !s.guided.done.transponder) fail('Already-correct nav/transponder not synced into guided checks');
+    if (!s.guided.done.transponder) fail('TA/RA should be verified at entry');
+    if (sc.isRnp ? s.guided.done.nav : !s.guided.done.nav) fail('RNP needs explicit verification, tuned ILS/LOC should be complete');
     if (sc.randomHigh && s.guided.done.baro) fail('High STD start should still require QNH checklist item');
     if (!sc.randomHigh && !s.guided.done.baro) fail('Low QNH start did not sync altimeter checklist item');
     if (s.guided.focusId && s.guided.done[s.guided.focusId]) fail('Guided focus points at an already-complete item');

@@ -122,10 +122,13 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   await p.keyboard.press('PageUp');
   await p.waitForTimeout(40);
   if (await p.locator('#ndAltArc').isVisible()) fail('Altitude arc visible when target passed/diverging');
-  await p.keyboard.press('PageDown');
-  await p.keyboard.press('PageDown');
-  await p.keyboard.press('PageDown');
-  await p.keyboard.press('PageDown');
+  // The accelerated clock continues during navigation. Use 1,000 ft so the
+  // target stays beyond 10 NM even if the opening descent has progressed.
+  for (let i = 0; i < 5; i++) await p.keyboard.press('PageDown');
+  const far = await snap();
+  const farAlt = far.sim.alt + (far.state.baro.capt - far.scenario.qnh) * 30;
+  const farNm = Math.abs((farAlt - far.state.mcp.alt) / far.sim.vs) * far.sim.gs / 60;
+  if (farNm <= far.state.efis.range) fail('Arc test target within range at ' + farNm + ' NM');
   await p.waitForTimeout(40);
   if (await p.locator('#ndAltArc').isVisible()) fail('Altitude arc visible outside ND range');
 

@@ -515,6 +515,8 @@
                 <g id="ndCornerDme"><text x="6" y="358" font-size="6.0" font-weight="700"><tspan id="ndDmeLabel" fill="#38d9f5">DME </tspan><tspan id="ndDme" fill="#f2f2f2">10.1</tspan></text></g>
                 <g id="ndCornerRx"><text x="6" y="369" font-size="6.0" font-weight="700"><tspan id="ndRxLabel" fill="#f2f2f2">VOR 1</tspan> <tspan id="ndFreq" fill="#f2f2f2">113.60</tspan></text></g>
                 <text id="ndFmcLabel" x="240" y="338" fill="#38d9f5" font-size="6.0" font-weight="700" text-anchor="end">FMC L</text>
+                <text id="ndAnp" x="240" y="316" font-size="6.4" font-weight="700" text-anchor="end"></text>
+                <text id="ndPathError" x="240" y="305" font-size="6.4" font-weight="700" text-anchor="end"></text>
                 <text id="ndRnpLabel" x="240" y="327" fill="#ffbd5e" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">RNP 0.3</text>
                 <text id="ndMode" x="240" y="349" fill="#f2f2f2" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">MAP</text>
                 <text id="ndNext" x="240" y="360" fill="#f2f2f2" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">BESTI 3.4 NM</text>
@@ -749,10 +751,10 @@
                 <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="navActive">113.60</span></div>
                 <div class="nav-stby"><span class="nav-tag">STBY</span><span id="navStandby">109.75</span></div>
                 <button class="mini-btn nav-xfer" id="navXfer" type="button" title="Transfer active / standby frequency">XFER <span>⇄</span></button>
-                <div class="nav-rnp" id="navRnpStatus" hidden>
+                <button type="button" class="nav-rnp" id="navRnpStatus" aria-haspopup="dialog" title="Review and verify RNP approach" hidden>
                   <span id="navRnpValue">RNP 0.3</span>
                   <span id="navGpsUpdate">GPS UPDATE ON</span>
-                </div>
+                </button>
           </div>
         </div>
 
@@ -860,10 +862,16 @@
         <label>Approach<select id="selVariant"></select></label>
         <label>Transition / arrival<select id="selTransition"></select></label>
         <label>Start<select id="selStart"><option value="full">Full procedure (first fix)</option><option value="short">Short final (2 NM)</option></select></label>
+        <label>Weather drill<select id="selWeather">
+          <option value="random">Random weather</option><option value="clear">Good visibility</option>
+          <option value="marginal">Breakout near minimums</option><option value="fog">Fog · no visual reference</option>
+          <option value="gust">Gusty crosswind</option><option value="cold">Cold · −23°C</option>
+        </select></label>
+        <label id="navDrill">RNP monitoring<select id="selNavFault"><option value="">Normal accuracy</option><option value="anp">ANP exceeds RNP on final</option></select></label>
       </div>
       <div id="approachLegs" class="approach-legs" aria-live="polite"></div>
       <div id="weatherPreview" class="weather-preview" aria-live="polite"></div>
-      <div class="weather-actions"><button id="rerollWeather" type="button" class="btn ghost">↻ New weather</button><span>Simulated weather · crosswind up to 12 kt · QNH 990–1030 hPa</span></div>
+      <div class="weather-actions"><button id="rerollWeather" type="button" class="btn ghost">↻ New weather</button><span>Simulated surface conditions · visibility in km, not RVR</span></div>
       <div id="approachCapabilities" class="capability-note"></div>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close="approachDialog">Cancel</button><button id="startApproach" type="button" class="btn primary">Start approach</button></div>
     </form>
@@ -878,12 +886,24 @@
     </div>
   </dialog>
 
+  <dialog id="rnpDialog" class="trainer-dialog decision-dialog" aria-labelledby="rnpTitle">
+    <div class="dialog-card">
+      <div class="dialog-head"><div><p class="eyebrow">RNP APCH · TRAINER CROSS-CHECK</p><h2 id="rnpTitle">Approach verification</h2></div>
+        <button type="button" class="dialog-close" data-close="rnpDialog" aria-label="Close RNP verification">×</button></div>
+      <div id="rnpReview"></div>
+      <div class="dialog-actions"><button type="button" class="btn ghost" data-close="rnpDialog">Back to controls</button>
+        <button type="button" class="btn ghost" id="rnpMissed" hidden>Fly initial missed</button>
+        <button type="button" class="btn primary" id="verifyRnp">Verify approach</button></div>
+    </div>
+  </dialog>
+
   <!-- Non-precision practice decision point -->
   <dialog id="decisionDialog" class="trainer-dialog decision-dialog" aria-labelledby="decisionTitle">
     <div class="dialog-card">
       <div class="dialog-head"><div><p class="eyebrow">PRACTICE ONLY · NOT OPERATIONAL MINIMA</p><h2 id="decisionTitle">Decision point</h2></div></div>
+      <canvas id="decisionView" aria-label="Windshield at the decision point"></canvas>
       <div id="decisionContent"></div>
-      <div class="dialog-actions"><button id="decisionRetry" type="button" class="btn ghost">Retry short final</button><button id="decisionContinue" type="button" class="btn primary">Continue</button></div>
+      <div class="dialog-actions"><button id="decisionRetry" type="button" class="btn ghost">Retry short final</button><button id="decisionClose" type="button" class="btn ghost" hidden>Review cockpit</button><button id="decisionMissed" type="button" class="btn primary">Fly initial missed</button><button id="decisionContinue" type="button" class="btn ghost">Visual · end drill</button></div>
     </div>
   </dialog>
 

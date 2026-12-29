@@ -110,12 +110,12 @@ Statuses: **Done** = implemented; **Partial** = implemented with documented simp
 | 90, 91 | Partial | Active route solid magenta; inactive/modified styles and computed fly-by turn arcs are not drawn as separate ND geometry. |
 | 92–94 | Done | Active waypoint block top-right; `#ndNext` floating label hidden; distance shown in block. |
 | 95–97 | Partial / Deferred | Runway endpoint/identifier shown; no green runway arrow; runway extension depiction deferred (needs localizer/approach policy). |
-| 98–102 | Partial | Green altitude prediction arc based on current rates. No holds, missed legs, T/D, T/C, VSD or full constraint data. |
+| 98–102 | Partial | Green altitude prediction arc based on current rates. MAP supports the straight initial missed leg. No holds, T/D, T/C, VSD or full constraint data. |
 | 103 | Deferred | Airport/VOR/NDB fix database is not part of the scenario data. |
 | 104 | Done | Invented full-width ND footer and divider removed. |
 | 105–108 | Done | Corner receiver labels/frequency, procedure source label, DME, and active-waypoint distance/altitude integrated; no oversized `ILS X`/`NEXT` footer. |
 | 109 | Done | Duplicated autoflight roll mode text removed from ND (`#ndMode` hidden). |
-| 110, 111 | Partial | RNP MAP shows fixed `RNP 0.3`; NAV panel shows `GNSS`, `RNP 0.3` and `GPS UPDATE ON`. Bearing pointers, ANP/RAIM failures and dynamic FMC source/RNP changes remain deferred. |
+| 110, 111 | Partial | RNP MAP shows RNP 0.3, simulated ANP, final XTK and Baro-VNAV VDEV. The GNSS status opens a trainer verification panel. The optional ANP fault is scripted. No RAIM calculation, bearing pointers or dynamic FMC source selection. |
 | 112 | Done | VNAV vertical path and ILS glideslope diamond pointers on the PFD vertical deviation scale; ND vertical profile is deferred with VSD. |
 
 Optional P2 formats (AUX, full/split inboard, VSD, terrain, weather, TCAS, systems, alternate flap/AOA options) are deferred because the trainer has no certified data source for them and the compact layout intentionally keeps PFD/ND/EIS.
@@ -134,16 +134,16 @@ Optional P2 formats (AUX, full/split inboard, VSD, terrain, weather, TCAS, syste
 | TEST_SCENARIOS IDs | Covered | Notes |
 |---|---|---|
 | T05, T06, T07, T08-partial, T12 | Yes in DOM/state tests and screenshots | Heading wrap, HDG SEL/alt capture, APP armed, LOC/G/S capture/centering, configured approach. |
-| T01–T04, T09 | Not directly reproducible | No takeoff or go-around/missed-approach state fixtures; the short-final preset covers approach, flare and rollout only. |
+| T01–T04, T09 | Not directly reproducible | No takeoff or TO/GA state fixtures. The initial missed exercise uses selected MCP modes. |
 | T10 | Partial | Missing/untuned ILS hides scales/pointers and APP is inhibited; no full air-data fault model. |
 | T11, T13, T14 | Partial | MAP, APP and mobile/desktop aspects covered; other ND formats, extreme range changes/negative altitude/off-scale stress fixtures not all present. |
 
 ## Residual approximations / dependencies
 
 1. Proprietary Boeing font metrics are approximated with B612; text sizes are fitted to the 280×374 PFD and 246×374 ND viewBoxes. EIS symbology and the cockpit paint are stylized rather than a pixel-exact MAX panel recreation.
-2. PFD attitude is a simplified flight-path model; slip/skid is centered, and no AOA/pitch-limit/FPV or rising-runway model exists. The outside view uses a fixed-perspective procedural scene without auto-framing so turns/off-course excursions naturally move the runway out of view; it is not a certified visual database and has no airport buildings, taxiways or terrain elevation beyond the runway/airfield strip.
+2. PFD attitude is a simplified flight-path model; slip/skid is centered, and no AOA/pitch-limit/FPV or rising-runway model exists. The outside view uses a fixed-perspective procedural scene without auto-framing so turns/off-course excursions naturally move the runway out of view; it includes approximate buildings, taxiways and weather attenuation. The terrain outside the airfield is flat.
 3. Rolling IAS/altitude drums are numeric updates at simulator cadence rather than mechanical drum animation. Landing flare/rollout assumes straight runway tracking, no reverse thrust and simplified spoiler/autobrake deceleration; see `docs/ENERGY_MODEL.md`.
 4. Speed envelope bars and green current/next flap maneuver-speed ticks use a fixed-weight schedule and the FCOM PI.10.6 VREF baseline at the fixed 65.8 t trainer weight; F2 is approximate and F10 uses the F5 value. The full FMC weight/performance database is not modelled. The documented drag/thrust calibration is in `docs/ENERGY_MODEL.md`.
-5. ND supports MAP and APP for the scenario route. VOR, PLN, bearing pointers, navaid lookup, holds, missed approaches, VSD, weather radar, terrain and traffic remain outside this model. RNP uses fixed nominal RNP 0.3 and GPS update ON with no dynamic ANP/RAIM or failure simulation; RNP AR-only items are not modelled.
+5. ND supports MAP and APP for the scenario route. VOR, PLN, bearing pointers, navaid lookup, holds, missed approach turns, VSD, weather radar, terrain and traffic remain outside this model. GPS updating remains on during the simulated ANP alert. Satellite geometry, RAIM and RNP AR are outside the model.
 6. Minimums use 10 ft steps. Metric altitude, inHg pressure selection, rising runway and extended runway centerline are omitted.
 7. Autoland LAND 2/3, rollout and fail-operational status logic are not modelled; CMD, FD, SINGLE CH and CWS statuses are state-driven.

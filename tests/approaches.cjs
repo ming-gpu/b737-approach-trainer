@@ -169,7 +169,7 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   if (rnpSnap.scenario.rnpNm !== 0.3 || rnpSnap.scenario.gpsUpdate !== true) fail('RNP scenario fields wrong: ' + JSON.stringify({ rnpNm: rnpSnap.scenario.rnpNm, gpsUpdate: rnpSnap.scenario.gpsUpdate }));
   if (rnp.sim.vnavPathAlt > 1000 || rnp.sim.vnavPathAlt < 500) fail('RNP VNAV path jumped to wrong altitude: ' + rnp.sim.vnavPathAlt);
   if (Math.abs(rnp.sim.vnavPathAlt - rnp.sim.alt) > 120) fail('RNP VNAV path not near short-final 3° path');
-  if (rnp.state.mcp.alt !== 0) fail('RNP LNAV/VNAV short final MCP altitude not cleared to 0');
+  if (rnp.state.mcp.alt !== 2000 || !rnp.sim.baroFinal) fail('RNP short final should retain path with initial missed altitude selected');
   if (rnp.routePoints.some(p => p.altFt == null || Number.isNaN(p.altFt))) fail('Route has non-continuous training altitudes');
   const fmaRnp = await p.evaluate(() => ['fmaAt','fmaRoll','fmaPitch','fmaPitchArmed','fmaAp'].map(id => document.getElementById(id).textContent.trim()));
   if (fmaRnp.join('|') !== 'FMC SPD|LNAV|VNAV PTH||CMD') fail('RNP FMA wrong: ' + fmaRnp.join('|'));

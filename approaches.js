@@ -17,14 +17,14 @@
       faf: 'EH573', step: 'EH583', stepAltFt: 1340, ifDist: { ERSUL: 8.0, EH574: 7.9, VECTORS: 8.0 },
       oca: { ils: 259, loc: 420, rnav: 324, lnav: 420 },
       och: { ils: 185, loc: 346, rnav: 250, lnav: 350 },
-      missedFix: 'EH550', missedTurn: 'left', missedDist: 4.0
+      missedFix: 'EH550', missedTurn: 'left', missedDist: 4.0, missedFromThrNm: 4.6
     },
     '21': {
       id: '21', crs: 212, thrElevFt: 66.6, endElevFt: 74, loc: 'EHO', locElevFt: 66.6,
       faf: 'EH567', step: 'EH584', stepAltFt: 1330, ifDist: { GILIV: 10.0, EH568: 7.7, VECTORS: 8.0 },
       oca: { ils: 246, loc: 500, rnav: 354, lnav: 450 },
       och: { ils: 179, loc: 433, rnav: 287, lnav: 390 },
-      missedFix: 'EH558', missedTurn: 'right', missedDist: 3.0
+      missedFix: 'EH558', missedTurn: 'right', missedDist: 3.0, missedFromThrNm: 3.8
     }
   };
 
@@ -208,6 +208,28 @@
     }));
   }
 
+  // Repeatable exercises use the same magnetic wind convention as the ND.
+  function exerciseWeather(runway, variant, preset, prior) {
+    const profiles = {
+      clear: [2500, 10000, 1020, -25, 10, 18],
+      marginal: [Math.ceil((decisionAlt(runway, variant) - RUNWAYS[runway].thrElevFt + 30) / 50) * 50, 2600, 1001, 20, 9, 6],
+      fog: [70, 450, 1013, 0, 4, 3],
+      gust: [900, 5200, 996, 35, 18, 8],
+      cold: [1800, 9000, 1029, -10, 7, -23]
+    };
+    if (!Object.hasOwn(profiles, preset)) return generateWeather(runway, variant, prior);
+    const [ceilingFt, visibilityM, qnh, offset, windSpd, tempC] = profiles[preset];
+    const windDir = mod(RUNWAYS[runway].crs + offset);
+    const gustKt = preset === 'gust' ? 26 : windSpd;
+    const visKm = (visibilityM / 1000).toFixed(2).replace(/(\.\d)0$/, '$1');
+    return {
+      preset, qnh, windDir, windSpd, gustKt, tempC, ceilingFt, ceilingAglFt: ceilingFt, visibilityM, visKm,
+      headwindKt: Math.round(windSpd * Math.cos(rad(offset))),
+      crosswindKt: Math.round(windSpd * Math.sin(rad(offset))),
+      label: `QNH ${qnh} hPa · wind ${String(windDir).padStart(3, '0')}°/${windSpd}${gustKt > windSpd ? 'G' + gustKt : ''} kt MAG · ceiling ${ceilingFt} ft AGL · vis ${visKm} km · ${tempC}°C`
+    };
+  }
+
   function generateWeather(runwayId, variant, prior) {
     const r = RUNWAYS[runwayId];
     const v = normalizeVariant(variant);
@@ -234,11 +256,11 @@
       if (qnh === 1013) qnh = 1014;
       const dir = mod(r.crs + offset, 360);
       w = {
-        qnh, windDir: dir, windSpd: spd,
+        qnh, windDir: dir, windSpd: spd, tempC: 15,
         headwindKt: Math.round(head), crosswindKt: Math.round(cross),
         ceilingFt: ceiling, ceilingAglFt: ceiling, visibilityM,
         visKm: (visibilityM / 1000).toFixed(1),
-        label: `QNH ${qnh} hPa · wind ${String(dir).padStart(3, '0')}°/${spd} kt MAG · ceiling ${ceiling} ft AGL · vis ${(visibilityM / 1000).toFixed(1)} km`
+        label: `QNH ${qnh} hPa · wind ${String(dir).padStart(3, '0')}°/${spd} kt MAG · ceiling ${ceiling} ft AGL · vis ${(visibilityM / 1000).toFixed(1)} km · 15°C`
       };
     } while (prior && (
       (w.qnh === prior.qnh && w.windDir === prior.windDir && w.windSpd === prior.windSpd) ||
@@ -278,7 +300,7 @@
     const rawStartAlt = baseRoute.points[0].altFt;
     const highStart = rawStartAlt >= 6000;
     const randomStart = !!opts.random;
-    const startBaroStd = randomStart && highStart && !!baseRoute.trans.qnh;
+    const startBaroStd = !opts.legacy && highStart && !!baseRoute.trans.qnh;
     const route = startBaroStd
       ? buildRoute(runwayId, v.id, transId, (1013 - weather.qnh) * 30)
       : baseRoute;
@@ -289,7 +311,7 @@
     }
     const first = points[0], last = points[points.length - 1];
     const decision = decisionAlt(runwayId, v.id);
-    const missed = `Climb to 2,000 ft on track ${String(r.crs).padStart(3, '0')}° MAG. At ${r.missedFix} (${r.missedDist.toFixed(1)} EHV), turn ${r.missedTurn} and climb to 3,000 ft to join the EHOJI hold. Inform ATC. Briefing only.`;
+    const missed = `Climb to 2,000 ft on track ${String(r.crs).padStart(3, '0')}° MAG. At ${r.missedFix}${v.kind === 'RNP' ? '' : ' (' + r.missedDist.toFixed(1) + ' EHV)'}, turn ${r.missedTurn} and climb to 3,000 ft to join the EHOJI hold. Inform ATC. Turn and hold are briefing only.`;
     const course = r.crs;
     const freq = '109.75';
     const ident = r.loc;
@@ -332,7 +354,7 @@
           x: first.pos.x, y: first.pos.y, altFt: startAlt,
           ias: 210, hdg: next.courseMag || course,
           vs: Math.max(-1800, Math.min(1200, vs || -800)),
-          mcpAlt: next.altFt != null ? next.altFt : startAlt,
+          mcpAlt: next.chartAltFt ?? Math.round(nextAlt / 100) * 100,
           wp: points.length > 1 ? 1 : 0,
           dist: Math.hypot(next.pos.x - first.pos.x, next.pos.y - first.pos.y)
         };
@@ -351,7 +373,9 @@
       gsDeg: 3, rdhFt: 50, thrElevFt: r.thrElevFt, endElevFt: r.endElevFt, ldaM: 2757, widthM: 45, displacedM: 244,
       start, startMode, weather,
       isIls, isLoc, isRnp, hasLoc: v.hasLoc, hasGs: v.hasGs, rnp: v.rnp,
-      // RNP APCH only (not RNP AR): fixed nominal RNP 0.3 and GPS update ON.
+      // RNP APCH exercise. Keep the final requirement selected throughout.
+      navFault: isRnp && opts.navFault === 'anp' ? 'anp' : null,
+      minTempC: v.id === 'RNP' ? -20 : null,
       rnpNm: isRnp ? 0.3 : null, gpsUpdate: isRnp ? true : false,
       ocaFt: r.oca[isIls ? 'ils' : (isRnp ? (v.id === 'LNAV' ? 'lnav' : 'rnav') : 'loc')],
       ochFt: r.och[isIls ? 'ils' : (isRnp ? (v.id === 'LNAV' ? 'lnav' : 'rnav') : 'loc')],
@@ -857,13 +881,13 @@
       <section class="plate-section"><h3>${p.transitionName} legs — published restrictions</h3>
         <div class="plate-table-wrap"><table class="plate-table"><thead><tr><th>Fix</th><th>Inbound</th><th>NM</th><th>Chart minimum</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="plate-grid2">
-        <div><h3>Missed approach</h3><p>${p.missed}</p><h3>Simulator guidance</h3><p>${p.isIls ? 'Set MCP altitude 2000 before the IF, arm APP, then capture G/S. Dual CMD/FLARE available. For V/S use MCP speed/altitude then V/S.' : p.isLoc ? 'VOR/LOC only; no G/S, dual or FLARE. VNAV holds 2000 after FAF — use MCP speed/altitude and V/S for the step and MDA.' : (baroVnav ? 'Simulator: set MCP altitude below DA (0 in short-final preset) so VNAV can descend; managed speed 210→180→151 with flaps 30; select V/S with MCP SPD to take over.' : 'Simulator: VNAV holds the platform past FAF. Set MCP speed/altitude and use V/S for final descent to MDA.')}</p></div>
+        <div><h3>Missed approach</h3><p>${p.missed}</p><h3>Simulator guidance</h3><p>${p.isIls ? 'Set MCP altitude 2000 before the IF, arm APP, then capture G/S. Dual CMD/FLARE available. For V/S use MCP speed/altitude then V/S.' : p.isLoc ? 'VOR/LOC only; no G/S, dual or FLARE. VNAV holds 2000 after FAF — use MCP speed/altitude and V/S for the step and MDA.' : (baroVnav ? 'Trainer setup • Select 300 ft for final descent. Once established in VNAV PTH below 1,700 ft, reset the MCP to 2,000 ft for the missed approach. Monitor LNAV, vertical deviation and BARO DA.' : 'Simulator: VNAV holds the platform past FAF. Set MCP speed/altitude and use V/S for final descent to MDA.')}</p></div>
         <div><h3>Weather (simulator generated)</h3><p>${wx.label}</p><p>Headwind ${wx.headwindKt} kt · crosswind ${cross} · MAG VAR 3°E</p><h3>Procedure notes</h3><p>${p.isRnp ? 'RNP GNSS; no ILS receiver or ILS DME. Distance shown is GNSS/THR.' + (baroVnav ? ' Baro-VNAV minimum temperature -20°C.' : '') : (p.isLoc ? 'LOC ' : 'ILS ') + p.ident + ' ' + p.freq + ' MHz, DME 0.2 NM at THR, G/P 3°, RDH 50 ft. FAF 2000 ft at 5.9 NM THR / 6.1 DME.'}</p></div>
       </section>`;
   }
 
   global.EHEHApproaches = {
     VAR_DEG, RUNWAYS, VARIANTS, transitionsFor, variantList, normalizeVariant,
-    decisionAlt, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderRoutePreview, renderPlate, FT_PER_NM
+    decisionAlt, exerciseWeather, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderRoutePreview, renderPlate, FT_PER_NM
   };
 })(window);

@@ -54,13 +54,14 @@ function replay(runway, variant, transition, short) {
       if (configured && sim.ilsAlong <= 5.9 && fafAltitude == null) fafAltitude = sim.alt;
       if (!isIls && configured && !descending && sim.ilsAlong <= 5.96) {
         descending = true;
-        setMcpValue('alt', 0);
+        setMcpValue('alt', manualVs ? 0 : 300);
         if (manualVs) {
           pressMcpMode('vsMode');
           setMcpValue('spd', 151);
           setMcpValue('vs', -Math.round(sim.gs * 5.31 / 50) * 50);
         }
       }
+      if (sim.baroFinal && state.mcp.alt === 300) setMcpValue('alt', 2000);
       if (manualVs && descending && i % 60 === 0) setMcpValue('vs', -Math.round(sim.gs * 5.31 / 50) * 50);
     }
     sim.t += 0.1;
@@ -71,7 +72,7 @@ function replay(runway, variant, transition, short) {
     checkDecisionPoint();
   }
   return {
-    visited: [...visited], route: ROUTE_POINTS.slice(1).map(w => w.id), fafAltitude,
+    baroFinal: sim.baroFinal, mcpAlt: state.mcp.alt, visited: [...visited], route: ROUTE_POINTS.slice(1).map(w => w.id), fafAltitude,
     invalidGuidance, phase: sim.phase, ias: sim.ias, crossM: sim.locLat * 1852,
     wind: [weather.windDir, weather.windSpd], flare: sim.flareUsed, touchdown: sim.touchdown?.success,
     decision: paused && decision.open && sim.decisionShown, delta: sim.alt - ACTIVE.decisionAltFt
@@ -120,6 +121,7 @@ function replay(runway, variant, transition, short) {
         const f = await p.evaluate(args => window.replay(...args), [...route, short]);
         const msg = JSON.stringify({ route, short, f });
         assert.ok(!f.invalidGuidance && Math.abs(f.crossM) < 60 && f.ias > 135 && f.ias < 165, msg);
+        if (route[1] === 'RNP') assert.ok(f.baroFinal && f.mcpAlt === 2000, msg);
         if (!short) {
           assert.deepEqual(f.visited, f.route, msg);
           assert.ok(Math.abs(f.fafAltitude - 2000) < 120, msg);

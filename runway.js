@@ -15,31 +15,50 @@
     return t * t * (3 - 2 * t);
   };
 
-  const opticalAttenuation = (x) => {
-    const v = Math.max(0, x);
-    return 1 - 1 / (1 + v + 0.5 * v * v);
-  };
-
   // Weather optics shared by the outside renderer and regression tests.
-  // Visibility uses distance-dependent Koschmieder-style extinction scaled to
-  // meteorological visibility; lights use a smaller extinction coefficient.
-  // Above the cloud base, an overcast deck hides the surface until the
-  // aircraft descends out of the cloud layer.
-  function weatherOptics(weather, raFt, distanceM, opts) {
-    const light = !!(opts && opts.light);
+  // Extinction is homogeneous along the slant sightline; distanceM is the
+  // horizontal distance in metres and raFt is the aircraft height above the
+  // surface. The overcast deck is a dense layer starting at ceilingFt, so its
+  // optical depth follows the portion of the sightline inside cloud. This
+  // gives a smooth breakout on descent while fully hiding the surface, lights,
+  // structures and terrain well inside cloud. Clear weather remains clear.
+  const CLOUD_EXTINCTION_PER_M = 0.06;
+  const SURFACE_EXTINCTION_K = 2.85;
+  const LIGHT_EXTINCTION_K = 1.85;
+  const FT_TO_M = 0.3048;
+
+  function createOpticsModel(weather, raFt) {
     const w = weather || {};
     const visRaw = Number(w.visibilityM);
     const visibilityM = isFinite(visRaw) && visRaw > 0 ? clamp(visRaw, 300, 80000) : 80000;
     const ceilRaw = Number(w.ceilingFt);
     const ceilingFt = isFinite(ceilRaw) && ceilRaw > 0 ? ceilRaw : Infinity;
     const ra = Math.max(0, Number(raFt) || 0);
-    const cloudT = Number.isFinite(ceilingFt) ? smoothstep(-60, 220, ra - ceilingFt) : 0;
-    const cloudObsc = cloudT * (light ? 0.78 : 0.94);
-    const k = light ? 1.85 : 2.85;
-    const d = Math.max(0, Number(distanceM) || 0);
-    const visObsc = opticalAttenuation((k * d) / visibilityM);
-    const obsc = visObsc + cloudObsc * (1 - visObsc);
-    return { trans: 1 - obsc, obsc, cloudT, cloudObsc, visObsc, visibilityM, ceilingFt };
+    const raM = ra * FT_TO_M;
+    const hasCloud = Number.isFinite(ceilingFt);
+    const cloudT = hasCloud && ra > ceilingFt ? (ra - ceilingFt) / ra : 0;
+    const cloudVeil = hasCloud ? smoothstep(-20, 90, ra - ceilingFt) : 0;
+    const cloudK = CLOUD_EXTINCTION_PER_M * cloudT;
+    const surfaceK = SURFACE_EXTINCTION_K / visibilityM;
+    const lightK = LIGHT_EXTINCTION_K / visibilityM;
+    const slant = d => Math.hypot(Math.max(0, d || 0), raM);
+    // Keep the drawing loop allocation-free, even for thousands of facets.
+    const transmission = (distanceM, light) =>
+      Math.exp(-slant(distanceM) * (cloudK + (light ? lightK : surfaceK)));
+    return { visibilityM, ceilingFt, cloudT, cloudVeil, slant, transmission };
+  }
+
+  function weatherOptics(weather, raFt, distanceM, opts) {
+    const light = !!opts?.light;
+    const model = createOpticsModel(weather, raFt);
+    const { visibilityM, ceilingFt, cloudT } = model;
+    const slantM = model.slant(distanceM);
+    const cloudPathM = slantM * cloudT;
+    const trans = model.transmission(distanceM, light);
+    const cloudObsc = 1 - Math.exp(-CLOUD_EXTINCTION_PER_M * cloudPathM);
+    const k = light ? LIGHT_EXTINCTION_K : SURFACE_EXTINCTION_K;
+    return { trans, obsc: 1 - trans, cloudT, cloudObsc, visObsc: 1 - Math.exp(-k * slantM / visibilityM),
+      visibilityM, ceilingFt, slantM, cloudPathM };
   }
 
   // Active runway is identified by its true inbound course (EHEH 035/215 deg).
@@ -441,6 +460,13 @@
     locHalfWidthFt: 350,
     gsDotDeg: 0.15,
     approachLightLengthM: 869,
+    approachLightLengthMByRunway: { '03': 892, '21': 869 },
+    papiGsDeg: 3,
+    papiMehtFt: 54,
+    papiSide: 'left',
+    papiAlongM: 300,
+    papiCrossOffsetM: 22,
+    papiSpacingM: 5.5,
     edgeLightSpacingM: 30,
     yellowEdgeM: 600,
     thresholdStripes: 12,
@@ -450,6 +476,13 @@
 
   function createGeometry(opts) {
     const o = Object.assign({}, DEFAULTS, opts || {});
+    const runwayId = runwayIdForInbound(o.inboundTrueDeg);
+    if (!(opts && opts.approachLightLengthM != null)) {
+      o.approachLightLengthM = o.approachLightLengthMByRunway &&
+        o.approachLightLengthMByRunway[runwayId] != null
+        ? Number(o.approachLightLengthMByRunway[runwayId])
+        : o.approachLightLengthM;
+    }
     const thr = o.thr;
     const inboundRad = o.inboundTrueDeg * DEG;
     const ux = Math.sin(inboundRad), uy = Math.cos(inboundRad); // landing direction
@@ -458,6 +491,19 @@
     const widthNm = o.widthM * M_TO_NM;
     const displacedNm = o.displacedM * M_TO_NM;
     const gsTan = Math.tan(o.gsDeg * DEG);
+    const halfWidthNm = widthNm / 2;
+    const papiAlongM = o.papiAlongM;
+    const papiAlongNm = papiAlongM * M_TO_NM;
+    const papiCrossNm = -(halfWidthNm + o.papiCrossOffsetM * M_TO_NM);
+    // PAPI optical plane passes through the threshold at MEHT 54 ft on 3 deg.
+    const papiUnitAltFt = o.thrElevFt + o.papiMehtFt -
+      papiAlongM * M_TO_FT * Math.tan(o.papiGsDeg * DEG);
+    const papiUnitUpFt = papiUnitAltFt - geoSurfaceElev(papiAlongNm);
+
+    function geoSurfaceElev(alongNm) {
+      const frac = clamp(alongNm / ldaNm, 0, 1);
+      return o.thrElevFt + (o.endElevFt - o.thrElevFt) * frac;
+    }
 
     const geo = {
       opts: o,
@@ -466,13 +512,20 @@
       varDeg: o.varDeg || 0,
       ldaNm,
       widthNm,
-      halfWidthNm: widthNm / 2,
+      halfWidthNm,
       displacedNm,
       rdhFt: o.rdhFt,
       gsTan,
       thrElevFt: o.thrElevFt,
       endElevFt: o.endElevFt,
-      runwayId: runwayIdForInbound(o.inboundTrueDeg),
+      runwayId,
+      alsLengthM: o.approachLightLengthM,
+      papi: {
+        side: o.papiSide, gsDeg: o.papiGsDeg, mehtFt: o.papiMehtFt,
+        alongM: papiAlongM, alongNm: papiAlongNm,
+        crossNm: papiCrossNm, spacingNm: o.papiSpacingM * M_TO_NM,
+        unitAltFt: papiUnitAltFt, unitUpFt: papiUnitUpFt
+      },
       chartToRunway(aM, cM) {
         return chartToRunway(geo, aM, cM);
       },
@@ -487,8 +540,7 @@
         return { alongNm: dx * ux + dy * uy, crossNm: dx * rx + dy * ry };
       },
       surfaceElevFt(alongNm) {
-        const frac = clamp(alongNm / ldaNm, 0, 1);
-        return o.thrElevFt + (o.endElevFt - o.thrElevFt) * frac;
+        return geoSurfaceElev(alongNm);
       },
       // True 3 degree path through the threshold at RDH. Valid on the approach side.
       pathAltFt(alongNm) {
@@ -500,6 +552,20 @@
       raFt(altFt, x, y) {
         const r = geo.toRunway(x, y);
         return altFt - geo.surfaceElevFt(r.alongNm);
+      },
+      papiUnitPosition(index) {
+        const crossNm = papiCrossNm - index * o.papiSpacingM * M_TO_NM;
+        const w = geo.fromRunway(papiAlongNm, crossNm);
+        return { alongNm: papiAlongNm, crossNm, x: w.x, y: w.y, altFt: papiUnitAltFt };
+      },
+      papiUnitAngleDeg(index, x, y, altFt) {
+        const u = geo.papiUnitPosition(index);
+        const horizFt = Math.hypot((u.x - x) * FT_PER_NM, (u.y - y) * FT_PER_NM);
+        return Math.atan2((Number(altFt) || 0) - u.altFt, Math.max(1, horizFt)) / DEG;
+      },
+      papiUnitWhite(index, x, y, altFt) {
+        const threshold = o.papiGsDeg + 0.45 - index * 0.30;
+        return geo.papiUnitAngleDeg(index, x, y, altFt) > threshold;
       },
       // Lateral localizer deviation in dots. A 350 ft half-scale at the threshold
       // prevents pegging within 1 NM while retaining angular sensitivity farther out.
@@ -621,38 +687,28 @@
         maskY: mobile ? H : o.desktopVisibleHeight
       };
       const weatherWx = pose.weather || null;
-      // Frame-level optics: same model as weatherOptics(), avoiding per-polygon
-      // object allocation and repeated option parsing.
-      const visRaw = weatherWx ? Number(weatherWx.visibilityM) : NaN;
-      const visM = isFinite(visRaw) && visRaw > 0 ? clamp(visRaw, 300, 80000) : 80000;
-      const ceilRaw = weatherWx ? Number(weatherWx.ceilingFt) : NaN;
-      const ceilingFt = isFinite(ceilRaw) && ceilRaw > 0 ? ceilRaw : Infinity;
+      // Frame-level optics shared with weatherOptics(), using slant distance
+      // and the dense OVC layer along each sightline.
       const raNow = Math.max(0, Number(pose.raFt) || 0);
-      const cloudVeil = Number.isFinite(ceilingFt) ? smoothstep(-60, 220, raNow - ceilingFt) : 0;
-      const cloudSurface = cloudVeil * 0.94;
-      const cloudLight = cloudVeil * 0.78;
-      const kSurface = 2.85 / visM;
-      const kLight = 1.85 / visM;
-      const surfaceObscAtM = (distM) => {
-        const v = opticalAttenuation(kSurface * Math.max(0, distM));
-        return v + cloudSurface * (1 - v);
-      };
-      const lightTransAtM = (distM) => {
-        const v = opticalAttenuation(kLight * Math.max(0, distM));
-        return (1 - v) * (1 - cloudLight);
-      };
-      const horizonMist = clamp(opticalAttenuation(2.4 * 1800 / visM), 0, 1);
+      const optics = createOpticsModel(weatherWx, raNow);
+      const visM = optics.visibilityM;
+      const cloudVeil = optics.cloudVeil;
+      if (cloudVeil === 1) {
+        // Fully immersed. Avoid drawing a faint horizon or chart shadows.
+        ctx.fillStyle = rgba(HAZE, 1);
+        ctx.fillRect(0, 0, W, view.maskY);
+        ctx.fillStyle = '#0a0f14';
+        ctx.fillRect(0, view.maskY, W, H - view.maskY);
+        return;
+      }
+      const surfaceTransAtM = (distM) => optics.transmission(distM, false);
+      const lightTransAtM = (distM) => optics.transmission(distM, true);
+      const surfaceObscAtM = (distM) => 1 - surfaceTransAtM(distM);
+      const horizonMist = 1 - Math.exp(-2.4 * 1800 / visM);
       const horizonHaze = clamp(0.06 + 0.34 * horizonMist + cloudVeil * 0.28, 0, 0.7);
-      const landing = pose.lightsOn ? 1.18 : 1.0;
-      const fogAtNm = (distNm, extra, light) => {
-        const d = Math.max(0, distNm || 0) * 1852;
-        const obsc = light ? 1 - lightTransAtM(d) : surfaceObscAtM(d);
-        return clamp(obsc + (extra || 0), 0, 0.97);
-      };
-      const fogTone = (c, distNm, extra) => mix(c, HAZE, fogAtNm(distNm, extra, false));
-      const layoutMix = (distNm, extra) => clamp(surfaceObscAtM(Math.max(0, distNm || 0) * 1852) + (extra || 0), 0, 0.96);
+      const layoutMix = (distNm, extra) => clamp(surfaceObscAtM(Math.max(0, distNm || 0) * 1852) + (extra || 0), 0, 1);
       const layoutTone = (c, distNm, extra) => mix(c, HAZE, layoutMix(distNm, extra));
-      const structureTone = (c, distNm) => mix(c, HAZE, clamp(layoutMix(distNm, 0.01) * 0.94, 0, 0.94));
+      const structureTone = (c, distNm) => mix(c, HAZE, layoutMix(distNm, 0));
       const cssParseCache = new Map();
       const parseCssColor = (css) => {
         let parsed = cssParseCache.get(css);
@@ -675,7 +731,7 @@
         if (!css || typeof css !== 'string' || obsc <= 0.0005) return css;
         const parts = parseCssColor(css);
         if (!parts) return css;
-        const u = clamp(obsc, 0, 0.97);
+        const u = clamp(obsc, 0, 1);
         return `rgba(${Math.round(parts[0] + (HAZE[0] - parts[0]) * u)},${Math.round(parts[1] + (HAZE[1] - parts[1]) * u)},${Math.round(parts[2] + (HAZE[2] - parts[2]) * u)},${parts[3]})`;
       };
       const groundData = global.EHEH_GROUND;
@@ -722,7 +778,8 @@
         return [
           dx * Rd[0] + dy * Rd[1] + dz * Rd[2],
           dx * Up[0] + dy * Up[1] + dz * Up[2],
-          dx * Fp[0] + dy * Fp[1] + dz * Fp[2]
+          dx * Fp[0] + dy * Fp[1] + dz * Fp[2],
+          Math.hypot(dx, dy) * FT_TO_M
         ];
       }
       function projectRunway(alongNm, crossNm, upFt) {
@@ -742,7 +799,9 @@
           if (ain) out.push(a);
           if (ain !== bin) {
             const t = (near - a[2]) / (b[2] - a[2]);
-            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near]);
+            const hd = a[3] != null && b[3] != null ? a[3] + (b[3] - a[3]) * t : undefined;
+            out.push(hd == null ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near]
+              : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near, hd]);
           }
         }
         return out;
@@ -763,12 +822,13 @@
         let sumDistM = 0;
         for (let i = 0; i < clipped.length; i++) {
           const p = clipped[i];
-          sumDistM += Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) * 0.3048;
+          sumDistM += p[3] != null ? p[3] : Math.hypot(p[0], p[1]) * 0.3048;
         }
         const obsc = surfaceObscAtM(sumDistM / clipped.length);
         if (fill) {
-          ctx.fillStyle = typeof fill === 'string' ? fogCss(fill, obsc) : fill;
-          ctx.globalAlpha = alpha == null ? 1 : alpha;
+          const isCss = typeof fill === 'string';
+          ctx.fillStyle = isCss ? fogCss(fill, obsc) : fill;
+          ctx.globalAlpha = (alpha == null ? 1 : alpha) * (isCss ? 1 : (1 - obsc));
           ctx.fill();
         }
         if (stroke) {
@@ -794,10 +854,10 @@
         const z = p[2];
         const base = clamp(view.fy * (sizePx || 3.5) / z, mobile ? 0.9 : 1.2, mobile ? 4.2 : 6.5);
         const img = sprite(colorName, colorRgb);
-        const distM = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) * 0.3048;
+        const distM = p[3] != null ? p[3] : Math.hypot(p[0], p[1]) * 0.3048;
         const trans = lightTransAtM(distM);
-        if (trans < 0.015) return;
-        ctx.globalAlpha = (alpha == null ? 1 : alpha) * clamp(0.05 + 0.95 * Math.pow(trans, 0.78), 0, 1);
+        if (trans < 0.01) return;
+        ctx.globalAlpha = (alpha == null ? 1 : alpha) * clamp(Math.pow(trans, 0.78), 0, 1);
         ctx.drawImage(img, s[0] - base * 2.2, s[1] - base * 2.2, base * 4.4, base * 4.4);
         ctx.globalAlpha = 1;
       }
@@ -805,15 +865,16 @@
       // ----- Sky and soft overcast -----
       ctx.clearRect(0, 0, W, H);
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      const skyMix = clamp(0.08 + 0.35 * horizonMist + cloudVeil * 0.55, 0, 0.92);
+      const skyMix = clamp(0.08 + 0.35 * horizonMist + cloudVeil * 0.92, 0, 1);
       sky.addColorStop(0, rgba(mix(SKY_TOP, HAZE, skyMix), 1));
-      sky.addColorStop(mobile ? 0.5 : 0.42, rgba(mix(SKY_HORIZON, HAZE, clamp(skyMix + 0.08, 0, 0.96)), 1));
-      sky.addColorStop(1, rgba(mix([96, 106, 102], HAZE, horizonMist * 0.45), 1));
+      sky.addColorStop(mobile ? 0.5 : 0.42, rgba(mix(SKY_HORIZON, HAZE, clamp(skyMix + 0.08, 0, 1)), 1));
+      sky.addColorStop(1, rgba(mix([96, 106, 102], HAZE, clamp(horizonMist * 0.45 + cloudVeil, 0, 1)), 1));
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, W, H);
       const glow = ctx.createRadialGradient(view.vpX, view.vpY, 4, view.vpX, view.vpY, W * 0.6);
-      glow.addColorStop(0, `rgba(225,229,230,${0.20 + horizonHaze * 0.55})`);
-      glow.addColorStop(0.45, `rgba(200,207,211,${0.07 + horizonHaze * 0.28})`);
+      const glowFade = 1 - cloudVeil;
+      glow.addColorStop(0, `rgba(225,229,230,${(0.20 + horizonHaze * 0.55) * glowFade})`);
+      glow.addColorStop(0.45, `rgba(200,207,211,${(0.07 + horizonHaze * 0.28) * glowFade})`);
       glow.addColorStop(1, 'rgba(180,190,196,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, W, H);
@@ -900,13 +961,13 @@
       ctx.fillRect(0, 0, W, H);
 
       // ----- EHEH chart ground layout (AD 2 ADC, AIRAC AMDT 13/2026) -----
-      // Far/high cruise LOD: the ground layout subtends only a few pixels and is fogged out.
+      // Cull distant fine linework independently of projected tower/building size.
       let chartFarLod = false;
       if (layout && pose.altFt > 2500) {
         const cr = geo.toRunway(pose.x, pose.y);
         chartFarLod = Math.hypot(cr.alongNm - 0.75, cr.crossNm) > 3.5;
       }
-      if (layout && !chartFarLod) {
+      if (layout) {
         const groundNear = 12;
         const runOrigin = geo.fromRunway(0, 0);
         const runAlong = geo.fromRunway(1, 0);
@@ -1023,15 +1084,13 @@
           ctx.globalAlpha = 1;
         };
         const depthAt = (alongNm, crossNm) => {
-          const p = projectRunway(alongNm, crossNm, 0);
-          if (p[2] > groundNear) return p[2] / FT_PER_NM;
           const w = geo.fromRunway(alongNm, crossNm);
           return Math.hypot(w.x - pose.x, w.y - pose.y);
         };
 
         // Paved taxiways, aprons and platforms.
         const pavementPalette = [[96, 102, 103], [86, 92, 94], [104, 108, 107], [80, 86, 88]];
-        for (let i = 0; i < layout.pavement.length; i++) {
+        for (let i = 0; !chartFarLod && i < layout.pavement.length; i++) {
           const poly = layout.pavement[i];
           if (behind(poly)) continue;
           const dist = depthAt(poly.along, poly.cross);
@@ -1045,7 +1104,7 @@
         // Roads, perimeter tracks and pavement outlines, batched by fog band.
         const lineWidth = mobile ? 0.8 : 1.05;
         const lineBatches = new Map();
-        for (let i = 0; i < layout.lines.length; i++) {
+        for (let i = 0; !chartFarLod && i < layout.lines.length; i++) {
           const line = layout.lines[i];
           if (behind(line)) continue;
           const dist = depthAt(line.along, line.cross);
@@ -1071,8 +1130,9 @@
         // Soft directional ground shadows + wall-base contact darkening.
         // Drawn in the ground pass before runway pavement, so they never paint over the runway.
         const drawGroundShadow = (pts, dist, alpha) => {
-          const tone = mix([12, 18, 22], HAZE, clamp(layoutMix(dist, 0) * 0.22, 0, 0.18));
-          drawGroundPoly(pts, rgba(tone, 1), alpha, null, 0, 0);
+          const obsc = layoutMix(dist, 0);
+          const tone = mix([12, 18, 22], HAZE, clamp(obsc * 0.22, 0, 0.18));
+          drawGroundPoly(pts, rgba(tone, 1), alpha * (1 - obsc), null, 0, 0);
         };
         for (let i = 0; i < layout.buildings.length; i++) {
           const b = layout.buildings[i];
@@ -1428,8 +1488,7 @@
       }
 
       // ----- Runway and approach lighting (EHEH AIP 2.14) -----
-      const litScale = landing;
-      // Approach lighting: 869 m measured from the threshold.
+      // Approach lighting: RWY 03 892 m, RWY 21 869 m (AD 2.14).
       const alsStart = -o.approachLightLengthM * M_TO_NM;
       const alsEnd = -0.004;
       for (let a = alsStart; a <= alsEnd; a += 30 * M_TO_NM) {
@@ -1440,10 +1499,6 @@
         for (let k = -4; k <= 4; k++) {
           circleAtRunway(barA, k * 4.5 * M_TO_NM, 2.4, 'white', [242, 246, 250], 3.6, 0.9);
         }
-      }
-      // Sequenced flasher impression near the approach end.
-      for (let k = 0; k < 3; k++) {
-        circleAtRunway(alsStart + k * 0.035, 0, 3.0, 'amber', [255, 223, 150], 5.2, 0.75 * litScale);
       }
       // Edge lights every 30 m: red before threshold, white, then yellow last 600 m.
       const edgeSpacing = o.edgeLightSpacingM * M_TO_NM;
@@ -1460,24 +1515,21 @@
             yellow ? 'yellow' : 'white', yellow ? [255, 214, 70] : [246, 248, 250], 3.2, 0.92);
         }
       }
+      // EHEH AD 2.14 specifies a central green lamp flanked by three red pairs.
+      for (let k = -3; k <= 3; k++) {
+        circleAtRunway(geo.ldaNm, k * halfW / 3, 2.2, k ? 'red' : 'green',
+          k ? [255, 72, 64] : [80, 255, 150], 3.2, 0.96);
+      }
       // Green threshold lights across the displaced threshold.
       for (let c = -halfW; c <= halfW + 1e-6; c += 3.0 * M_TO_NM) {
         circleAtRunway(0, c, 2.4, 'green', [80, 255, 150], 3.8, 0.98);
       }
-      // PAPI: four units left of the runway near the aiming point. EASA order:
-      // nearest runway red, outer units white on slope (2 red / 2 white).
-      const papiAlong = 300 * M_TO_NM;
-      const papiCross = -(halfW + 22 * M_TO_NM);
-      const dev = pose.gsAngleDeg || 0;
-      let whites;
-      if (dev > 0.45) whites = 4;
-      else if (dev > 0.15) whites = 3;
-      else if (dev > -0.15) whites = 2;
-      else if (dev > -0.45) whites = 1;
-      else whites = 0;
+      // PAPI: four units left of the runway, 3 deg nominal / MEHT 54 ft.
+      // Each unit is driven by the actual line of sight to its world position.
       for (let i = 0; i < 4; i++) {
-        const isWhite = i >= 4 - whites;
-        circleAtRunway(papiAlong, papiCross - i * 5.5 * M_TO_NM, 3.0,
+        const u = geo.papiUnitPosition(i);
+        const isWhite = geo.papiUnitWhite(i, pose.x, pose.y, pose.altFt);
+        circleAtRunway(u.alongNm, u.crossNm, geo.papi.unitUpFt,
           isWhite ? 'white' : 'red', isWhite ? [250, 252, 244] : [255, 74, 64], 4.4, 1);
       }
 
@@ -1490,6 +1542,15 @@
         low.addColorStop(1, 'rgba(198,205,210,0)');
         ctx.fillStyle = low;
         ctx.fillRect(0, 0, W, H);
+      }
+      // A landing-light beam can illuminate nearby mist, never remote runway lamps.
+      if (pose.lightsOn && (cloudVeil > 0 || visM < 3000)) {
+        const scatter = Math.max(cloudVeil, 1 - visM / 3000);
+        const beam = ctx.createRadialGradient(W / 2, view.maskY, 0, W / 2, view.maskY, W * 0.28);
+        beam.addColorStop(0, rgba([221, 225, 224], 0.14 * scatter));
+        beam.addColorStop(1, 'rgba(221,225,224,0)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(0, 0, W, view.maskY);
       }
       // Mask anything below the windshield/glareshield line so terrain or runway
       // can never leak through gaps around the pedestal.

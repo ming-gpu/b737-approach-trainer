@@ -38,7 +38,19 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
     const highVis = O({ visibilityM: 8000, ceilingFt: 500 }, 100, 1852, null).trans;
     const noWeather = O(null, 1000, 1852, null).trans;
     const noLimits = O({}, 0, 0, null);
-    return { surface, surfaceAt1, lightAt1, aboveCloud, belowCloud, lowVis, highVis, noWeather, noLimits };
+    const slant0 = O({ visibilityM: 3000, ceilingFt: 100000 }, 0, 0, null).trans;
+    const slantUp = O({ visibilityM: 3000, ceilingFt: 100000 }, 1200, 0, null).trans;
+    const cloudWeather = { visibilityM: 80000, ceilingFt: 500 };
+    const cloudClear = O(cloudWeather, 300, 1852, null).trans;
+    const cloudEdge = O(cloudWeather, 503, 1852, null).trans;
+    const cloudShallow = O(cloudWeather, 560, 1852, null).trans;
+    const cloudMid = O(cloudWeather, 900, 1852, null).trans;
+    const cloudDeep = O(cloudWeather, 1800, 1852, null).trans;
+    const cloudDeepLight = O(cloudWeather, 1800, 1852, { light: true }).trans;
+    const cloudFar = O(cloudWeather, 520, 3000, null).trans;
+    const cloudNear = O(cloudWeather, 520, 300, null).trans;
+    return { surface, surfaceAt1, lightAt1, aboveCloud, belowCloud, lowVis, highVis, noWeather, noLimits,
+      slant0, slantUp, cloudClear, cloudEdge, cloudShallow, cloudMid, cloudDeep, cloudDeepLight, cloudFar, cloudNear };
   });
   if (optics.missing) fail('Runway.weatherOptics is not exposed');
   else {
@@ -54,6 +66,14 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
     if (!(optics.highVis > optics.lowVis * 2)) fail('Reported visibility did not change optical transmission');
     if (!(optics.noWeather > 0.8)) fail('Missing weather should default to clear air');
     if (!optics.noLimits || optics.noLimits.obsc !== 0) fail('Empty weather/zero distance should have no obscuration');
+    if (!(optics.slantUp < optics.slant0)) fail('Optics did not use slant distance for vertical separation');
+    if (!(optics.cloudClear > 0.9)) fail('Clear air below cloud base was attenuated: ' + optics.cloudClear);
+    if (!(optics.cloudEdge < optics.cloudClear && optics.cloudEdge > 0.3)) fail('Cloud base breakout not smooth at cloud edge: ' + optics.cloudEdge);
+    if (!(optics.cloudShallow < optics.cloudEdge && optics.cloudShallow > 0)) fail('Cloud did not thicken smoothly above base');
+    if (!(optics.cloudMid < optics.cloudShallow && optics.cloudDeep < 0.01 && optics.cloudDeepLight < 0.01)) {
+      fail('Dense OVC leaked surface/lights well inside cloud: mid=' + optics.cloudMid + ' deep=' + optics.cloudDeep + ' light=' + optics.cloudDeepLight);
+    }
+    if (!(optics.cloudFar < optics.cloudNear)) fail('Cloud layer did not accumulate along longer slant sightline');
   }
 
   /* 2. Rendered canvas: runway emerges along the approach and below cloud base. */
@@ -111,8 +131,10 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
 
   const dc = rendered.descent.map((x) => x.corridorContrast);
   for (let i = 1; i < dc.length; i++) {
-    if (!(dc[i] > dc[i - 1])) fail('Runway did not become clearer along the descent: ' + dc.join(' -> '));
+    if (dc[i] < dc[i - 1]) fail('Runway clarity regressed along the descent: ' + dc.join(' -> '));
   }
+  if (!(dc[0] === 0 && dc[1] === 0 && dc[2] === 0)) fail('Dense cloud leaked surface contrast above base: ' + dc.join(' -> '));
+  if (!(dc[3] > dc[2] && dc[4] > dc[3])) fail('Runway did not break out smoothly below cloud base: ' + dc.join(' -> '));
   if (!(rendered.descent[0].ra > 450 && rendered.descent[4].ra < 450)) fail('Descent test did not cross cloud base');
   if (!(dc[0] < dc[3] * 0.25)) fail('Above-cloud distant runway remained too visible: ' + dc.join(' -> '));
   if (!(dc[3] < dc[4] * 0.5)) fail('Close runway did not clear further below cloud base: ' + dc.join(' -> '));
@@ -127,6 +149,71 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
     fail('Rendered visibility did not improve with reported visibility: ' + [vLow, vMid, vHigh].map((v) => v.corridorContrast).join(' -> '));
   }
   if (!(vHigh.corridorContrast > vLow.corridorContrast * 5)) fail('High visibility did not clear the runway much more than low visibility');
+
+  /* 2b. Inside-cloud pixel uniformity and runway PAPI/ALS geometry. */
+  const papiAls = await p.evaluate(() => {
+    const R = window.Runway;
+    const G = window.EHEH_GROUND;
+    const makeGeo = (inbound, thrElevFt, endElevFt) => R.createGeometry({
+      thr: { x: 0, y: 0 }, inboundTrueDeg: inbound, varDeg: 3,
+      thrElevFt, endElevFt, ldaM: 2757, widthM: 45, displacedM: 244, rdhFt: 50, gsDeg: 3
+    });
+    const g03 = makeGeo(35, 73.3, 67);
+    const g21 = makeGeo(215, 66.6, 74);
+    const scanPapi = (geo) => {
+      const dNm = 1;
+      const base = geo.fromRunway(-dNm, 0);
+      const onAlt = geo.thrElevFt + geo.papi.mehtFt + dNm * R.FT_PER_NM * Math.tan(geo.papi.gsDeg * R.DEG);
+      const whitesAt = (alt) => [0, 1, 2, 3].map((i) => geo.papiUnitWhite(i, base.x, base.y, alt));
+      const angle = geo.papiUnitAngleDeg(0, base.x, base.y, onAlt);
+      return {
+        on: whitesAt(onAlt), low: whitesAt(onAlt - 80), high: whitesAt(onAlt + 120), angle,
+        sideLeft: geo.papiUnitPosition(0).crossNm < -geo.halfWidthNm &&
+          geo.papiUnitPosition(3).crossNm < geo.papiUnitPosition(0).crossNm
+      };
+    };
+    // Render clear weather with and without the chart inside dense cloud.
+    const s = window.__trainerSnapshot();
+    const r = s.scenario;
+    const geo = R.createGeometry({
+      thr: r.runwayTHR, inboundTrueDeg: r.crs + 3, varDeg: 3,
+      thrElevFt: r.thrElevFt, endElevFt: r.endElevFt,
+      ldaM: r.ldaM, widthM: r.widthM, displacedM: r.displacedM,
+      rdhFt: r.rdhFt, gsDeg: r.gsDeg,
+      locHalfAngleDeg: r.locHalfAngleDeg, locHalfWidthFt: r.locHalfWidthFt
+    });
+    function renderCloud(withGround) {
+      const saved = window.EHEH_GROUND;
+      window.EHEH_GROUND = withGround ? G : null;
+      const d = 1.5;
+      const pos = geo.fromRunway(-d, 0);
+      const alt = geo.pathAltFt(-d);
+      const ra = alt - geo.surfaceElevFt(-d);
+      const c = document.createElement('canvas');
+      c.width = 660; c.height = 420;
+      R.createView(c).draw(geo, {
+        x: pos.x, y: pos.y, altFt: alt, hdgMag: r.crs,
+        pitchDeg: 2.5, rollDeg: 0, raFt: ra, gsAngleDeg: 0,
+        lightsOn: true, weather: { visibilityM: 12000, ceilingFt: 150 }
+      }, { mobile: false });
+      const data = c.getContext('2d').getImageData(0, 0, 660, 122).data;
+      window.EHEH_GROUND = saved;
+      return data;
+    }
+    const a = renderCloud(true), b = renderCloud(false);
+    let leak = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 12) leak++;
+    }
+    return { als03: g03.alsLengthM, als21: g21.alsLengthM, papi03: scanPapi(g03), papi21: scanPapi(g21), leak };
+  });
+  if (papiAls.als03 !== 892 || papiAls.als21 !== 869) fail('ALS lengths wrong: ' + papiAls.als03 + ' / ' + papiAls.als21);
+  for (const [rw, p] of [['03', papiAls.papi03], ['21', papiAls.papi21]]) {
+    if (!(p.sideLeft && p.on.join(',') === 'false,false,true,true')) fail('PAPI RWY ' + rw + ' on-slope units wrong: ' + JSON.stringify(p));
+    if (p.low.join(',') !== 'false,false,false,false' || p.high.join(',') !== 'true,true,true,true') fail('PAPI RWY ' + rw + ' transitions wrong');
+    if (Math.abs(p.angle - 3) > 0.05) fail('PAPI RWY ' + rw + ' sightline angle wrong: ' + p.angle);
+  }
+  if (papiAls.leak !== 0) fail('Structures/terrain leaked inside cloud: ' + papiAls.leak + ' pixels');
 
   /* 3. Weather generation: randomized within simulation bounds. */
   const random = await p.evaluate(() => {

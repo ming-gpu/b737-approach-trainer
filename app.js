@@ -45,7 +45,13 @@
   const activeFreq = () => (ACTIVE ? ACTIVE.freq : '109.75');
   const activeIdent = () => (ACTIVE ? ACTIVE.ident : 'EHO');
   const activeWindDir = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.windDir : 250);
-  const activeWindSpd = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.windSpd : 12);
+  function activeWindSpd(t = sim.t) {
+    const w = ACTIVE.weather;
+    if (!(w.gustKt > w.windSpd)) return w.windSpd;
+    // Repeatable, smooth bursts with two time scales. Pause freezes this clock.
+    return w.windSpd + (w.gustKt - w.windSpd) * (0.5 + 0.5 * Math.sin(t * 0.51)) ** 3 *
+      (0.8 + 0.2 * Math.sin(t * 1.33));
+  }
 
   function rebuildRouteDom() {
     if (!domReady || !dom.ndRoutePoints) return;
@@ -153,8 +159,8 @@
      Checklist checks (single source of truth)
      ------------------------------------------------------------------------ */
   const CHECKS = {
-    baro: (s) => s.baro.capt === targetQnh() && s.baro.fo === targetQnh(),
-    nav: (s) => ACTIVE.isRnp ? !!(ACTIVE.gpsUpdate && ACTIVE.rnpNm > 0) : (s.nav.active === activeFreq() && s.nav.crs === activeCrs()),
+    baro: (s) => !s.baro.captStd && !s.baro.foStd && s.baro.capt === targetQnh() && s.baro.fo === targetQnh(),
+    nav: (s) => ACTIVE.isRnp ? s.nav.verified && rnpReady(s) : (s.nav.active === activeFreq() && s.nav.crs === activeCrs()),
     autobrake: (s) => s.autobrake === '3' && !s.brakeDisarmed,
     gear: (s) => s.gear.position === 'down' && s.gear.handle === 'down',
     flaps: (s) => (s.flaps === 30 || s.flaps === 40) && flapSettled(s),
@@ -299,12 +305,16 @@
       if (ACTIVE.isRnp) {
         const rnp = `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}`;
         const baro = ACTIVE.rnp === 'LNAV/VNAV';
-        n.expect = `GNSS · ${rnp} · GPS update ON`;
-        n.focusExpect = `GNSS · ${rnp} · GPS update ON · no ILS frequency or course`;
-        n.instruction = `This is an RNP APCH (GNSS/Baro-VNAV) approach. Verify ${rnp} and GPS update ON in the FMC. No ILS frequency, course or NAV transfer is required. Use LNAV + ${baro ? 'VNAV PTH' : 'V/S'} for final guidance. NAV radios are for follow-up and missed approach only.`;
-        n.hint = `No NAV transfer is required for RNP guidance. Verify ${rnp} and GPS update ON, then use LNAV + ${baro ? 'VNAV PTH for LNAV/VNAV' : 'V/S for LNAV only'}. Set NAV radios for follow-up/missed approach only.`;
-        n.done = `${rnp} GNSS guidance verified — GPS update ON.`;
+        n.label = 'RNP APPROACH';
+        n.title = 'RNP approach verification';
+        n.expect = `GNSS · ${rnp} · BARO ${ACTIVE.decisionAltFt}`;
+        n.focusExpect = `${ACTIVE.rnp} · BARO ${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft`;
+        n.instruction = `Select BARO on MINS and dial ${ACTIVE.decisionAltFt} ft for this exercise. Tap this checklist row or the GNSS status on NAV. Check the route, GPS update and accuracy against the plate, then verify.`;
+        n.hint = `Use LNAV + ${baro ? 'VNAV PTH' : 'V/S'} on final. Check ANP ≤ ${ACTIVE.rnpNm} NM. No NAV transfer is required. Review the missed approach and monitor the FMA.`;
+        n.done = `${rnp} · ${ACTIVE.rnp} · BARO ${ACTIVE.decisionAltFt} ft checked.`;
       } else {
+        n.label = 'NAVIGATION RECEIVERS';
+        n.title = 'Navigation receivers';
         n.expect = `${ACTIVE.kindLabel} ${ACTIVE.freq} · CRS ${String(ACTIVE.crs).padStart(3, '0')}`;
         n.focusExpect = `Active ${ACTIVE.freq} · CRS ${String(ACTIVE.crs).padStart(3, '0')}`;
         n.instruction = `Transfer ${ACTIVE.freq} to the active NAV receiver and rotate CRS to ${String(ACTIVE.crs).padStart(3, '0')} for ${ACTIVE.title}.`;
@@ -328,7 +338,7 @@
     const st = ACTIVE.start || { hdg: 64, mcpAlt: 4000, vs: -1200 };
     return {
       baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: targetQnh(), prevFo: targetQnh() },
-      nav: { active: '113.60', standby: ACTIVE.hasLoc ? activeFreq() : '109.75', crs: ACTIVE && ACTIVE.isRnp ? activeCrs() : 80 },
+      nav: { verified: false, anpNm: ACTIVE.isRnp ? 0.05 : null, active: '113.60', standby: ACTIVE.hasLoc ? activeFreq() : '109.75', crs: ACTIVE && ACTIVE.isRnp ? activeCrs() : 80 },
       autobrake: 'OFF',
       brakeDisarmed: false,
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
@@ -386,27 +396,30 @@
     phase: 'air', onGround: false, touchdown: null, overrun: false,
     groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
     atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
-    decisionShown: false, vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
+    decisionShown: false, missed: false, drillEnd: false, baroFinal: false, gates: [], vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
   };
 
   function resetSim() {
     const st = ACTIVE.start || { x: 0, y: 0, altFt: 5100, ias: 210, hdg: 64, vs: -1200, mcpAlt: 4000, wp: 0, dist: 3.4 };
     const startDme = ACTIVE.isRnp ? Math.hypot(st.x, st.y) : Math.hypot(st.x - EHO_REF.x, st.y - EHO_REF.y);
-    const startTas = ACTIVE.legacy ? 226 : st.ias * (1 + st.altFt * 0.0000151);
-    const startGs = ACTIVE.legacy ? 238 : windGroundForTrack(st.hdg, startTas).gs;
+    const startAlt = trueAtQnh(st.altFt);
+    const startTas = ACTIVE.legacy ? 226 : st.ias * (1 + startAlt * 0.0000151);
+    sim.t = 0;
+    const initial = ACTIVE.legacy ? { gs: 238, hdg: st.hdg } : windGroundForTrack(st.hdg, startTas);
+    if (!ACTIVE.legacy) state.mcp.hdg = mod(Math.round(initial.hdg), 360);
     Object.assign(sim, {
-      t: 0, x: st.x, y: st.y, alt: st.altFt, ias: st.ias, iasRate: 0,
-      hdg: st.hdg, roll: 0, pitch: 0.9, vs: st.vs, gs: startGs, tas: startTas, track: st.hdg,
+      t: 0, x: st.x, y: st.y, alt: startAlt, ias: st.ias, iasRate: 0,
+      hdg: initial.hdg, roll: 0, pitch: 0.9, vs: st.vs, gs: initial.gs, tas: startTas, track: st.hdg,
       n1: 42.6, manualN1: 42.6, fmcSpeed: 210, activeWp: st.wp,
       nextDist: st.dist, dme: startDme, locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
-      vnavPathAlt: st.altFt, vnavSlope: 0, vnavDots: 0, prevWpDist: null, wpApproaching: false,
+      vnavPathAlt: startAlt, vnavSlope: 0, vnavDots: 0, prevWpDist: null, wpApproaching: false,
       cmdVs: st.vs, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
       modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
       modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
       phase: 'air', onGround: false, touchdown: null, overrun: false,
       groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
       atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
-      decisionShown: false, vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
+      decisionShown: false, missed: false, drillEnd: false, baroFinal: false, gates: [], vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
     });
   }
 
@@ -788,9 +801,23 @@
     return (Math.asin(clamp(vsFpm / denom, -0.9, 0.9)) * 180) / Math.PI;
   }
 
+  // Constant temperature departure in the low-level column above EHEH.
+  // A colder column compresses true height for the same barometric reading.
+  const FIELD_ELEV_FT = 74;
+  function temperatureRatio() {
+    return (273.15 + (ACTIVE.weather.tempC ?? 15)) / 288.15;
+  }
+
+  function baroOffset() {
+    return ((state.baro.captStd ? 1013 : state.baro.capt) - targetQnh()) * 30;
+  }
+
+  function trueAtQnh(altFt) {
+    return FIELD_ELEV_FT + (altFt - FIELD_ELEV_FT) * temperatureRatio();
+  }
+
   function indicatedAltFt() {
-    const baro = state.baro.captStd ? 1013 : state.baro.capt;
-    return sim.alt + (baro - targetQnh()) * 30;
+    return FIELD_ELEV_FT + (sim.alt - FIELD_ELEV_FT) / temperatureRatio() + baroOffset();
   }
 
   function ilsSignalValid() {
@@ -799,6 +826,12 @@
 
   function ilsApproachConfigured() {
     return ilsSignalValid() && state.nav.crs === activeCrs();
+  }
+
+  function rnpReady(s) {
+    return CHECKS.baro(s) && ACTIVE.gpsUpdate && s.nav.anpNm <= ACTIVE.rnpNm &&
+      s.efis.minsMode === 'BARO' && s.efis.minsActive && s.efis.minsBaro === ACTIVE.decisionAltFt &&
+      (ACTIVE.minTempC == null || ACTIVE.weather.tempC >= ACTIVE.minTempC);
   }
 
   function selectedMinimum() {
@@ -1084,6 +1117,12 @@
   }
 
   function activeNextWaypoint() {
+    if (sim.missed) {
+      // The map shows the published straight segment. HDG SEL is still flying.
+      const id = ACTIVE.runway.missedFix;
+      const pos = RUNWAY.fromRunway(ACTIVE.runway.missedFromThrNm, 0);
+      return { wp: { id, name: id, pos }, dist: Math.hypot(pos.x - sim.x, pos.y - sim.y) };
+    }
     const wp = ROUTE_POINTS[sim.activeWp];
     if (!wp) return null;
     const dist = Math.hypot(wp.pos.x - sim.x, wp.pos.y - sim.y);
@@ -1137,10 +1176,11 @@
     dom.ndFreq.textContent = signal ? n.active : (ACTIVE.isRnp ? '' : (appMode ? '---' : n.active));
     dom.ndDme.textContent = signal || ACTIVE.isRnp ? sim.dme.toFixed(1) : '---';
     dom.ndProc.textContent = signal ? ACTIVE.short : (appMode && !ACTIVE.isRnp ? '---' : ACTIVE.isRnp ? 'RNP Y' : ACTIVE.transitionName);
+    if (sim.missed) dom.ndProc.textContent = 'MISSED';
     dom.ndHdgTop.innerHTML = appMode
       ? `HDG ${pad(mod(Math.round(hdg), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`
       : `TRK ${pad(mod(Math.round(trk), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`;
-    dom.ndWind.textContent = `${activeWindDir()}°/${activeWindSpd()}`;
+    dom.ndWind.textContent = `${activeWindDir()}°/${Math.round(activeWindSpd())}`;
     // Wind arrow points downwind relative to the map reference (track-up MAP / heading-up APP).
     const windToRel = mod(activeWindDir() + 180 - refHdg, 360);
     if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windToRel - 45).toFixed(1)} 56 23)`);
@@ -1155,6 +1195,17 @@
       dom.ndRnpLabel.style.display = showRnp ? '' : 'none';
       if (showRnp) dom.ndRnpLabel.textContent = `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}`;
     }
+    const accuracy = document.getElementById('ndAnp');
+    const path = document.getElementById('ndPathError');
+    const valid = state.nav.anpNm <= ACTIVE.rnpNm;
+    accuracy.textContent = ACTIVE.isRnp ? `ANP ${state.nav.anpNm.toFixed(2)}${valid ? '' : ' UNABLE RNP'}` : '';
+    accuracy.setAttribute('fill', valid ? '#50ff9a' : '#ffbd5e');
+    const final = ACTIVE.isRnp && !sim.missed && ROUTE_POINTS[sim.activeWp]?.runway && sim.phase === 'air';
+    const vertical = Math.round(indicatedAltFt() - sim.ilsPathAlt);
+    const baro = ACTIVE.rnp === 'LNAV/VNAV';
+    path.textContent = final ? `XTK ${Math.abs(sim.runwayCrossNm).toFixed(2)}${sim.runwayCrossNm < 0 ? 'L' : 'R'}` +
+      (baro ? `  VDEV ${vertical > 0 ? '+' : ''}${vertical} FT` : '') : '';
+    path.setAttribute('fill', Math.abs(sim.runwayCrossNm) > 0.15 || (baro && Math.abs(vertical) > 75) ? '#ffbd5e' : '#f2f2f2');
     if (dom.ndNext) dom.ndNext.style.display = 'none';
 
     if (appMode) {
@@ -1227,14 +1278,17 @@
     const routePts = [];
     const activeIdx = next ? ROUTE_POINTS.findIndex((wp) => wp.id === activeId) : -1;
     if (next) {
-      // Start the active route at ownship; passed legs are removed from the map.
-      routePts.push(`${ND_CX},${ND_CY}`);
+      // Show the actual final leg so lateral drift is visible on the map.
+      if (sim.missed || (ACTIVE.isRnp && next.wp.runway)) {
+        const start = project(sim.missed ? ACTIVE.runwayTHR : ROUTE_POINTS[sim.activeWp - 1].pos);
+        routePts.push(`${start.x.toFixed(1)},${start.y.toFixed(1)}`);
+      } else routePts.push(`${ND_CX},${ND_CY}`);
       const ap = project(next.wp.pos);
       routePts.push(`${ap.x.toFixed(1)},${ap.y.toFixed(1)}`);
     }
     ROUTE_POINTS.forEach((wp, idx) => {
       const g = dom.wpGroups && dom.wpGroups[wp.id];
-      const future = next && idx > activeIdx;
+      const future = next && !sim.missed && idx > activeIdx;
       const s = project(wp.pos);
       const onMap = s.x > 10 && s.x < 236 && s.y > 22 && s.y < 316;
       const declutter = range >= 40;
@@ -1471,9 +1525,9 @@
     return mod(target - current + 180, 360) - 180;
   }
 
-  function windVec() {
+  function windVec(t) {
     const toTrue = ((activeWindDir() + VAR_DEG + 180) * Math.PI) / 180;
-    return { e: Math.sin(toTrue) * activeWindSpd(), n: Math.cos(toTrue) * activeWindSpd() };
+    return { e: Math.sin(toTrue) * activeWindSpd(t), n: Math.cos(toTrue) * activeWindSpd(t) };
   }
 
   // ISA density (troposphere) used by the thrust and drag model.
@@ -1548,8 +1602,7 @@
   }
 
   function selectedAltTrue() {
-    const baro = state.baro.captStd ? 1013 : state.baro.capt;
-    return state.mcp.alt - (baro - targetQnh()) * 30;
+    return trueAtQnh(state.mcp.alt - baroOffset());
   }
 
   function updateIlsGeometry() {
@@ -1631,14 +1684,28 @@
       pathAlt = ROUTE_POINTS[fafIdx].altFt;
       slope = 0;
     }
+    // The altimeter setting can move the aircraft off the true geometric
+    // profile while the barometric path indication remains centred.
+    const baroLeg = ACTIVE.rnp === 'LNAV/VNAV' && (next.faf || next.runway);
+    pathAlt = trueAtQnh(pathAlt - (baroLeg ? baroOffset() : 0));
+    slope *= temperatureRatio();
+    const rawPath = pathAlt;
     const mcpTrue = selectedAltTrue();
+    // Trainer final-descent latch. Permit the initial missed altitude to be
+    // selected after descending 300 ft below the FAF in VNAV PTH.
+    if (!baroLeg || !next.runway || state.mcp.modes.pitchMode !== 'VNAV PTH' || sim.missed) {
+      sim.baroFinal = false;
+    } else if (indicatedAltFt() < 1700 && sim.vs < 0 && state.mcp.alt < ACTIVE.decisionAltFt &&
+               Math.abs(sim.alt - rawPath) < 75) {
+      sim.baroFinal = true;
+    }
     // A climbing/descending VNAV path is constrained by the selected MCP
     // altitude: once the path would cross the MCP altitude, VNAV levels there
     // (VNAV ALT) instead of following the path through the selected altitude.
     if (state.mcp.modes.pitchMode === 'VNAV ALT') {
       pathAlt = mcpTrue;
       slope = 0;
-    } else if (slope < 0 && pathAlt < mcpTrue) {
+    } else if (!sim.baroFinal && slope < 0 && pathAlt < mcpTrue) {
       pathAlt = mcpTrue;
       slope = 0;
     } else if (slope > 0 && pathAlt > mcpTrue) {
@@ -1647,7 +1714,7 @@
     }
     sim.vnavPathAlt = pathAlt;
     sim.vnavSlope = slope;
-    sim.vnavDots = (sim.alt - pathAlt) / 120;
+    sim.vnavDots = (sim.alt - (baroLeg ? rawPath : pathAlt)) / 120;
   }
 
   function headingForTrackTrue(trackTrueDeg) {
@@ -1861,7 +1928,7 @@
       }
     }
     if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD') {
-      if (absDiff <= 25 && Math.abs(sim.vs) <= 120) {
+      if (!sim.baroFinal && absDiff <= 25 && Math.abs(sim.vs) <= 120) {
         md.pitchMode = 'VNAV ALT';
         md.altHoldAlt = selTrue;
         md.vnavAltMCP = m.alt;
@@ -2081,7 +2148,7 @@
     // terminal area -> 151 with landing flaps. Legacy lesson speed is untouched.
     if (!ACTIVE.legacy && m.at && (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT')) {
       const distThr = Math.hypot(sim.x, sim.y);
-      if (landingFlapsSet()) sim.fmcSpeed = 151;
+      if (landingFlapsSet()) sim.fmcSpeed = vrefFor(state.flaps) + 5;
       else if (distThr <= 14 || flapDisplayValue() >= 10 || (ACTIVE.random && ACTIVE.start && ACTIVE.start.altFt <= 3500)) sim.fmcSpeed = 180;
       else sim.fmcSpeed = 210;
     }
@@ -2209,7 +2276,10 @@
     const accelMps2 = (thrustFromN1(sim.n1, sim.alt) - dragForceN(sim.ias, sim.alt) - weightN * flightPathSin(sim.vs, sim.gs)) / AIRCRAFT_WEIGHT_KG;
     const iasRate = clamp(accelMps2 / 0.514444, -4, 4);
     sim.iasRate += (iasRate - sim.iasRate) * Math.min(1, 2.5 * s);
-    sim.ias = clamp(sim.ias + iasRate * s, 90, 340);
+    // A changing headwind changes airspeed before thrust can compensate.
+    const gustDelta = (activeWindSpd() - activeWindSpd(sim.t - s)) *
+      Math.cos((activeWindDir() - sim.hdg) * Math.PI / 180);
+    sim.ias = clamp(sim.ias + iasRate * s + gustDelta, 90, 340);
 
     // Air data, wind and ground position.
     sim.tas = sim.ias * (1 + sim.alt * 0.0000151);
@@ -2236,6 +2306,18 @@
     updateAltitudeAlert();
     const trk = RUNWAY.toRunway(sim.x, sim.y);
     const surface = RUNWAY.surfaceElevFt(trk.alongNm);
+    if (!sim.missed && sim.ilsAlong > 0 && sim.ilsAlong <= 5.9 && sim.vs < 0) {
+      const height = sim.alt - surface;
+      for (const gate of [1000, 500]) {
+        if (height <= gate && height - sim.vs * s / 60 > gate && !sim.gates.some(g => g.gate === gate)) {
+          sim.gates.push({
+            gate, ias: Math.round(sim.ias), vs: Math.round(sim.vs), xtk: sim.runwayCrossNm,
+            gear: CHECKS.gear(state), flaps: flapDisplayValue(), qnh: CHECKS.baro(state),
+            modes: [md.rollMode, md.pitchMode].filter(Boolean).join(' / ')
+          });
+        }
+      }
+    }
     if (sim.alt <= surface + 0.5 && sim.vs <= 0) handleTouchdown(trk);
   }
 
@@ -2373,7 +2455,7 @@
     e.minsAck = false;
     updateMinsState();
     sound.click();
-    renderAll();
+    handleChange();
   }
 
   function setMinsValue(value) {
@@ -2384,8 +2466,7 @@
     e.minsActive = true;
     e.minsAck = false;
     updateMinsState();
-    renderEFIS();
-    renderPFD();
+    handleChange();
   }
 
   function pushMinsKnob() {
@@ -2400,7 +2481,7 @@
     }
     updateMinsState();
     sound.click();
-    renderAll();
+    handleChange();
   }
 
   function setNdRangeIndex(idx) {
@@ -2729,7 +2810,7 @@
     if (ACTIVE.legacy) return 'Tip: use the mouse wheel or drag on any knob. Arrow keys work when a control is focused.';
     if (ACTIVE.isIls) return 'ILS: set MCP altitude 2000 before the IF, arm APP and capture G/S. For V/S, set MCP speed/altitude then push V/S.';
     if (ACTIVE.isLoc) return 'LOC: VNAV holds 2000 after FAF. Set MCP speed and the next chart altitude, then push V/S for the step and MDA.';
-    if (ACTIVE.rnp === 'LNAV/VNAV') return 'RNP LNAV/VNAV: simulator controls — set MCP altitude below DA (short-final preset uses 0), keep LNAV + VNAV PTH. Managed speed 210→180→151 with flaps 30; push V/S with MCP SPD to take over.';
+    if (ACTIVE.rnp === 'LNAV/VNAV') return 'RNP LNAV/VNAV · Select 300 ft for final descent. Once established below 1,700 ft in VNAV PTH, reset 2,000 ft for the missed approach. Monitor BARO DA.';
     return 'RNP LNAV: VNAV does not descend past FAF. Set MCP speed and chart altitude, then push V/S to descend to MDA.';
   }
 
@@ -2808,7 +2889,7 @@
     const panel = dom.flightPanel;
     if (!panel) return;
     const mobile = mobileLayout.matches;
-    const show = !!(sim.shortFinalMode || sim.touchdown || sim.phase !== 'air');
+    const show = !!(sim.missed || sim.shortFinalMode || sim.touchdown || sim.phase !== 'air');
     panel.hidden = !show;
     if (!show) {
       flightPanelOpen = false;
@@ -2840,7 +2921,7 @@
     const trk = RUNWAY.toRunway(sim.x, sim.y);
     const ra = Math.max(0, Math.round(runwayRa()));
     const remainingFt = (RUNWAY.ldaNm - trk.alongNm) * Runway.FT_PER_NM;
-    let title = 'SHORT FINAL';
+    let title = sim.missed ? 'INITIAL MISSED' : 'SHORT FINAL';
     if (sim.phase === 'rollout') title = sim.touchdown && sim.touchdown.success ? 'ROLLOUT' : 'ROLLOUT · NOT SUCCESSFUL';
     else if (sim.phase === 'stopped') title = sim.touchdown && sim.touchdown.success ? 'STOPPED ON RUNWAY' : 'LANDED · NOT SUCCESSFUL';
     else if (sim.phase === 'overrun') title = 'RUNWAY OVERRUN';
@@ -2883,7 +2964,7 @@
       dom.fpStats.hidden = true;
       dom.fpStats.innerHTML = '';
     }
-    dom.landingRestart.hidden = !td;
+    dom.landingRestart.hidden = !td && !sim.missed && !sim.drillEnd;
   }
 
   function drawOutside() {
@@ -2932,6 +3013,12 @@
       text = it ? `Landing verification — ${it.title}` : 'Landing verification';
     }
     if (state.mcp.modes.pitchMode === 'VNAV ALT' && sim.t < (sim.vnavAltHintUntil || 0)) text += ' · Set a lower MCP altitude to continue VNAV descent';
+    if (sim.missed) {
+      text = `Initial missed · ${sim.vs > 0 && state.gear.handle === 'down' ? 'Positive climb · select gear UP' : 'Monitor track ' + pad(ACTIVE.crs, 3) + '° · 2,000 ft'}`;
+      if (!CHECKS.baro(state)) text = `Initial missed · CHECK QNH ${targetQnh()} hPa`;
+    }
+    else if (sim.baroFinal && state.mcp.alt !== 2000) text = 'VNAV PTH · reset missed approach altitude to 2,000 ft';
+    if (sim.drillEnd) text = 'Drill ended · restart final or reset';
     dom.captionText.textContent = paused ? `Paused — ${text}` : text;
   }
 
@@ -2952,6 +3039,18 @@
      Guided flow changes, verification, completion
      ------------------------------------------------------------------------ */
   function handleChange() {
+    if (ACTIVE.isRnp && !rnpReady(state)) {
+      state.nav.verified = false;
+      if (guided.mode === 'guided' && guided.phase === 'landing') {
+        cancelFinish();
+        guided.phase = 'approach';
+        closeModal();
+        guided.finished = false;
+        guided.verified = {};
+        guided.focusId = 'nav';
+        startTimer();
+      }
+    }
     if (guided.mode === 'free') {
       renderAll();
       return;
@@ -3098,6 +3197,11 @@
   }
 
   function setPaused(next) {
+    if (!next && sim.drillEnd) {
+      const dlg = document.getElementById('decisionDialog');
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
     if (paused === next) return;
     if (next) {
       paused = true;
@@ -3190,7 +3294,16 @@
     const s = freshState();
     const q = targetQnh();
     s.baro = { capt: q, fo: q, captStd: false, foStd: false, prevCapt: q, prevFo: q };
-    s.nav = { active: ACTIVE.hasLoc ? activeFreq() : '113.60', standby: '113.60', crs: activeCrs() };
+    if (ACTIVE.hasLoc) {
+      s.nav.active = activeFreq();
+      s.nav.standby = '113.60';
+    } else {
+      s.nav.verified = true;
+      s.efis.minsActive = true;
+      s.efis.minsMode = 'BARO';
+      s.efis.minsBaro = ACTIVE.decisionAltFt;
+    }
+    s.nav.crs = activeCrs();
     s.autobrake = '3';
     s.gear = { handle: 'down', position: 'down', transit: null, timer: 0 };
     s.flaps = 30;
@@ -3200,7 +3313,7 @@
     s.lights = { left: true, right: true };
     s.transponder = 'TA/RA';
     s.mcp.spd = 151; // VREF30 146 + 5
-    s.mcp.alt = ACTIVE.isRnp && ACTIVE.rnp === 'LNAV/VNAV' ? 0 : 2000;
+    s.mcp.alt = 2000;
     s.mcp.at = true;
     const base = {
       atMode: 'MCP SPD', cmdA: true, cmdB: false, cws: false, cwsSide: null,
@@ -3246,11 +3359,12 @@
     resetSim();
     const alongNm = -2.0; // 2 NM before the displaced threshold
     const pos = RUNWAY.fromRunway(alongNm, 0);
-    const alt = RUNWAY.pathAltFt(alongNm);
+    const path = RUNWAY.pathAltFt(alongNm);
+    const alt = ACTIVE.isIls ? path : trueAtQnh(path);
     const ias = 151;
     const tas = ias * (1 + alt * 0.0000151);
     const tri = windGroundForTrack(activeCrs(), tas);
-    const vs = -tri.gs * 5.307;
+    const vs = -tri.gs * 5.307 * (ACTIVE.isIls ? 1 : temperatureRatio());
     sim.x = pos.x; sim.y = pos.y; sim.alt = alt;
     sim.ias = ias; sim.tas = tas; sim.gs = tri.gs; sim.track = activeCrs();
     sim.hdg = tri.hdg; sim.roll = 0; sim.vs = vs;
@@ -3260,6 +3374,7 @@
     sim.activeWp = ROUTE_POINTS.length - 1;
     sim.prevWpDist = null;
     sim.shortFinalMode = true;
+    sim.baroFinal = ACTIVE.rnp === 'LNAV/VNAV';
     sim.phase = 'air';
     sim.onGround = false;
     sim.touchdown = null;
@@ -3519,13 +3634,20 @@
         ? 'LOC only. Use VOR/LOC for lateral guidance. VNAV holds 2,000 ft after the FAF. Select V/S for descent and monitor the step-down fix.'
         : v.id === 'LNAV'
           ? 'Use GNSS LNAV for lateral guidance. VNAV holds 2,000 ft after the FAF. Select V/S for the final descent to the practice MDA.'
-          : 'Use LNAV and VNAV PTH for the 3° final. The simulator needs an MCP altitude below the practice DA to follow the path. ILS and autoland are unavailable.';
+          : 'Trainer setup · LNAV and VNAV PTH for the 3° final. Select 300 ft for final descent, then reset 2,000 ft once established below 1,700 ft. Short final starts with 2,000 ft set.';
     const prev = document.getElementById('weatherPreview');
     if (prev) prev.innerHTML =
       `QNH <b>${w.qnh} hPa</b> · wind <b>${String(w.windDir).padStart(3,'0')}°/${w.windSpd} kt MAG</b> · headwind <b>${w.headwindKt} kt</b> · crosswind <b>${Math.abs(w.crosswindKt)} kt ${w.crosswindKt >= 0 ? 'R' : 'L'}</b><br>` +
       `Ceiling <b>${w.ceilingFt} ft AGL</b> · visibility <b>${w.visKm} km</b> · start fix <b>${first}</b> · course/navaid <b>${String(EHEHApproaches.RUNWAYS[p.runway].crs).padStart(3,'0') + '° / ' + (v.kind === 'RNP' ? 'GNSS' : EHEHApproaches.RUNWAYS[p.runway].loc + ' 109.75')}</b>`;
     const cap = document.getElementById('approachCapabilities');
-    if (cap) cap.textContent = guidance;
+    const cold = v.id === 'RNP' && w.tempC < -20;
+    document.getElementById('navDrill').hidden = v.kind !== 'RNP';
+    document.getElementById('startApproach').disabled = cold;
+    cap.classList.toggle('caution', cold);
+    cap.textContent = cold ? 'Baro-VNAV unavailable below the chart limit of −20°C. Change the weather or select a different exercise.' :
+      guidance + (v.kind === 'RNP' ? ` · Practice BARO ${v.id === 'RNP' ? 'DA' : 'MDA'} ${EHEHApproaches.decisionAlt(p.runway, p.variant)} ft` : '');
+    if (prev) prev.innerHTML += ` · OAT <b>${w.tempC}°C</b>` +
+      (w.gustKt > w.windSpd ? ` · gusts <b>${w.gustKt} kt</b>` : '');
   }
 
   function populateTransitions(selectedId) {
@@ -3541,6 +3663,8 @@
   function openApproachDialog() {
     const dlg = document.getElementById('approachDialog');
     if (!dlg) return;
+    document.getElementById('selWeather').value = 'random';
+    document.getElementById('selNavFault').value = '';
     draftApproach = {
       runway: ACTIVE.runwayId,
       variant: ACTIVE.variantDef.id,
@@ -3562,7 +3686,7 @@
 
   function rerollDraftWeather() {
     if (!draftApproach) return;
-    draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
+    draftApproach.weather = EHEHApproaches.exerciseWeather(draftApproach.runway, draftApproach.variant, document.getElementById('selWeather').value, draftApproach.weather);
     draftWeatherPreview(draftApproach);
   }
 
@@ -3576,40 +3700,174 @@
     openTrainerDialog(dlg);
   }
 
-  function checkDecisionPoint() {
-    if (!ACTIVE || ACTIVE.isIls || paused || sim.phase !== 'air' || sim.decisionShown) return;
-    const indAlt = indicatedAltFt();
-    if (indAlt > ACTIVE.decisionAltFt + 2 || sim.runwayAlongNm > 0.1 || sim.runwayAlongNm < -3.6 || Math.abs(sim.runwayCrossNm) > 0.45 || sim.vs > 30) return;
+  function reviewRnp() {
+    if (!ACTIVE.isRnp) return;
+    const a = ACTIVE;
+    const e = state.efis;
+    const mins = e.minsActive ? `${e.minsMode} ${selectedMinimum()} ft` : 'MINS unset';
+    const ok = rnpReady(state);
+    const baro = a.rnp === 'LNAV/VNAV';
+    const navOk = a.gpsUpdate && state.nav.anpNm <= a.rnpNm;
+    document.getElementById('rnpReview').innerHTML = `
+      <p><strong>${a.title} · ${a.transitionName}</strong> · AIRAC 13/2026</p>
+      <p>${ROUTE_POINTS.map(q => q.name).join(' → ')}</p>
+      <div class="decision-checks">
+        <span>FAF <strong>${a.faf} · 2,000 ft</strong> · ${pad(a.crs, 3)}° MAG · 5.9 NM to THR<br>
+          Final modes <strong>LNAV · ${baro ? 'VNAV PTH' : 'V/S'}</strong> · ${baro ? '3° Baro-VNAV' : 'Monitor descent profile to MDA'}</span>
+        <span class="${navOk ? 'ok' : 'bad'}">GPS UPDATE ${a.gpsUpdate ? 'ON' : 'OFF'} · ANP ${state.nav.anpNm.toFixed(2)} NM / RNP ${a.rnpNm} NM</span>
+        <span class="${CHECKS.baro(state) ? 'ok' : 'bad'}">Local QNH ${targetQnh()} hPa · CAPT + linked F/O ${state.baro.captStd ? 'STD' : state.baro.capt}
+          ${baro ? `<br>OAT ${a.weather.tempC}°C · chart minimum ${a.minTempC}°C` : ''}</span>
+        <span class="${e.minsMode === 'BARO' && e.minsActive && selectedMinimum() === a.decisionAltFt ? 'ok' : 'bad'}">Practice ${a.decisionLabel} · set BARO ${a.decisionAltFt} ft on MINS<br>Selected · ${mins}</span>
+      </div>
+      <p>${a.missed}</p>
+      <p>${ok ? 'Confirm the loaded procedure, constraints, guidance and missed approach against the plate.' : 'Resolve the amber items before verification. An accuracy alert requires discontinuing this drill.'}</p>`;
+    document.getElementById('verifyRnp').disabled = !ok || sim.missed || !!sim.drillEnd;
+    document.getElementById('rnpMissed').hidden = sim.missed || !!sim.drillEnd || sim.phase !== 'air' ||
+      !ROUTE_POINTS[sim.activeWp]?.runway || indicatedAltFt() > 1900;
+    openTrainerDialog(document.getElementById('rnpDialog'));
+  }
+
+  // This is a simulator MCP preset, not Boeing TO/GA logic. Keep real spool,
+  // flight dynamics, flap transit, gear and selected-altitude capture active.
+  function flyInitialMissed() {
+    const m = state.mcp;
+    const heading = windGroundForTrack(ACTIVE.crs, sim.tas).hdg;
+    Object.assign(m, { hdg: mod(Math.round(heading), 360), spd: 165, alt: 2000, vs: 1600, at: true });
+    Object.assign(m.modes, freshState().mcp.modes);
+    sim.missed = true;
+    sim.baroFinal = false;
     sim.decisionShown = true;
-    paused = true;
-    pauseTimer();
-    renderPauseBtn();
-    renderCaption();
-    const aligned = ACTIVE.isLoc ? Math.abs(sim.locDots) <= 1 : Math.abs(sim.runwayCrossNm) <= 0.12;
-    const gearOk = state.gear.position === 'down' && state.gear.handle === 'down';
-    const flapOk = landingFlapsSet();
+    sim.shortFinalMode = false;
+    sim.missedStart = sim.t;
+    sim.lowestMissedAlt = sim.alt;
+    state.efis.ndMode = 'MAP';
+    closeModal();
+    if (guided.mode === 'guided') {
+      cancelFinish();
+      pauseTimer();
+      guided.mode = 'free';
+      guided.freeSnapshot = null;
+    }
+    state.speedbrake = 'OFF';
+    state.autobrake = 'OFF';
+    if (state.flaps > 15) setFlaps(15);
+    closeTrainerDialog(document.getElementById('decisionDialog'));
+    setPaused(false);
+    syncModeButtons();
+    renderAll();
+    toast('<b>Initial missed</b> · Trainer MCP preset. Monitor climb, then select gear UP.', 'info', 6000);
+  }
+
+  function finishDrill(reason) {
+    sim.drillEnd = reason;
+    setPaused(true);
     const dlg = document.getElementById('decisionDialog');
-    const content = document.getElementById('decisionContent');
-    const title = document.getElementById('decisionTitle');
-    if (title) title.textContent = `${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft · ${ACTIVE.title}`;
-    const baroSet = state.baro.captStd ? 1013 : state.baro.capt;
-    const qnhMismatch = baroSet !== targetQnh();
-    if (content) content.innerHTML =
-      `<p class="dialog-note">Simulation paused at indicated ${Math.round(indAlt)} ft, reference ${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft (rounded-up Cat C OCA ${ACTIVE.ocaFt} ft / OCH ${ACTIVE.ochFt} ft). Practice only — not operational minima.</p>` +
-      (qnhMismatch ? `<p class="dialog-note" style="color:#ffcc80">QNH mismatch warning: altimeter set ${baroSet}, simulator weather QNH ${targetQnh()} hPa.</p>` : '') +
-      `<div class="decision-checks">` +
-      `<span class="${aligned ? 'ok' : 'bad'}">${aligned ? '✓' : '✕'} Final alignment ${ACTIVE.isLoc ? 'localizer' : 'course'} ${aligned ? 'within tolerance' : 'outside tolerance'}</span>` +
-      `<span class="${gearOk ? 'ok' : 'bad'}">${gearOk ? '✓' : '✕'} Landing gear ${gearOk ? 'down' : 'not down'}</span>` +
-      `<span class="${flapOk ? 'ok' : 'bad'}">${flapOk ? '✓' : '✕'} Flaps 30/40 ${flapOk ? 'settled' : 'not set'}</span>` +
-      `<span class="ok">✓ ${ACTIVE.kindLabel}: no autoland or FLARE required</span></div>` +
-      `<p><b>Missed approach:</b> ${ACTIVE.missed}</p>`;
-    if (dlg && !dlg.open) dlg.showModal();
+    document.getElementById('decisionTitle').textContent = 'Exercise complete';
+    document.getElementById('decisionView').hidden = true;
+    document.getElementById('decisionMissed').hidden = true;
+    document.getElementById('decisionContinue').hidden = true;
+    document.getElementById('decisionClose').hidden = false;
+    document.getElementById('decisionContent').innerHTML = `<p>${reason}</p><p>${ACTIVE.missed}</p>`;
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function checkDecisionPoint() {
+    if (!ACTIVE || paused || sim.phase !== 'air' || sim.drillEnd) return;
+    if (sim.missed) {
+      sim.lowestMissedAlt = Math.min(sim.lowestMissedAlt, sim.alt);
+      if (sim.runwayAlongNm >= ACTIVE.runway.missedFromThrNm || sim.t - sim.missedStart >= 180) {
+        const fix = ACTIVE.runway.missedFix;
+        const deviation = Math.abs(sim.runwayCrossNm);
+        const reached = sim.runwayAlongNm >= ACTIVE.runway.missedFromThrNm;
+        finishDrill(`Initial missed · ${reached ? 'abeam ' + fix : 'time limit before ' + fix}. Indicated ${Math.round(indicatedAltFt())} ft (target 2,000 ft), cross-track ${deviation.toFixed(2)} NM, lowest true altitude ${Math.round(sim.lowestMissedAlt)} ft, gear ${state.gear.position}, flaps ${flapsLabel(flapDisplayValue())}. The simulator stops before the turn.`);
+      }
+      return;
+    }
+    if (sim.decisionShown || (ACTIVE.isIls && !['fog', 'marginal'].includes(ACTIVE.weather.preset))) return;
+    const indAlt = indicatedAltFt();
+    if (sim.runwayAlongNm > 0.1 || sim.runwayAlongNm < -3.6 || sim.vs > 30) return;
+    // Outbound transitions can cross the extended threshold line miles away.
+    if (!ROUTE_POINTS[sim.activeWp]?.runway && Math.abs(sim.runwayCrossNm) > 0.45) return;
+    const atMap = sim.runwayAlongNm >= 0 && ROUTE_POINTS[sim.activeWp]?.runway;
+    const fault = ACTIVE.navFault === 'anp' && sim.ilsAlong <= 1.6;
+    if (!fault && !atMap && indAlt > ACTIVE.decisionAltFt + 2 && runwayRa() > 100) return;
+    sim.decisionShown = true;
+    setPaused(true);
+    if (fault) {
+      state.nav.anpNm = 0.45;
+      handleChange();
+      sound.warn();
+    }
+    const a = ACTIVE;
+    const aligned = a.hasLoc ? Math.abs(sim.locDots) <= 1 : Math.abs(sim.runwayCrossNm) <= 0.15;
+    const pathError = Math.round(indAlt - sim.ilsPathAlt);
+    const baro = a.rnp === 'LNAV/VNAV';
+    const gearOk = CHECKS.gear(state);
+    const flapOk = landingFlapsSet();
+    const qnhMismatch = !CHECKS.baro(state);
+    const baroSet = state.baro.captStd ? 'STD' : state.baro.capt;
+    const optics = Runway.weatherOptics(a.weather, runwayRa(), Math.hypot(sim.x, sim.y) * 1852, { light: true });
+    // Coarse exercise cue only. The pilot still needs to identify the scene.
+    const obscured = optics.trans < 0.04 || runwayRa() > a.weather.ceilingFt + 20;
+    const wrongMins = a.isRnp && (!state.efis.minsActive || state.efis.minsMode !== 'BARO' || selectedMinimum() !== a.decisionAltFt);
+    const targetSpeed = vrefFor(state.flaps) + 5;
+    const energyOk = sim.ias >= targetSpeed - 5 && sim.ias <= targetSpeed + 10 && sim.vs >= -1000;
+    const guidanceOk = !a.isRnp || (state.mcp.modes.rollMode === 'LNAV' &&
+      state.mcp.modes.pitchMode === (baro ? 'VNAV PTH' : 'V/S'));
+    const unsafe = fault || atMap || qnhMismatch || wrongMins || obscured || !gearOk || !flapOk || !aligned || !energyOk || !guidanceOk ||
+      (baro && Math.abs(pathError) > 75) || indAlt > a.decisionAltFt + 2;
+    const dlg = document.getElementById('decisionDialog');
+    const view = document.getElementById('decisionView');
+    drawOutside();
+    view.hidden = false;
+    const src = dom.outsideCanvas;
+    view.width = Math.min(640, src.width);
+    view.height = mobileLayout.matches ? src.height : RUNWAY.opts.desktopVisibleHeight;
+    view.getContext('2d').drawImage(src, (src.width - view.width) / 2, 0, view.width, view.height, 0, 0, view.width, view.height);
+    document.getElementById('decisionTitle').textContent = fault ? 'UNABLE RNP · discontinue approach' :
+      `${a.decisionLabel} ${a.decisionAltFt} ft · ${a.title}`;
+    const gates = sim.gates.map(g => `<p><b>${g.gate} ft RA</b> · ${g.ias} kt · ${g.vs} fpm · ${g.modes} · XTK ${Math.abs(g.xtk).toFixed(2)} NM · gear ${g.gear ? 'down' : 'unsafe'} · F${g.flaps}${g.qnh ? '' : ' · CHECK QNH'}</p>`).join('');
+    document.getElementById('decisionContent').innerHTML =
+      `<p>Paused at indicated ${Math.round(indAlt)} ft · RA ${Math.round(runwayRa())} ft. Practice only. ${a.decisionLabel} uses rounded Cat C OCA ${a.ocaFt} ft, not operational minima.</p>` +
+      (atMap ? '<p class="caution">Threshold reached without a visual decision. Discontinue the approach.</p>' : '') +
+      (!guidanceOk ? '<p class="caution">Final guidance modes differ from the selected RNP exercise.</p>' : '') +
+      (fault ? '<p class="caution">Simulated accuracy loss · ANP 0.45 NM exceeds RNP 0.30 NM. GPS updating alone does not ensure accuracy.</p>' : '') +
+      (wrongMins ? `<p class="caution">Practice MINS not set to BARO ${a.decisionAltFt} ft.</p>` : '') +
+      (qnhMismatch ? `<p class="caution">QNH mismatch warning · altimeter ${baroSet}, weather QNH ${targetQnh()} hPa.</p>` : '') +
+      `<div class="decision-checks">
+        <span class="${obscured ? 'bad' : 'ok'}">${obscured ? 'Threshold obscured in this exercise' : 'Identify visual references in the windshield'} · OVC ${a.weather.ceilingFt} ft · ${a.weather.visKm} km</span>
+        <span class="${aligned && (!baro || Math.abs(pathError) <= 75) ? 'ok' : 'bad'}">Final alignment ${aligned ? 'within' : 'outside'} tolerance${baro ? ' · VDEV ' + pathError + ' ft' : ''}</span>
+        <span class="${energyOk ? 'ok' : 'bad'}">IAS ${Math.round(sim.ias)} kt · target ${targetSpeed} kt · V/S ${Math.round(sim.vs)} fpm</span>
+        <span class="${gearOk && flapOk ? 'ok' : 'bad'}">Gear ${gearOk ? 'down' : 'not down'} · flaps ${flapOk ? 'settled' : 'not set'}${a.isIls ? '' : ' · no autoland or FLARE'}</span>
+      </div>
+      ${gates ? `<details><summary>Final approach review · ${sim.gates.map(g => g.gate).join(' / ')} ft RA</summary>${gates}</details>` : ''}
+      <p><b>Missed approach</b> · ${a.missed}</p>
+      <p>Initial missed uses a trainer preset for HDG SEL, V/S, speed and flaps. Check positive climb and raise the gear. No TO/GA simulation.</p>`;
+    const cont = document.getElementById('decisionContinue');
+    cont.hidden = false;
+    cont.disabled = unsafe;
+    cont.textContent = a.isIls ? 'Visual · continue ILS' : 'Visual · end drill';
+    document.getElementById('decisionMissed').hidden = false;
+    document.getElementById('decisionClose').hidden = true;
+    if (!dlg.open) dlg.showModal();
   }
 
   function bindApproachUi() {
     const appDlg = document.getElementById('approachDialog');
     const plateDlg = document.getElementById('plateDialog');
-    [appDlg, plateDlg].forEach(setupDialog);
+    const rnpDlg = document.getElementById('rnpDialog');
+    [appDlg, plateDlg, rnpDlg].forEach(setupDialog);
+    dom.navRnpStatus.addEventListener('click', reviewRnp);
+    document.getElementById('rnpMissed').addEventListener('click', () => {
+      closeTrainerDialog(rnpDlg);
+      flyInitialMissed();
+    });
+    document.getElementById('verifyRnp').addEventListener('click', () => {
+      if (!ACTIVE.isRnp || !rnpReady(state)) return;
+      state.nav.verified = true;
+      closeTrainerDialog(rnpDlg);
+      handleChange();
+    });
     const scheduleApproachChartSync = () => {
       if (approachChartRaf) return;
       approachChartRaf = requestAnimationFrame(() => {
@@ -3652,36 +3910,37 @@
     if (rw) rw.addEventListener('change', () => {
       if (!draftApproach) return;
       draftApproach.runway = rw.value;
-      draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
       populateTransitions(null);
-      draftWeatherPreview(draftApproach);
+      rerollDraftWeather();
     });
     const va = document.getElementById('selVariant');
     if (va) va.addEventListener('change', () => {
       if (!draftApproach) return;
       draftApproach.variant = va.value;
-      draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
       populateTransitions(null);
-      draftWeatherPreview(draftApproach);
+      rerollDraftWeather();
     });
     const tr = document.getElementById('selTransition');
     if (tr) tr.addEventListener('change', () => {
       if (!draftApproach) return;
       draftApproach.transition = tr.value;
-      draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
-      draftWeatherPreview(draftApproach);
+      rerollDraftWeather();
     });
     const st = document.getElementById('selStart');
     if (st) st.addEventListener('change', () => { if (draftApproach) { draftApproach.startMode = st.value; draftWeatherPreview(draftApproach); } });
     const reroll = document.getElementById('rerollWeather');
-    if (reroll) reroll.addEventListener('click', rerollDraftWeather);
+    document.getElementById('selWeather').addEventListener('change', rerollDraftWeather);
+    if (reroll) reroll.addEventListener('click', () => {
+      document.getElementById('selWeather').value = 'random';
+      rerollDraftWeather();
+    });
     const start = document.getElementById('startApproach');
     if (start) start.addEventListener('click', () => {
       if (!draftApproach) return;
       const chosen = {
         runway: draftApproach.runway, variant: draftApproach.variant,
         transition: draftApproach.transition, startMode: draftApproach.startMode,
-        weather: draftApproach.weather
+        navFault: document.getElementById('selNavFault').value, weather: draftApproach.weather
       };
       installScenario(EHEHApproaches.buildScenario(chosen));
       closeTrainerDialog(appDlg);
@@ -3689,17 +3948,17 @@
       if (chosen.startMode === 'short') startShortFinal();
     });
     const dec = document.getElementById('decisionDialog');
-    if (dec) {
-      dec.addEventListener('cancel', (e) => { e.preventDefault(); closeTrainerDialog(dec); paused = false; renderPauseBtn(); renderCaption(); });
-      dec.addEventListener('close', () => {
-        if (guided && guided.mode === 'guided' && !guided.finished) startTimer();
-        renderAll();
-      });
-    }
-    const retry = document.getElementById('decisionRetry');
-    if (retry) retry.addEventListener('click', () => { if (dec) closeTrainerDialog(dec); startShortFinal(); });
-    const cont = document.getElementById('decisionContinue');
-    if (cont) cont.addEventListener('click', () => { if (dec) closeTrainerDialog(dec); paused = false; if (guided && guided.mode === 'guided' && !guided.finished) startTimer(); renderPauseBtn(); renderCaption(); });
+    dec.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      if (sim.drillEnd) dec.close();
+    });
+    document.getElementById('decisionRetry').addEventListener('click', () => { dec.close(); startShortFinal(); });
+    document.getElementById('decisionMissed').addEventListener('click', flyInitialMissed);
+    document.getElementById('decisionClose').addEventListener('click', () => dec.close());
+    document.getElementById('decisionContinue').addEventListener('click', () => {
+      if (ACTIVE.isIls) { dec.close(); setPaused(false); }
+      else finishDrill('Visual references reported. The instrument exercise ends here. Manual landing is outside this simulator.');
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -3936,6 +4195,10 @@
     const ilsTuned = ilsApproachConfigured();
     // Once LOC and G/S are captured, keep APP/LOC tracking locked until NAV retune,
     // or both autopilot disconnect and the FD switch is off.
+    if (sim.missed && ['lnav', 'vnav', 'app', 'vorloc'].includes(key)) {
+      toast('Initial missed · approach guidance unavailable. Use heading and altitude controls.', 'warn');
+      return;
+    }
     if (isApproachLocked() && ['hdgSel', 'lnav', 'vorloc', 'vsMode', 'lvlchg', 'altHld', 'vnav', 'cws', 'cwsB'].includes(key)) {
       sound.warn();
       toast('<b>APP locked</b> — LOC and G/S captured. Retune NAV or disconnect A/P and switch FD off to change modes.', 'warn', 3600);
@@ -4733,6 +4996,7 @@
         return;
       }
       if (!APPROACH_MAP[id]) return;
+      if (id === 'nav' && ACTIVE.isRnp) { reviewRnp(); return; }
       guided.focusId = id;
       sound.click();
       renderAll();

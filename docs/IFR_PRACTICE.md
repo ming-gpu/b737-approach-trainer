@@ -1,0 +1,31 @@
+# Eindhoven IFR practice
+
+Use this offline trainer to rehearse cockpit actions and compare the instruments with the windshield. All clearance, alert, speed and decision settings below describe this simulation. Use current official charts, aircraft manuals and operator procedures for actual operations.
+
+## Three exercises
+
+1. **RNP Y LNAV/VNAV, RWY 21, full procedure, good visibility.** Open Plate and compare the loaded fixes, restrictions, FAF and missed approach with the chart. Set local QNH at the indicated changeover. Select BARO on MINS and dial the practice DA of 360 ft. Select the RNP checklist row or the GNSS block on NAV and verify the approach. Check LNAV and VNAV PTH on the FMA. Manage the cleared altitude down to the 2,000 ft platform. For this simulator select 300 ft approaching the FAF. After establishing descent in VNAV PTH below 1,700 ft, reset the MCP to 2,000 ft. Watch the FMA and compare altitude with distance. Changing QNH or MINS invalidates verification.
+2. **RNP Y, short final, breakout near minimums.** The preset has QNH, BARO minimums and the initial missed altitude set. Compare the indicated path with the PAPI and identify the visual references at the pause. Expand **Final approach review** to see data recorded at each height crossed. Repeat with **Fog**. Choose **Fly initial missed**, verify the climb, select gear up and monitor heading, track and altitude capture. The simulator pauses abeam the turn fix. Brief the remaining turn and hold.
+3. **RNP Y, short final, gusty crosswind, ANP exceeds RNP.** Compare heading and track, IAS and groundspeed. The fault changes simulated ANP from 0.05 to 0.45 NM at 1.6 NM before threshold. GPS updating remains on. The instructor pause disallows a visual continuation. Compare with a normal-accuracy run. To discontinue early, open the GNSS block while established on the last leg below 1,900 ft indicated and select **Fly initial missed**.
+
+For LNAV-only practice, the trainer uses LNAV with selected V/S after the FAF. The MDA exercise ends at the visual decision, or at the threshold if still above the reference. It does not simulate a complete level segment or manual landing. LOC uses the corresponding radio course. The fog and marginal ILS exercises also pause for a decision. Other ILS exercises retain the original autoland exercise.
+
+## Comparison with published material
+
+| Topic | What changed | Scope |
+| --- | --- | --- |
+| RNP Y | Replaced the automatic GNSS check with pilot verification of the loaded route, local QNH, BARO MINS and accuracy. Separated the monitor radio from GNSS on short final. | The exercise keeps the final 0.30 NM requirement selected throughout. ANP is scripted. No satellite geometry, RAIM prediction, independent receivers or CDU simulation. |
+| Baro-VNAV | The final path follows the altimeter setting. A high setting can put the aircraft below the intended true path with the indicated deviation centred. The ILS beam remains geometric. | The height model uses a constant temperature ratio above the 74 ft field and 30 ft/hPa. No automatic cold correction. The −23°C preset blocks the charted LNAV/VNAV exercise below −20°C. Other presets are for comparison only. |
+| Visual cues | Applied exponential attenuation over the slant range, including the fraction in overcast. Each PAPI unit responds to its own sightline. Approach lights extend 892 m on 03 and 869 m on 21. | Approximate daylight optics, flat terrain and solid overcast. The 3° PAPI uses 54 ft MEHT as a reference and estimated unit positions. Tower and building heights are illustrative. No photometric or RVR calibration. |
+| Guidance | Added final cross-track distance, signed vertical deviation for Baro-VNAV and a straight missed segment on MAP. The PFD can show deviation even when the MCP stops descent. | Positive VDEV means above the barometric path. Amber cues use 0.15 NM and 75 ft. ND text, a 300 ft descent selection and the 1,700 ft latch are trainer conventions. |
+| Decision | Added a frozen windshield, gear, flaps, modes, speed, descent rate, QNH and navigation feedback. Samples at 1,000 and 500 ft RA appear only when crossed on final. | Practice DA/MDA rounds Category C OCA up to 10 ft. These values are not operational minima. The visual option also checks modelled threshold light transmission, configuration and alignment. The exercise speed window is VREF through VREF+15 and the descent limit is 1,000 fpm. These checks cannot identify actual visual references or establish landing safety. |
+| Initial missed | Replaced a briefing-only outcome with an optional climb to 2,000 ft on the runway track. The turn fixes lie 4.6 NM beyond THR 03 (EH550) and 3.8 NM beyond THR 21 (EH558). | The preset engages CMD A, MCP SPD 165, wind-corrected HDG SEL and V/S +1,600. It selects flaps 15 from landing flaps and stows speed brakes. The pilot controls the gear and monitors drift. No Boeing TO/GA mode, automatic turn, hold or ATC. |
+
+## Reference basis
+
+- [LVNL EHEH AD 2.14 and 2.22, AIRAC 13/2026](https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/eAIP/EH-AD%202%20EHEH%201-en-GB.html?amdt=show) for lighting, route coding and missed legs.
+- LVNL [RNP Y RWY 03](https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/documents/Root_WePub/Charts/AD/EHEH/EHEH-IAC-03-RNP-Y.pdf) and [RNP Y RWY 21](https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/documents/Root_WePub/Charts/AD/EHEH/EHEH-IAC-21-RNP-Y.pdf) for OCA/H, temperature, final descent and missed approach.
+- [EASA guidance on altimeter setting errors](https://ad.easa.europa.eu/blob/EASA_SIB_2023_03.pdf/SIB_2023-03_1) and [FAA AIM 7-3](https://www.faa.gov/air_traffic/publications/ATpubs/AIM_html/chap7_section_3.html) for pressure and temperature effects.
+- [EASA Air Operations](https://www.easa.europa.eu/en/document-library/easy-access-rules/online-publications/easy-access-rules-air-operations?erules-id=ERULES-1963177438-13098) and [FAA AC 20-138D](https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-138D.pdf) for approach monitoring concepts. The exercise does not model RNP AR.
+
+The public references do not validate MAX-specific FMC software, autopilot mode transitions or any airline SOP. Automated tests check the simulation against its design assumptions.

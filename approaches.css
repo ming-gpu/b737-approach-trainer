@@ -183,3 +183,16 @@
   .trainer-dialog { max-height: calc(100dvh - 16px); overscroll-behavior: contain; }
   .plate-live-frame { height: 55vh; }
 }
+
+#navDrill[hidden] { display: none; }
+.nav-rnp { cursor: pointer; border-color: #527895; text-align: left; }
+.nav-rnp:hover, .nav-rnp:focus-visible { border-color: #ffbd5e; }
+.nav-rnp::after { content: '›'; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); color: #a4cae5; }
+#decisionView { display: block; width: 100%; background: #abb3b9; border-radius: 6px; }
+.decision-dialog .dialog-actions { flex-wrap: wrap; }
+.decision-dialog .btn:disabled, #startApproach:disabled { opacity: .48; cursor: not-allowed; }
+.decision-dialog .decision-checks { font: 500 12px/1.45 var(--ui); }
+.decision-dialog .decision-checks strong { color: #fff; }
+.decision-dialog .caution, .capability-note.caution { color: #ffad86; }
+#decisionView[hidden] { display: none; }
+.decision-dialog summary { cursor: pointer; color: #b7daf7; font: 600 12px var(--ui); }
