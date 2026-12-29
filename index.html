@@ -259,7 +259,7 @@
                   <clipPath id="pfdAttClip"><rect x="52" y="30" width="176" height="238"/></clipPath>
                   <!-- Keep the moving ladder inside the fixed roll ticks. -->
                   <clipPath id="pfdPitchClip"><path d="M72 138 A68 68 0 0 1 208 138 V232 H72 Z"/></clipPath>
-                  <clipPath id="pfdSpdClip"><rect x="20" y="34" width="50" height="230"/></clipPath>
+                  <clipPath id="pfdSpdClip"><rect x="20" y="34" width="72" height="230"/></clipPath>
                   <clipPath id="pfdAltClip"><rect x="202" y="34" width="48" height="230"/></clipPath>
                   <clipPath id="pfdVsClip"><rect x="246" y="34" width="34" height="230"/></clipPath>
                   <clipPath id="pfdHdgClip"><rect x="0" y="273" width="280" height="88"/></clipPath>
@@ -327,6 +327,7 @@
                 <g clip-path="url(#pfdSpdClip)">
                   <g id="pfdSpeedLimits"></g>
                   <g id="speedTapeTicks" font-size="9" font-weight="700" fill="#f2f2f2"></g>
+                  <g id="pfdFlapSpeeds"></g>
                   <path id="pfdSpeedTrend" d="" fill="none" stroke="#50ff46" stroke-width="1.35" stroke-linecap="round"/>
                   <g id="spdBugMcp" transform="translate(0 0)"><path d="M62 131 L53 134 L53 142 L62 145 Z" fill="none" stroke="#ff4dff" stroke-width="1.6" stroke-linejoin="round"/></g>
                   <g id="spdBugVref" transform="translate(0 0)"><path d="M20 133 l8 2.5 v5 l-8 2.5z" fill="#50ff46" stroke="#000000" stroke-width=".5"/></g>
@@ -388,10 +389,10 @@
                 </g>
 
                 <!-- Approach reference block and lower black compass / mini-map region -->
-                <text id="pfdProc" x="67" y="44" fill="#f2f2f2" font-size="6.3" font-weight="700" style="display:none">ILS X</text>
-                <text id="pfdCrs" x="67" y="52" fill="#50ff46" font-size="6.3" font-weight="700" style="display:none">CRS 212</text>
-                <text id="pfdIlsId" x="67" y="59" fill="#f2f2f2" font-size="5.9" font-weight="700" style="display:none">ILS 109.75</text>
-                <text id="pfdDme" x="67" y="67" fill="#50ff46" font-size="5.9" font-weight="700" style="display:none">DME 10.1</text>
+                <text id="pfdProc" x="84" y="44" fill="#f2f2f2" font-size="6.3" font-weight="700" style="display:none">ILS X</text>
+                <text id="pfdCrs" x="84" y="52" fill="#50ff46" font-size="6.3" font-weight="700" style="display:none">CRS 212</text>
+                <text id="pfdIlsId" x="84" y="59" fill="#f2f2f2" font-size="5.9" font-weight="700" style="display:none">ILS 109.75</text>
+                <text id="pfdDme" x="84" y="67" fill="#50ff46" font-size="5.9" font-weight="700" style="display:none">DME 10.1</text>
                 <text id="pfdFlaps" x="0" y="0" display="none">FLAPS 5</text>
                 <text id="pfdMach" x="6" y="273" fill="#f2f2f2" font-size="6.9" font-weight="700"></text>
                 <text id="pfdVref" x="38" y="273" fill="#50ff46" font-size="6.9" font-weight="700">REF 146</text>
@@ -425,13 +426,14 @@
                 <defs>
                   <clipPath id="ndMapClip"><rect x="0" y="0" width="246" height="374"/></clipPath>
                   <clipPath id="ndRoseClip"><rect x="0" y="0" width="246" height="310"/></clipPath>
+                  <clipPath id="ndRangeClip"><circle cx="123" cy="226" r="112"/></clipPath>
                 </defs>
                 <rect width="246" height="374" fill="#000000"/>
                 <g clip-path="url(#ndMapClip)">
                   <g id="ndRings" fill="none" stroke="#f2f2f2" stroke-width=".65" opacity=".45"></g>
                   <text id="ndRingInnerLabel" x="127" y="168" fill="#f2f2f2" font-size="6.3" opacity=".8">5</text>
                   <text id="ndRingOuterLabel" x="127" y="112" fill="#f2f2f2" font-size="6.3" opacity=".8">10</text>
-                  <path id="ndAltArc" fill="none" stroke="#50ff46" stroke-width="1.4" stroke-linecap="round" style="display:none"/>
+                  <path id="ndAltArc" clip-path="url(#ndRangeClip)" fill="none" stroke="#50ff46" stroke-width="2.2" stroke-linecap="round" style="display:none"/>
                   <g clip-path="url(#ndRoseClip)">
                     <circle id="ndRoseCircle" cx="123" cy="226" r="184" fill="none" stroke="#f2f2f2" stroke-width=".95" opacity=".8"/>
                     <g id="ndRoseTicks" stroke="#f2f2f2" fill="#f2f2f2"></g>
@@ -704,10 +706,10 @@
             <span class="screw tl"></span><span class="screw tr"></span>
             <div class="ped-title">SPEED BRAKE</div>
               <div class="sb-track" aria-hidden="true"></div>
-              <button type="button" class="sb-detent sb-flt" id="sbFltLabel" title="Speed brake lever to flight detent (spoilers deploy)">FLIGHT DETENT</button>
+              <div class="sb-detent sb-down" id="sbDownLabel" role="button" tabindex="0" title="Speed brake retracted (OFF detent, top)">OFF</div>
               <div class="sb-detent sb-armed" id="sbArmedLabel" role="button" tabindex="0">ARMED</div>
-              <div class="sb-detent sb-down" id="sbDownLabel" role="button" tabindex="0" title="Speed brake retracted (OFF / DOWN detent)">OFF</div>
-              <div class="sb-handle" id="sbHandle" role="slider" tabindex="0" aria-label="Speed brake lever" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" aria-valuetext="OFF" title="Drag up or down, or click">
+              <button type="button" class="sb-detent sb-flt" id="sbFltLabel" title="Speed brake lever to flight detent (spoilers deploy, below ARMED)">FLIGHT DETENT</button>
+              <div class="sb-handle" id="sbHandle" role="slider" tabindex="0" aria-label="Speed brake lever" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" aria-valuetext="OFF" title="Drag down for ARMED/FLIGHT DETENT, up for OFF, or click">
                 <span class="sb-grip"></span>
               </div>
               <div class="ped-status" id="sbStatus">OFF</div>
@@ -854,6 +856,7 @@
         <label>Transition / arrival<select id="selTransition"></select></label>
         <label>Start<select id="selStart"><option value="full">Full procedure (first fix)</option><option value="short">Short final (2 NM)</option></select></label>
       </div>
+      <div id="approachLegs" class="approach-legs" aria-live="polite"></div>
       <div id="weatherPreview" class="weather-preview" aria-live="polite"></div>
       <div class="weather-actions"><button id="rerollWeather" type="button" class="btn ghost">↻ New weather</button><span>Simulated weather · crosswind up to 12 kt · QNH 990–1030 hPa</span></div>
       <div id="approachCapabilities" class="capability-note"></div>

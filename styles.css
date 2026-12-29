@@ -689,21 +689,21 @@ button:focus-visible, [role="slider"]:focus-visible {
 .sb-track { position: absolute; left: 40px; top: 26px; width: 16px; height: 104px; border-radius: 8px; background: #050709; box-shadow: inset 0 2px 6px #000, 0 0 0 2px #404a55, 0 1px 0 rgba(255, 255, 255, .1); }
 .sb-track::before { content: ""; position: absolute; left: 3px; right: 3px; top: 0; bottom: 0; border-radius: 5px; background: repeating-linear-gradient(180deg, transparent 0 12px, rgba(140, 160, 178, .4) 12px 13px); }
 .sb-detent { position: absolute; left: 90px; font: 600 9px var(--cond); letter-spacing: .12em; color: #94a3b3; white-space: nowrap; z-index: 2; transition: .15s; }
-.sb-flt { top: 36px; color: #6b7987; cursor: pointer; background: none; border: 0; padding: 0; font-family: var(--cond); }
-.sb-armed { top: 70px; cursor: pointer; }
-.sb-down { top: 112px; cursor: pointer; }
+.sb-flt { top: 104px; color: #6b7987; cursor: pointer; background: none; border: 0; padding: 0; font-family: var(--cond); }
+.sb-armed { top: 68px; cursor: pointer; }
+.sb-down { top: 34px; cursor: pointer; }
 .sb-flt:hover { color: #fff; }
 .sb-armed:hover, .sb-down:hover { color: #fff; }
 .sb-detent.active { color: var(--amber-2); text-shadow: 0 0 9px rgba(255, 207, 112, .4); }
 .sb-handle {
-  position: absolute; left: 8px; top: 104px; width: 80px; height: 28px; z-index: 6;
+  position: absolute; left: 8px; top: 26px; width: 80px; height: 28px; z-index: 6;
   cursor: grab; touch-action: none; transition: top .17s cubic-bezier(.3, 1.45, .5, 1);
 }
 .sb-handle.dragging { cursor: grabbing; transition: none; }
-.sb-handle[data-pos="armed"] { top: 62px; }
-.sb-handle[data-pos="off"] { top: 104px; }
-.sb-handle[data-pos="flt"] { top: 28px; }
-.sb-handle[data-pos="deployed"] { top: 16px; }
+.sb-handle[data-pos="armed"] { top: 60px; }
+.sb-handle[data-pos="off"] { top: 26px; }
+.sb-handle[data-pos="flt"] { top: 96px; }
+.sb-handle[data-pos="deployed"] { top: 110px; }
 .sb-grip {
   position: absolute; left: 8px; right: 8px; top: 2px; bottom: 2px; border-radius: 8px; border: 1px solid #0a0c0f;
   background: linear-gradient(180deg, #f1f5f9 0%, #bcc6d0 24%, #7f8a96 54%, #3d454e 81%, #1c2127 100%);
@@ -1310,13 +1310,14 @@ button:focus-visible, [role="slider"]:focus-visible {
   .sb-track { left: 12px; top: 15px; width: 11px; height: 62px; border-radius: 6px; }
   .sb-track::before { left: 2px; right: 2px; background: repeating-linear-gradient(180deg, transparent 0 7px, rgba(140, 160, 178, .4) 7px 8px); }
   .sb-detent { left: 61px; font-size: 6px; letter-spacing: .055em; padding: 4px 4px; border-radius: 4px; }
-  .sb-flt { top: 8px; }
+  .sb-flt { top: 57px; }
   .sb-armed { top: 31px; }
-  .sb-down { top: 57px; }
-  .sb-handle { left: 0; top: 61px; width: 58px; height: 18px; }
+  .sb-down { top: 8px; }
+  .sb-handle { left: 0; top: 11px; width: 58px; height: 18px; }
   .sb-handle[data-pos="armed"] { top: 35px; }
-  .sb-handle[data-pos="off"] { top: 61px; }
-  .sb-handle[data-pos="flt"] { top: 11px; }
+  .sb-handle[data-pos="off"] { top: 11px; }
+  .sb-handle[data-pos="flt"] { top: 61px; }
+  .sb-handle[data-pos="deployed"] { top: 65px; }
   .sb-grip { left: 6px; right: 6px; top: 1px; bottom: 1px; border-radius: 6px; }
   .sb-grip::after { height: 4px; margin-top: -2px; }
 

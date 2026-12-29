@@ -8,10 +8,10 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 
-const CDO_03 = ['IPTAS2D', 'EHOJI1D', 'OKLOV2D', 'RUMER2D', 'SOPVI2D'];
-const CDO_21 = ['IPTAS2F', 'EHOJI1F', 'OKLOV2F', 'RUMER2F', 'SOPVI2F'];
-const Y_03 = ['EHOJI1D-Y', 'ITILV-Y', 'MITSA-Y'];
-const Y_21 = ['EHOJI1F-Y', 'GEMTI-Y'];
+const CDO_03 = ['IPTAS2D', 'OKLOV2D', 'RUMER2D', 'SOPVI2D'];
+const CDO_21 = ['IPTAS2F', 'OKLOV2F', 'RUMER2F', 'SOPVI2F'];
+const Y_03 = ['ITILV-Y', 'MITSA-Y'];
+const Y_21 = ['GEMTI-Y'];
 const ALL_VARIANTS = ['ILSX', 'LOCX', 'ILSY', 'LOCY', 'RNP', 'LNAV'];
 const wrap = (d) => ((d % 360) + 360) % 360;
 const angleDiff = (a, b) => wrap(a - b + 180) - 180;

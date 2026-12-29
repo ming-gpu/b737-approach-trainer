@@ -214,8 +214,8 @@
     {
       id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'ARMED',
       title: 'Speed brake', focusExpect: 'Lever ARMED',
-      instruction: 'Raise the speed brake lever one detent from OFF to ARMED. Do not pull it past ARMED into FLIGHT DETENT for the approach.',
-      hint: 'Drag the silver lever up one detent, or simply click it: it snaps between OFF and ARMED.',
+      instruction: 'Move the speed brake lever one detent down from OFF (top) to ARMED. Do not pull it farther down past ARMED into FLIGHT DETENT for the approach.',
+      hint: 'Drag the silver lever down one detent from OFF to ARMED, or simply click it: it snaps between OFF and ARMED.',
       done: 'Speed brake armed.'
     },
     {
@@ -252,7 +252,7 @@
     {
       id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'Verify ARMED',
       title: 'Speed brake', focusExpect: 'Lever in ARMED detent',
-      instruction: 'Verify the speed brake lever is in ARMED. Click the lever — or this checklist row — to confirm.',
+      instruction: 'Verify the speed brake lever is in ARMED below OFF. Click the lever — or this checklist row — to confirm.',
       hint: 'The lever should rest on ARMED, not OFF or pulled up to FLIGHT DETENT. Click it once to verify without moving it.',
       done: 'Speed brake verified ARMED.'
     },
@@ -427,7 +427,7 @@
     'cockpit', 'stage', 'mcpPanel', 'mcpAt', 'mcpSpd', 'mcpHdg', 'mcpAlt', 'mcpVs',
     'mcpSpdKnob', 'mcpHdgKnob', 'mcpAltKnob', 'mcpVsKnob',
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
-    'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'pfdSlipSkid', 'pfdSpeedLimits', 'pfdTas', 'pfdMach', 'pfdIlsId', 'pfdDme', 'fdPitchBar', 'fdRollBar',
+    'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'pfdSlipSkid', 'pfdSpeedLimits', 'pfdFlapSpeeds', 'pfdTas', 'pfdMach', 'pfdIlsId', 'pfdDme', 'fdPitchBar', 'fdRollBar',
     'pfdLocPtr', 'pfdGsPtr', 'pfdVnavPtr', 'pfdVnavScale', 'pfdVnavDev', 'pfdSelAltBox', 'pfdAltBox', 'pfdVsBug',
     'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
     'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
@@ -830,6 +830,8 @@
 
   const FLAP_MAX_SPEED = { 0: 340, 1: 250, 2: 250, 5: 250, 10: 210, 15: 200, 25: 190, 30: 175, 40: 166 };
   const MIN_MANEUVER_SPEED = [211, 191, 181, 171, 171, 161, 151, 146, 141];
+  const FLAP_MANEUVER_SPEED = { 0: 211, 1: 191, 2: 181, 5: 171, 10: 171, 15: 161, 25: 151, 30: 146, 40: 141 };
+  const NEXT_NORMAL_FLAP = { 0: 1, 1: 5, 2: 5, 5: 15, 10: 15, 15: 25 };
 
   function renderPFD() {
     const ias = sim.ias, alt = sim.alt, hdg = sim.hdg;
@@ -895,10 +897,30 @@
         limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ff3030'}"/>`;
       }
     }
-    // Green flap-maneuver speed mark and white/amber/red limit bands kept off the labels.
-    limits += `<line x1="62" x2="66" y1="${yMin.toFixed(1)}" y2="${yMin.toFixed(1)}" stroke="#50ff46" stroke-width="1.35"/>` +
-      `<path d="M62 ${(yMin - 3).toFixed(1)} l4 3 -4 3z" fill="#50ff46"/>`;
     if (dom.pfdSpeedLimits) dom.pfdSpeedLimits.innerHTML = limits;
+    // Green flap-maneuver speed ticks with labels just right of the IAS tape.
+    // Shows current flap setting plus the next normal approach-extension setting.
+    let flapTicks = '';
+    if (sim.phase === 'air') {
+      const addFlapTick = (label, speed, kind) => {
+        const rawY = 138 - (speed - ias) * SPD_PX;
+        if (rawY < 36 || rawY > 262) return;
+        const y = rawY;
+        flapTicks += `<g class="pfd-flap-bug" data-flap="${label}" data-kind="${kind}" data-speed="${speed}" data-y="${y.toFixed(1)}">` +
+          `<line x1="62" x2="66.5" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#50ff46" stroke-width="1.5"/>` +
+          `<text x="68.5" y="${(y + 2.1).toFixed(1)}" fill="#50ff46" stroke="#000000" stroke-width=".55" paint-order="stroke" font-size="6.2" font-weight="700">${label}</text></g>`;
+      };
+      const curFlap = flapDisplayValue();
+      if (curFlap < 30) {
+        addFlapTick(flapsLabel(curFlap), FLAP_MANEUVER_SPEED[curFlap], 'current');
+        if (curFlap === 25) addFlapTick('VREF', 146, 'next');
+        else if (NEXT_NORMAL_FLAP[curFlap] != null) {
+          const nf = NEXT_NORMAL_FLAP[curFlap];
+          addFlapTick(flapsLabel(nf), FLAP_MANEUVER_SPEED[nf], 'next');
+        }
+      }
+    }
+    if (dom.pfdFlapSpeeds) dom.pfdFlapSpeeds.innerHTML = flapTicks;
     const overspeed = ias > maxSpeed + 0.5;
     if (dom.pfdIasBox) dom.pfdIasBox.setAttribute('stroke', overspeed ? '#ff3030' : '#f2f2f2');
     if (dom.pfdIas) dom.pfdIas.setAttribute('fill', overspeed ? '#ff5a4c' : '#f2f2f2');
@@ -1159,22 +1181,25 @@
       return;
     }
 
-    // Selected-altitude range arc in MAP, only while closing in V/S and within the selected range.
+    // Selected-altitude range arc in MAP for any active flight mode while
+    // closing on the MCP altitude. Uses captain indicated altitude and actual V/S.
     if (dom.ndAltArc) {
       let arcVisible = false, arcPath = '';
-      if (sim.phase === 'air' && md.pitchMode === 'V/S' && Math.abs(sim.vs) > 50) {
-        const diffAlt = selectedAltTrue() - sim.alt;
+      if (sim.phase === 'air' && !sim.onGround && Math.abs(sim.vs) > 50) {
+        const diffAlt = state.mcp.alt - indicatedAltFt();
         const closing = diffAlt * sim.vs > 0;
-        const distNm = closing ? Math.abs(diffAlt / sim.vs) * sim.gs / 60 : Infinity;
-        if (distNm > 0.05 && distNm <= range) {
-          const rPx = distNm * ndScale;
-          const pts = [];
-          for (let k = -6; k <= 6; k++) {
-            const ang = (k / 6) * 55 * Math.PI / 180;
-            pts.push(`${(ND_CX + Math.sin(ang) * rPx).toFixed(1)},${(ND_CY - Math.cos(ang) * rPx).toFixed(1)}`);
+        if (closing && Math.abs(diffAlt) > 1) {
+          const distNm = Math.abs(diffAlt / sim.vs) * sim.gs / 60;
+          if (distNm > 0.05 && distNm <= range) {
+            const rPx = clamp(distNm * ndScale, 0.5, ND_RADIUS_PX);
+            const a = 55 * Math.PI / 180;
+            const x1 = ND_CX - Math.sin(a) * rPx;
+            const y1 = ND_CY - Math.cos(a) * rPx;
+            const x2 = ND_CX + Math.sin(a) * rPx;
+            const y2 = ND_CY - Math.cos(a) * rPx;
+            arcPath = `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${rPx.toFixed(1)} ${rPx.toFixed(1)} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+            arcVisible = true;
           }
-          arcPath = 'M ' + pts.join(' L ');
-          arcVisible = true;
         }
       }
       dom.ndAltArc.style.display = arcVisible ? '' : 'none';
@@ -3438,7 +3463,26 @@
     });
   }
 
+  function renderApproachLegsPreview(p) {
+    const host = document.getElementById('approachLegs');
+    if (!host) return;
+    const pts = EHEHApproaches.routePreview(p.runway, p.variant, p.transition);
+    const fmtFloor = (alt) => alt == null ? '—' : (alt >= 6000 ? `≥ FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `≥ ${alt} ft`);
+    const rows = pts.map((q, i) => {
+      let role = '';
+      if (q.vector) role = 'Vectors (sim)';
+      else if (q.runway) role = 'THR / MAPt';
+      else if (q.step) role = 'Step (DME 4.0)';
+      else if (q.faf) role = 'FAF';
+      else if (i === 0) role = 'IF / entry';
+      return `<tr><td>${q.name}</td><td>${q.courseMag != null ? String(q.courseMag).padStart(3, '0') + '°' : '—'}</td><td>${q.distNm != null ? q.distNm.toFixed(1) : '—'}</td><td>${fmtFloor(q.chartAltFt)}</td><td>${role}</td></tr>`;
+    }).join('');
+    host.innerHTML = `<div class="legs-head"><h3>Route &amp; chart altitude minimums</h3><span class="legs-legend"><b class="legs-start">${p.startMode === 'short' ? 'Short final start 2 NM' : 'Full procedure start'}</b> · ≥ published chart minimum · — no published restriction · vectors are simulator joins</span></div>` +
+      `<div class="legs-scroll"><table class="legs-table"><thead><tr><th>Fix</th><th>Inbound</th><th>NM</th><th>Chart minimum</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
   function draftWeatherPreview(p) {
+    renderApproachLegsPreview(p);
     const w = p.weather;
     const transition = EHEHApproaches.transitionsFor(p.runway, p.variant).find((t) => t.id === p.transition);
     const first = p.startMode === 'full' && transition && transition.points[0]
@@ -4470,7 +4514,7 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); setGear('up'); }
     });
 
-    // Speed brake: DOWN, ARMED and FLIGHT DETENT. Drag uses the panel's own coordinates so
+    // Speed brake: OFF (top), ARMED, FLIGHT DETENT (down), then DEPLOYED. Drag uses the panel's own coordinates so
     // it works at any desktop scale and in the reflowed mobile layout.
     const sbDetents = [
       [dom.sbFltLabel, 'FLT'],
@@ -4520,8 +4564,8 @@
     });
     dom.sbHandle.addEventListener('keydown', (e) => {
       const idx = Math.max(0, SB_POSITIONS.indexOf(state.speedbrake));
-      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx + 1, 0, SB_POSITIONS.length - 1)]); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx - 1, 0, SB_POSITIONS.length - 1)]); }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx - 1, 0, SB_POSITIONS.length - 1)]); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx + 1, 0, SB_POSITIONS.length - 1)]); }
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSpeedbrakeClick(); }
     });
     dom.sbArmedLabel.addEventListener('click', () => setSpeedbrake('ARMED', { click: true }));

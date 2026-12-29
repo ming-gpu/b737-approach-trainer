@@ -66,7 +66,7 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   await p.locator('#approachBtn').click();
   await p.selectOption('#selRunway', '03');
   await p.selectOption('#selVariant', 'LOCX');
-  await p.selectOption('#selTransition', 'EHOJI1D');
+  await p.selectOption('#selTransition', 'IPTAS2D');
   await p.selectOption('#selStart', 'short');
   const previewWx = await txt('#weatherPreview');
   const previewQnh = Number((previewWx.match(/QNH (\d+)/) || [])[1]);
@@ -108,9 +108,9 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   loc = await info();
   if (!/LOC X RWY 03/.test(loc.title) || loc.qnh !== previewQnh2) fail('Reset lost selected procedure/weather');
   if (loc.state.nav.active !== '113.60') fail('Reset did not return to unconfigured start');
-  if ((await txt('#scenarioStart')) !== 'EHOJI 1D · EHOJI') fail('Scenario start did not show first fix: ' + await txt('#scenarioStart'));
-  const focusNoSwitch = await txt('#focusCard');
-  if (!/no QNH-switch fix/i.test(focusNoSwitch) || /drag the (BARO )?knob down|down five steps/i.test(focusNoSwitch)) fail('QNH no-switch instruction wrong: ' + focusNoSwitch.slice(0, 160));
+  if ((await txt('#scenarioStart')) !== 'IPTAS 2D · IPTAS') fail('Scenario start did not show first fix: ' + await txt('#scenarioStart'));
+  const focusSwitch = await txt('#focusCard');
+  if (!/EH582/.test(focusSwitch) || /drag the (BARO )?knob down|down five steps/i.test(focusSwitch)) fail('QNH switch instruction wrong: ' + focusSwitch.slice(0, 160));
   await p.locator('#shortFinalBtn').click();
   await p.waitForTimeout(70);
   loc = await info();
@@ -238,6 +238,16 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   if (ySnap.scenario.routePoints.find(q => q.name === 'EH568').chartAltFt !== 2000) fail('Y IF EH568 not 2000');
   if (/1F \(Y\)|1D \(Y\)/.test(ySnap.scenario.transitionName)) fail('Y overhead transition mislabelled as CDO');
   if (ySnap.scenario.routePoints.some(q => q.altFt == null || q.altFt > 3000)) fail('Full Y profile not continuous/start low');
+  // Low Y no-switch entry gives the correct "set QNH before starting" help.
+  await p.locator('#approachBtn').click();
+  await p.selectOption('#selRunway', '21');
+  await p.selectOption('#selVariant', 'ILSY');
+  await p.selectOption('#selTransition', 'GEMTI-Y');
+  await p.selectOption('#selStart', 'full');
+  await p.locator('#startApproach').click();
+  await p.waitForTimeout(80);
+  const focusYNoSwitch = await txt('#focusCard');
+  if (!/no QNH-switch fix/i.test(focusYNoSwitch) || !/Both altimeters start at STD/i.test(focusYNoSwitch)) fail('Low Y no-switch QNH instruction wrong: ' + focusYNoSwitch.slice(0, 180));
 
   // Opening the chooser from the default approach supplies fresh preview weather and starts with it.
   await p.locator('#approachBtn').click();

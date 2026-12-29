@@ -17,13 +17,13 @@ python3 -m http.server 4173
 
 ## Choose an Eindhoven approach
 
-Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
+Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. The live preview lists every leg fix with its published chart altitude minimum or `—` where no restriction is published (including the FAF, step and threshold; simulator vectors are not published restrictions). Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
 
 [Approach chooser](docs/shots/12-eheh-chooser.png) · [Practice plate](docs/shots/13-eheh-plate.png)
 
 The full exercise loads the route with **HDG SEL** and **V/S** active. To follow the route in the simulator, select **LNAV** and **VNAV** and manage the MCP altitude. Check the active and armed modes on the PFD. The **Plate** button opens the current flight's chart and restores the previous pause state when closed. The short-final exercise starts with final guidance already active.
 
-**Random approach** loads a different runway and guidance combination, picks a compatible entry and generates weather. It excludes simulated vectors. The trainer pauses at the first fix with LNAV, VNAV PTH and FMC SPD active. Review **Plate**, then press **Resume**. Manage the MCP altitude to continue the descent. **Reset** restores the same paused exercise and weather.
+**Random approach** loads a different runway and guidance combination, picks one of 38 compatible published entries and generates weather. It excludes simulated vectors. The trainer pauses at the first fix with LNAV, VNAV PTH and FMC SPD active. Review **Plate**, then press **Resume**. Manage the MCP altitude to continue the descent. **Reset** restores the same paused exercise and weather.
 
 High entries start at FL070 with STD, 210 KIAS and flaps up. Set QNH at the indicated changeover fix. Low entries start on QNH at 180 KIAS with flaps 5. Both use a wind-corrected heading for the outbound leg. ILS and LOC starts have the receiver tuned and course set. RNP uses GNSS.
 
@@ -31,13 +31,13 @@ High entries start at FL070 with STD, 210 KIAS and flaps up. Set QNH at the indi
 | --- | --- | --- |
 | ILS X | CDO transitions | VOR/LOC and G/S via APP |
 | LOC X | CDO transitions | VOR/LOC and pilot-selected V/S |
-| ILS Y | Overhead or vector entries | VOR/LOC and G/S via APP |
-| LOC Y | Overhead or vector entries | VOR/LOC and pilot-selected V/S |
+| ILS Y | Published Y transitions or simulator vectors | VOR/LOC and G/S via APP |
+| LOC Y | Published Y transitions or simulator vectors | VOR/LOC and pilot-selected V/S |
 | RNP Y, LNAV/VNAV | CDO transitions | GNSS LNAV and VNAV PTH |
 | RNP Y, LNAV | CDO transitions | GNSS LNAV and pilot-selected V/S |
 
-- **RWY 03** uses course 032°, EHZ 109.75 and FAF EH573. CDO entries are IPTAS 2D, EHOJI 1D, OKLOV 2D, RUMER 2D and SOPVI 2D via ERSUL. ILS/LOC Y uses EH574 with entries from EHOJI, ITILV, MITSA or simulated vectors.
-- **RWY 21** uses course 212°, EHO 109.75 and FAF EH567. CDO entries are IPTAS 2F, EHOJI 1F, OKLOV 2F, RUMER 2F and SOPVI 2F via GILIV. ILS/LOC Y uses EH568 with entries from EHOJI, GEMTI or simulated vectors.
+- **RWY 03** uses course 032°, EHZ 109.75 and FAF EH573. CDO entries are IPTAS 2D, OKLOV 2D, RUMER 2D and SOPVI 2D via ERSUL. ILS/LOC Y uses EH574 with entries from ITILV, MITSA or simulated vectors.
+- **RWY 21** uses course 212°, EHO 109.75 and FAF EH567. CDO entries are IPTAS 2F, OKLOV 2F, RUMER 2F and SOPVI 2F via GILIV. ILS/LOC Y uses EH568 with entries from GEMTI or simulated vectors. The catalog has 42 manual runway/procedure/entry combinations including simulated vectors, and 38 valid random entries.
 - **Weather** is synthetic and steady during a run. The generator selects wind from within 40° of the magnetic course, limits crosswind to 12 kt and varies QNH between 990 and 1030 hPa. ILS practice allows lower ceilings and visibility. Ceiling generation uses the selected Category C obstacle clearance height as a reference. These are exercise settings, independent of live METARs, RVR and actual operating limits.
 - **Plate** pauses the flight and opens a local sketch with legs, altitude profile, radio data, obstacle clearance and missed approach notes. Use the official PDF controls for the corresponding LVNL chart online. The sketch uses rounded courses and distances. Profile interpolation and vector starts are simulation assumptions. The trainer does not fly the missed approach or hold.
 - **Practice decision** pauses LOC and RNP finals near a reference altitude rounded up from Category C OCA. The reference is separate from the adjustable EFIS MINS alert. Only the ILS exercises include dual-channel flare and autoland.
@@ -50,7 +50,7 @@ The initial approach is **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, in
 
 - STAR IPTAS 2F: IAF `IPTAS` FL070 → `EH582` FL060 → `EH594` (switch to QNH) → `BESTI` MNM 4000 → `GILIV` 10.2 EHO, 2000 ft → `EH567` FAF 6.1 EHO, 2000 ft → `EH584` 4.0 EHO → `RWY 21`.
 - Trainer start: **EH594**, 3.4 NM before `BESTI`, **5100 ft AMSL on QNH 1008**, **210 KIAS**, heading **064° MAG**. This is a CDO snapshot on an approximately 3° path to cross BESTI at 4000 ft; the chart does not publish a spot altitude at EH594.
-- Initial flight state: GS ≈ 238 kt, VS -1200 fpm, MCP `210 / 064 / 4000 / -1200`, HDG SEL and V/S engaged. Both altimeters start at **STD** (about 5250 ft pressure altitude) because the first checklist action is the QNH switch; the single glareshield BARO knob drives both CAPT and F/O (F/O is linked). NAV1 113.60 / CRS 080, flaps 5, gear up, speed brake **OFF** (DOWN/retracted detent), autobrake OFF, start switches FLT, landing lights OFF, transponder **TA/RA**. FCOM NP.21.53 selects TA/RA before takeoff and leaves it selected for flight; it is not an approach-checklist change. Below 1,000 ft RA, TCAS automatically displays TA ONLY with TA/RA selected.
+- Initial flight state: GS ≈ 238 kt, VS -1200 fpm, MCP `210 / 064 / 4000 / -1200`, HDG SEL and V/S engaged. Both altimeters start at **STD** (about 5250 ft pressure altitude) because the first checklist action is the QNH switch; the single glareshield BARO knob drives both CAPT and F/O (F/O is linked). NAV1 113.60 / CRS 080, flaps 5, gear up, speed brake **OFF** (UP/top, retracted detent), autobrake OFF, start switches FLT, landing lights OFF, transponder **TA/RA**. FCOM NP.21.53 selects TA/RA before takeoff and leaves it selected for flight; it is not an approach-checklist change. Below 1,000 ft RA, TCAS automatically displays TA ONLY with TA/RA selected.
 - Localizer `EHO` 109.750 MHz, final approach track / CRS 212° MAG, DME required (EHO CH34Y). FAF `EH567` at 6.1 DME EHO, 2000 ft AMSL.
 - Runway/ILS geometry: RWY 21 threshold elevation **67 ft**, LDA **2757 m**, width **45 m**, displaced threshold **244 m**; ILS X is a true **3°** path with **50 ft** RDH, and EHO DME reads **0.2 NM** at the displaced threshold. The short-final preset starts 2.0 NM before the threshold (about 2.2 DME at this geometry), whereas the original EH594 snapshot now reads about **10 DME**.
 - QNH 1008 hPa (training value), VREF 146 kt (Flaps 30) at the 80% MTOW trainer weight; VREF Flaps 40 is 141 kt. These come from FCOM PI.10.6 interpolated at 65,752 kg (80% of the 82,190 kg MTOW limit in FCOM L.10).
@@ -79,7 +79,7 @@ Interaction:
 - **Knobs** (BARO, CRS, MINS, RANGE, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag vertically, scroll, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking the EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH and updates both linked altimeters.
 - **Landing gear**: click the lever or drag it up/down. Transit takes about 2 seconds; the three green lights follow.
 - **Flaps**: drag the lever along the nine-detent gate, click a detent label, or focus the lever and use arrow keys. The lever selects the detent immediately, while the surfaces, analog gauge and EIS flap pointer travel with realistic hydraulic delay. Normal system B timing is modelled at 25 s full travel (`UP`↔`40`) and 11 s `UP`↔`1`, consistent with the 737 maintenance-manual 11–14 s check; detent changes in between are proportioned to that travel. The approach checklist completes only after the flaps actually settle at 30 or 40.
-- **Speed brake**: starts in **OFF** (DOWN/retracted); click toggles OFF/ARMED, drag through ARMED to FLIGHT DETENT, click a detent label, or use arrow keys. ARMED does not deploy the spoilers in flight; FLIGHT DETENT adds drag. Moving the lever to OFF during autobrake rollout disarms braking and illuminates AUTO BRAKE DISARM. Selecting autobrake OFF clears the lamp.
+- **Speed brake**: starts in **OFF** at the top of the slot (retracted). ARMED is below OFF, FLIGHT DETENT is toward the bottom, and full deployment goes to the bottom. Click toggles OFF/ARMED, drag down through ARMED toward FLIGHT DETENT, click a detent label, or use arrow keys (ArrowUp toward OFF, ArrowDown toward FLIGHT DETENT). ARMED does not deploy the spoilers in flight; FLIGHT DETENT adds drag. Moving the lever to OFF during autobrake rollout disarms braking and illuminates AUTO BRAKE DISARM. Selecting autobrake OFF clears the lamp.
 - **Engine start switches**: click to toggle CONT/FLT, drag through all four positions, or use arrow keys/wheel. Selecting GRD runs the starter sound and springs back to OFF.
 - **MCP**: click mode switches to engage, arm, or deselect per FCOM logic (see below); drag/scroll/focus the four selectors to set speed, heading, altitude and V/S. The V/S thumbwheel steps by 50 fpm below 1,000 fpm magnitude and by 100 fpm beyond that boundary. A/T ARM is a separate switch.
 - **Switches and buttons**: click landing lights, NAV XFER, and transponder modes.
@@ -88,9 +88,9 @@ Interaction:
 
 The captain’s PFD sits beside a shared inboard display with navigation and engine indications. Tap any of the three panes or focus it and press Enter to enlarge it live. Tap again or press Escape to return. Zoom leaves the simulation running.
 
-- **PFD** shows active and armed modes, flight director bars, attitude, airspeed and altitude tapes, speed limits, VREF, vertical speed, radio altitude, ILS or VNAV deviations and selected heading. The F/D switch hides the command bars independently of CMD.
+- **PFD** shows active and armed modes, flight director bars, attitude, airspeed and altitude tapes, speed limits, VREF, green current/next flap maneuver-speed ticks right of the IAS tape (fixed-weight FCOM approximation), vertical speed, radio altitude, ILS or VNAV deviations and selected heading. The F/D switch hides the command bars independently of CMD.
 - **MINS** starts blank. Select RADIO for height above the simulated terrain or BARO for indicated altitude with the current altimeter setting. Turn the knob to adjust in 10 ft steps. The green reference turns amber below the setting. Push to acknowledge an alert or restore the illustrative default (200 ft RADIO or 1,000 ft BARO). These values are examples, not published approach minima.
-- **MAP** is track-up with a projected route, active waypoint, wind, heading bug and range rings. Turn RANGE to select 5–640 NM. The green arc predicts where the aircraft will reach the selected altitude at the current vertical and ground speeds.
+- **MAP** is track-up with a projected route, active waypoint, wind, heading bug and range rings. Turn RANGE to select 5–640 NM. The bright green smooth range arc predicts where the aircraft will reach the selected MCP altitude from the captain indicated altitude and actual V/S, in any closing flight mode while the target is ahead and within range.
 - **EFIS APP** displays a heading-up ILS course, raw deviations, station and distance. It changes only the display. **MCP APP** arms capture. Transferring 109.75 to the active receiver makes the raw signal visible. The trainer checks the selected runway course before allowing ILS capture. LOC suppresses G/S. RNP uses GNSS distance to threshold.
 - **Engine indications** include N1, EGT, N2, fuel flow, oil data, vibration, flap position and fuel quantity. The green N1 limit and white actual N1 have different functions. The limit uses an approximate schedule, including a 95% G/A reference after G/S capture. The actual N1 follows the energy model.
 
@@ -148,6 +148,7 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 - `app.js` — state, energy model, AFDS/flare/rollout, display rendering, Web Audio sounds, checklist logic
 - `tests/approaches.cjs` — approach selection, weather, guidance, practice decisions and chart controls
 - `tests/random-approach.cjs` — seeded random approach selection, coherent starts, pause/reset, mobile layout and flight progression
+- `tests/flaps-arc-preview.cjs` — flap maneuver-speed bugs, altitude range arc, inverted speed-brake geometry/drag and live chooser leg restrictions
 - `tests/approach-replay.cjs` — deterministic weather and flight replays for every runway, guidance and transition combination
 - `tests/ifr.cjs` — instrument controls, ILS guidance, mode sequencing, minimums and live zoom
 - `tests/display-fidelity.cjs` — Playwright display/state regression checks
@@ -162,6 +163,7 @@ Run the regressions with:
 ```sh
 node tests/approaches.cjs
 node tests/random-approach.cjs
+node tests/flaps-arc-preview.cjs
 node tests/approach-replay.cjs
 node tests/ifr.cjs
 node tests/display-fidelity.cjs
@@ -169,4 +171,4 @@ node tests/energy-layout.cjs
 node tests/short-final.cjs
 ```
 
-The deterministic approach replay runs locally and checks 6,000 weather samples and 108 flights across the 54 route and guidance combinations. The other tests default to the relative `index.html` file URL via `pathToFileURL`; set `URL=...` to override.
+The deterministic approach replay runs locally and checks 6,000 weather samples and 84 flights across the 42 route and guidance combinations. The other tests default to the relative `index.html` file URL via `pathToFileURL`; set `URL=...` to override.

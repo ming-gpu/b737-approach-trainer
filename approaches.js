@@ -36,9 +36,6 @@
         ['IPTAS', null, null, 7000], ['EH582', 103, 3.6, 6000], ['EH595', 187, 6.8, 4000],
         ['RUSAL', 187, 8, null], ['ERSUL', 123, 5, 2000]
       ] },
-      { id: 'EHOJI1D', name: 'EHOJI 1D', qnh: null, points: [
-        ['EHOJI', null, null, 3000], ['EH578', 258, 7, null], ['RUSAL', 212, 5, 3000], ['ERSUL', 123, 5, 2000]
-      ] },
       { id: 'OKLOV2D', name: 'OKLOV 2D', qnh: 'SOMEM', points: [
         ['OKLOV', null, null, null], ['EH589', 215, 8.5, 7000], ['DERUV', 223, 4.7, 6000], ['SOMEM', 223, 9.3, null],
         ['EH588', 250, 7.6, 4000], ['MITSA', 250, 3.4, null], ['ERSUL', 301, 5, 2000]
@@ -57,9 +54,6 @@
         ['IPTAS', null, null, 7000], ['EH582', 103, 3.6, 6000], ['EH594', 89, 5.3, null],
         ['BESTI', 64, 3.4, 4000], ['GILIV', 122, 5, 2000]
       ] },
-      { id: 'EHOJI1F', name: 'EHOJI 1F', qnh: null, points: [
-        ['EHOJI', null, null, 3000], ['EH579', 343, 6.6, null], ['BESTI', 32, 5, 3000], ['GILIV', 122, 5, 2000]
-      ] },
       { id: 'OKLOV2F', name: 'OKLOV 2F', qnh: 'DERUV', points: [
         ['OKLOV', null, null, null], ['EH589', 215, 8.5, 7000], ['DERUV', 223, 4.7, 6000], ['GEMTI', 311, 8.4, 4000],
         ['GILIV', 303, 5, 2000]
@@ -77,9 +71,6 @@
 
   const Y_TRANS = {
     '03': [
-      { id: 'EHOJI1D-Y', name: 'Overhead EHOJI via EH578 (Y)', points: [
-        ['EHOJI', null, null, 3000], ['EH578', 258, 7, null], ['RUSAL', 212, 5, null], ['EH574', 122, 5, 2000]
-      ] },
       { id: 'ITILV-Y', name: 'ITILV via RUSAL (Y)', points: [
         ['ITILV', null, null, null], ['RUSAL', 169, 8.3, null], ['EH574', 122, 5, 2000]
       ] },
@@ -91,10 +82,6 @@
       ] }
     ],
     '21': [
-      { id: 'EHOJI1F-Y', name: 'Overhead EHOJI via EH579 (Y)', points: [
-        ['EHOJI', null, null, 3000], ['EH579', 343, 6.6, null], ['BESTI', 32, 5, null],
-        ['EH569', 122, 4, null], ['EH568', 182, 2.1, 2000]
-      ] },
       { id: 'GEMTI-Y', name: 'GEMTI (Y)', points: [
         ['GEMTI', null, null, null], ['EH571', 297, 4, null], ['EH568', 242, 2.1, 2000]
       ] },
@@ -211,6 +198,14 @@
       };
     });
     return { trans: t, points, ifDist, isVector };
+  }
+
+  function routePreview(runwayId, variant, transId) {
+    const route = buildRoute(runwayId, variant, transId);
+    return route.points.map((q) => ({
+      name: q.name, courseMag: q.courseMag, distNm: q.distNm,
+      chartAltFt: q.chartAltFt, faf: q.faf, step: q.step, runway: q.runway, vector: q.vector
+    }));
   }
 
   function generateWeather(runwayId, variant, prior) {
@@ -473,6 +468,6 @@
 
   global.EHEHApproaches = {
     VAR_DEG, RUNWAYS, VARIANTS, transitionsFor, variantList, normalizeVariant,
-    decisionAlt, generateWeather, buildScenario, pickRandomScenario, validRandomEntries, renderPlate, FT_PER_NM
+    decisionAlt, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderPlate, FT_PER_NM
   };
 })(window);
