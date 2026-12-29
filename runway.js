@@ -579,10 +579,10 @@
       const mobile = !!(opts && opts.mobile);
       const o = geo.opts || DEFAULTS;
       // Fixed perspective: no runway auto-framing. Headings, crab, turns and pitch
-      // move the runway out of view naturally; vpX/vpY remain captain-left/centre.
+      // move the runway out of view naturally; vpX stays screen-centred (captain view).
       const view = {
         W, H,
-        vpX: mobile ? 240 : 300,
+        vpX: W / 2,
         vpY: mobile ? 25 : 0,
         fx: mobile ? 680 : 1000,
         fy: mobile ? 680 : 1000,

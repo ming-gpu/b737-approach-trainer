@@ -112,15 +112,30 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
     const ctx = c.getContext('2d');
     const visibleH = window.matchMedia('(max-width: 820px)').matches ? c.height : 122;
     const data = ctx.getImageData(0, 0, c.width, Math.min(visibleH, c.height)).data;
-    let n = 0;
+    let n = 0, sumX = 0;
     for (let i = 0; i < data.length; i += 4) {
       const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
-      if (a > 0 && g > 170 && g > r * 1.55 && g > b * 1.15) n++;
+      if (a > 0 && g > 170 && g > r * 1.55 && g > b * 1.15) {
+        n++;
+        sumX += (i / 4) % c.width;
+      }
     }
-    return n;
+    const rect = (s) => {
+      const b = document.querySelector(s).getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+    };
+    return {
+      count: n,
+      centerX: n ? sumX / n : 0,
+      canvasW: c.width,
+      outside: rect('.outside'),
+      overhead: rect('.overhead')
+    };
   });
-  console.log('green threshold pixels at 0.5 NM:', greenPixels, 'rem:', await txt(p, '#fpRemaining'));
-  if (greenPixels < 12) fail('Green threshold not visible on canvas at 0.5 NM: ' + greenPixels);
+  console.log('green threshold pixels at 0.5 NM:', greenPixels.count, 'centerX:', greenPixels.centerX.toFixed(1), 'rem:', await txt(p, '#fpRemaining'));
+  if (greenPixels.count < 12) fail('Green threshold not visible on canvas at 0.5 NM: ' + greenPixels.count);
+  if (Math.abs(greenPixels.centerX - greenPixels.canvasW / 2) > 80) fail('Runway threshold not centered in outside view: ' + greenPixels.centerX.toFixed(1));
+  if (greenPixels.overhead.bottom > greenPixels.outside.top + 1) fail('Overhead switch panels overlap the outside view');
   await p.locator('#pauseBtn').click();
 
   /* 3. Dual-channel short final tracks, flares, rolls out and stops. */

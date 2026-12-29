@@ -180,7 +180,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .cockpit-canvas {
   position: absolute; left: 0; top: 0;
-  width: 1320px; height: 840px;
+  width: 1320px; height: 928px;
   transform-origin: top left;
   z-index: 2;
   user-select: none; -webkit-user-select: none;
@@ -188,7 +188,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 
 /* Outside view: low overcast / fog */
-.outside { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(180deg, #697682 0%, #aab2b7 46%, #7c8582 100%); z-index: 0; }
+.outside { position: absolute; left: 0; right: 0; top: 88px; bottom: 0; overflow: hidden; background: linear-gradient(180deg, #697682 0%, #aab2b7 46%, #7c8582 100%); z-index: 0; }
 .outside > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .windshield-pillar {
   position: absolute; top: 0; width: 88px; height: 142px;
@@ -203,7 +203,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 
 /* Forward overhead panel */
 .overhead {
-  position: absolute; left: 446px; top: 0; width: 428px; height: 88px; z-index: 22;
+  position: absolute; left: 0; top: 0; width: 1320px; height: 88px; z-index: 22;
   display: flex; flex-direction: column; gap: 0; padding: 0;
   border-radius: 0 0 14px 14px;
   background:
@@ -223,8 +223,8 @@ button:focus-visible, [role="slider"]:focus-visible {
 .ov-panel .screw.tl { left: 3px; top: 3px; }
 .ov-panel .screw.tr { right: 3px; top: 3px; }
 .ov-panel .screw::after { top: 1.5px; }
-.lights-panel { left: 12px; width: 174px; }
-.start-panel { left: 200px; width: 216px; }
+.lights-panel { left: 458px; width: 174px; }
+.start-panel { left: 646px; width: 216px; }
 .lights-switches, .start-switches {
   position: absolute; left: 0; right: 0; top: 17px;
   display: flex; justify-content: space-evenly; align-items: flex-start;
@@ -273,7 +273,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 
 /* Glareshield & MCP */
 .glareshield {
-  position: absolute; left: 0; top: 119px; width: 1320px; height: 132px; z-index: 20;
+  position: absolute; left: 0; top: 207px; width: 1320px; height: 132px; z-index: 20;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, .1), transparent 55%),
     linear-gradient(180deg, #0b0e12 0%, #191e25 15%, #0d1014 52%, #050608 100%);
@@ -404,7 +404,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 
 /* Main instrument panel (display slab) */
 .main-panel {
-  position: absolute; left: 10px; top: 236px; width: 866px; height: 428px; z-index: 10;
+  position: absolute; left: 10px; top: 324px; width: 866px; height: 428px; z-index: 10;
   border-radius: 18px; border: 1px solid #3e4852;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, .075), transparent 62%),
@@ -447,7 +447,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 
 /* Center forward panel (P2) */
 .p2-panel {
-  position: absolute; left: 886px; top: 246px; width: 424px; height: 400px; z-index: 12;
+  position: absolute; left: 886px; top: 334px; width: 424px; height: 400px; z-index: 12;
   border-radius: 14px; border: 1px solid #444e59;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, .08), transparent 62%),
@@ -672,7 +672,7 @@ button:focus-visible, [role="slider"]:focus-visible {
    Center pedestal
    ========================================================================== */
 .pedestal {
-  position: absolute; left: 126px; top: 672px; width: 1068px; height: 164px; z-index: 16;
+  position: absolute; left: 126px; top: 760px; width: 1068px; height: 164px; z-index: 16;
   border-radius: 14px 14px 10px 10px; border: 1px solid #444e59;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, .08), transparent 60%),

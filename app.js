@@ -4811,9 +4811,9 @@
     // Reserve the bottom caption strip so it never covers pedestal controls on smaller desktops.
     const reservedBottom = 42;
     const availH = Math.max(1, h - reservedBottom);
-    const scale = Math.min(w / 1320, availH / 840);
+    const scale = Math.min(w / 1320, availH / 928);
     const ox = (w - 1320 * scale) / 2;
-    const oy = (availH - 840 * scale) / 2;
+    const oy = (availH - 928 * scale) / 2;
     dom.cockpit.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px) scale(${scale.toFixed(4)})`;
     drawOutside();
   }
