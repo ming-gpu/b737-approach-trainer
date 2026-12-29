@@ -154,7 +154,7 @@
      ------------------------------------------------------------------------ */
   const CHECKS = {
     baro: (s) => s.baro.capt === targetQnh() && s.baro.fo === targetQnh(),
-    nav: (s) => ACTIVE.isRnp ? true : (s.nav.active === activeFreq() && s.nav.crs === activeCrs()),
+    nav: (s) => ACTIVE.isRnp ? !!(ACTIVE.gpsUpdate && ACTIVE.rnpNm > 0) : (s.nav.active === activeFreq() && s.nav.crs === activeCrs()),
     autobrake: (s) => s.autobrake === '3' && !s.brakeDisarmed,
     gear: (s) => s.gear.position === 'down' && s.gear.handle === 'down',
     flaps: (s) => (s.flaps === 30 || s.flaps === 40) && flapSettled(s),
@@ -297,11 +297,13 @@
     }
     if (n) {
       if (ACTIVE.isRnp) {
-        n.expect = 'GNSS · LNAV available';
-        n.focusExpect = 'GNSS guidance · no ILS receiver';
-        n.instruction = 'This is an RNP GNSS approach. No ILS frequency or course is required; use LNAV and the published vertical mode.';
-        n.hint = 'No NAV transfer is needed. LNAV and VNAV PTH (or V/S for LNAV only) provide guidance.';
-        n.done = 'RNP GNSS guidance verified.';
+        const rnp = `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}`;
+        const baro = ACTIVE.rnp === 'LNAV/VNAV';
+        n.expect = `GNSS · ${rnp} · GPS update ON`;
+        n.focusExpect = `GNSS · ${rnp} · GPS update ON · no ILS frequency or course`;
+        n.instruction = `This is an RNP APCH (GNSS/Baro-VNAV) approach. Verify ${rnp} and GPS update ON in the FMC. No ILS frequency, course or NAV transfer is required. Use LNAV + ${baro ? 'VNAV PTH' : 'V/S'} for final guidance. NAV radios are for follow-up and missed approach only.`;
+        n.hint = `No NAV transfer is required for RNP guidance. Verify ${rnp} and GPS update ON, then use LNAV + ${baro ? 'VNAV PTH for LNAV/VNAV' : 'V/S for LNAV only'}. Set NAV radios for follow-up/missed approach only.`;
+        n.done = `${rnp} GNSS guidance verified — GPS update ON.`;
       } else {
         n.expect = `${ACTIVE.kindLabel} ${ACTIVE.freq} · CRS ${String(ACTIVE.crs).padStart(3, '0')}`;
         n.focusExpect = `Active ${ACTIVE.freq} · CRS ${String(ACTIVE.crs).padStart(3, '0')}`;
@@ -326,7 +328,7 @@
     const st = ACTIVE.start || { hdg: 64, mcpAlt: 4000, vs: -1200 };
     return {
       baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: targetQnh(), prevFo: targetQnh() },
-      nav: { active: '113.60', standby: ACTIVE.hasLoc ? activeFreq() : '109.75', crs: 80 },
+      nav: { active: '113.60', standby: ACTIVE.hasLoc ? activeFreq() : '109.75', crs: ACTIVE && ACTIVE.isRnp ? activeCrs() : 80 },
       autobrake: 'OFF',
       brakeDisarmed: false,
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
@@ -442,6 +444,7 @@
     'gearHandle', 'gearLightNose', 'gearLightLeft', 'gearLightRight', 'gearStatus',
     'abKnob', 'abLabels', 'abDisplay', 'abLamp', 'abNote',
     'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroCaptKnob',
+    'navPanel', 'navPanelMode', 'navRnpStatus', 'navRnpValue', 'navGpsUpdate',
     'navActive', 'navStandby', 'navXfer', 'navCrsReadout', 'navCrsKnob',
     'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbHandle', 'sbStatus',
     'flapReadout', 'flapHandle', 'flapDetents', 'flapNeedle', 'flapGaugeValue',
@@ -457,7 +460,7 @@
     'pfdOverspeed', 'pfdIasBox', 'pfdMins', 'pfdMinsMarker',
     'ndApp', 'ndAppLocDots', 'ndAppCourse', 'ndAppLocBar', 'ndAppGsDots', 'ndAppGsPtr', 'ndAppIdent', 'ndAppDme',
     'ndRingInnerLabel', 'ndRingOuterLabel', 'ndRoseCircle', 'ndTrackPtr', 'ndOwnship',
-    'pitchLadderHorizon', 'annSpeedBrake', 'ndRangeBox', 'ndRangeStatic', 'ndFmcLabel', 'ndDmeLabel', 'ndCornerDme', 'ndCornerRx', 'ndAppLubber', 'ndAltArc'
+    'pitchLadderHorizon', 'annSpeedBrake', 'ndRangeBox', 'ndRangeStatic', 'ndFmcLabel', 'ndRnpLabel', 'ndDmeLabel', 'ndCornerDme', 'ndCornerRx', 'ndAppLubber', 'ndAltArc'
   ];
   const dom = Object.fromEntries(domIds.map((id) => [id, document.getElementById(id)]));
   domReady = true;
@@ -1146,6 +1149,11 @@
     if (dom.ndRangeBox) dom.ndRangeBox.style.display = appMode ? 'none' : '';
     for (const el of [dom.ndFmcLabel, dom.ndCornerDme, dom.ndCornerRx]) {
       if (el) el.style.display = appMode ? 'none' : '';
+    }
+    if (dom.ndRnpLabel) {
+      const showRnp = !appMode && ACTIVE.isRnp;
+      dom.ndRnpLabel.style.display = showRnp ? '' : 'none';
+      if (showRnp) dom.ndRnpLabel.textContent = `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}`;
     }
     if (dom.ndNext) dom.ndNext.style.display = 'none';
 
@@ -2261,6 +2269,15 @@
     dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((state.baro.capt - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
 
     const n = state.nav;
+    const isRnp = !!(ACTIVE && ACTIVE.isRnp);
+    if (dom.navPanelMode) dom.navPanelMode.textContent = isRnp ? 'GNSS' : 'ILS';
+    if (dom.navPanel) dom.navPanel.classList.toggle('rnp', isRnp);
+    if (dom.navRnpStatus) dom.navRnpStatus.hidden = !isRnp;
+    if (dom.navRnpValue) dom.navRnpValue.textContent = isRnp ? `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : '';
+    if (dom.navGpsUpdate) dom.navGpsUpdate.textContent = isRnp ? (ACTIVE.gpsUpdate ? 'GPS UPDATE ON' : 'GPS UPDATE OFF') : '';
+    if (dom.navXfer) dom.navXfer.title = isRnp
+      ? 'Swap monitor active / standby frequency — RNP guidance remains FMC GNSS'
+      : 'Transfer active / standby frequency';
     dom.navActive.textContent = n.active;
     dom.navStandby.textContent = n.standby;
     dom.navCrsReadout.textContent = `CRS ${pad(n.crs, 3)}°`;
@@ -2482,7 +2499,7 @@
     const s = state;
     switch (id) {
       case 'baro': return `QNH ${s.baro.captStd ? 'STD' : s.baro.capt}`;
-      case 'nav': return ACTIVE.isRnp ? 'GNSS' : `${s.nav.active} · ${pad(s.nav.crs, 3)}°`;
+      case 'nav': return ACTIVE.isRnp ? `GNSS · RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : `${s.nav.active} · ${pad(s.nav.crs, 3)}°`;
       case 'autobrake': return s.brakeDisarmed ? 'DISARM' : s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
       case 'flaps': return flapSettled(s) ? `FLAPS ${flapsLabel(s.flaps)}` : `FLAPS ${flapsLabel(flapDisplayValue(s))} · TRANSIT`;
@@ -2681,7 +2698,7 @@
     const sbVal = sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(s.speedbrake);
     const tiles = [
       { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}`, ok: CHECKS.baro(s) },
-      { name: 'NAV', val: ACTIVE.isRnp ? 'GNSS' : `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
+      { name: 'NAV', val: ACTIVE.isRnp ? `GNSS RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
       { name: 'AUTOBRAKE', val: s.brakeDisarmed ? 'DISARM' : s.autobrake, ok: s.autobrake !== 'OFF' && !s.brakeDisarmed },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
       { name: 'FLAPS', val: flapSettled(s) ? flapsLabel(s.flaps) : `${flapsLabel(flapDisplayValue(s))}·TRANSIT`, ok: (s.flaps === 30 || s.flaps === 40) && flapSettled(s) },
@@ -4199,7 +4216,11 @@
     refreshNavInterceptModes();
     sound.toggle();
     if (ACTIVE.hasLoc && n.active === activeFreq()) sound.identStation();
-    toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Monitor the Morse ident audio.`, 'info', 2400);
+    if (ACTIVE.isRnp) {
+      toast(`<b>NAV transfer</b> — monitor radios swapped: active ${n.active}, standby ${n.standby}. RNP guidance remains FMC GNSS.`, 'info', 2800);
+    } else {
+      toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Monitor the Morse ident audio.`, 'info', 2400);
+    }
     handleChange();
   }
 

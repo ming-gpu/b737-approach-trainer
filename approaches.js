@@ -351,6 +351,8 @@
       gsDeg: 3, rdhFt: 50, thrElevFt: r.thrElevFt, endElevFt: r.endElevFt, ldaM: 2757, widthM: 45, displacedM: 244,
       start, startMode, weather,
       isIls, isLoc, isRnp, hasLoc: v.hasLoc, hasGs: v.hasGs, rnp: v.rnp,
+      // RNP APCH only (not RNP AR): fixed nominal RNP 0.3 and GPS update ON.
+      rnpNm: isRnp ? 0.3 : null, gpsUpdate: isRnp ? true : false,
       ocaFt: r.oca[isIls ? 'ils' : (isRnp ? (v.id === 'LNAV' ? 'lnav' : 'rnav') : 'loc')],
       ochFt: r.och[isIls ? 'ils' : (isRnp ? (v.id === 'LNAV' ? 'lnav' : 'rnav') : 'loc')],
       decisionAltFt: decision,
@@ -704,30 +706,97 @@
     const path = pts.map((q) => `${sx(q.pos.x).toFixed(1)},${sy(q.pos.y).toFixed(1)}`).join(' ');
     const thr = { x: sx(0), y: sy(0) };
     const rwyEnd = { x: sx(rwyEndPos.x), y: sy(rwyEndPos.y) };
+    const fixPts = pts.map((q) => ({ x: sx(q.pos.x), y: sy(q.pos.y), q }));
+    const routeSegments = [];
+    for (let i = 1; i < fixPts.length; i++) {
+      routeSegments.push([fixPts[i - 1].x, fixPts[i - 1].y, fixPts[i].x, fixPts[i].y]);
+    }
+    routeSegments.push([thr.x, thr.y, rwyEnd.x, rwyEnd.y]);
     const placedRects = [];
-    function overlaps(r) {
-      return placedRects.some((q) => !(r.x2 < q.x1 || r.x1 > q.x2 || r.y2 < q.y1 || r.y1 > q.y2));
+    const markerRects = fixPts.map((f) => ({ x1: f.x - 8, y1: f.y - 8, x2: f.x + 8, y2: f.y + 8 }));
+    markerRects.push({ x1: thr.x - 8, y1: thr.y - 8, x2: thr.x + 8, y2: thr.y + 8 });
+    function overlaps(a, b) {
+      return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
     }
-    function placeLabel(name, x, y, cls) {
-      const w = Math.max(22, name.length * 6.2 + 4), h = 11;
-      const tries = [[8, -8, 'start'], [8, 14, 'start'], [-8, -8, 'end'], [-8, 14, 'end'], [0, -15, 'middle'], [0, 22, 'middle']];
-      for (const [dx, dy, anchor] of tries) {
-        const lx = x + dx, ly = y + dy;
+    function segmentHitsRect(seg, r, pad) {
+      const ax = seg[0], ay = seg[1], dx = seg[2] - ax, dy = seg[3] - ay;
+      const xmin = r.x1 - pad, xmax = r.x2 + pad, ymin = r.y1 - pad, ymax = r.y2 + pad;
+      let t0 = 0, t1 = 1;
+      const clip = (p, q) => {
+        if (Math.abs(p) < 1e-9) return q >= 0;
+        const t = q / p;
+        if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+        else { if (t < t0) return false; if (t < t1) t1 = t; }
+        return true;
+      };
+      return clip(-dx, ax - xmin) && clip(dx, xmax - ax) && clip(-dy, ay - ymin) && clip(dy, ymax - ay);
+    }
+    function rectFree(r) {
+      if (r.x1 < 3 || r.x2 > W - 3 || r.y1 < 3 || r.y2 > mapH - 3) return false;
+      if (placedRects.some((q) => overlaps(r, q))) return false;
+      if (markerRects.some((q) => overlaps(r, q))) return false;
+      return !routeSegments.some((seg) => segmentHitsRect(seg, r, 2.5));
+    }
+    const plateAlt = (alt) => alt == null ? '' : (alt >= 6000 ? `FL ${String(Math.round(alt / 100)).padStart(3, '0')}` : `${Math.round(alt)} AMSL`);
+    function placeLabel(name, altText, x, y, cls, fixName) {
+      const alt = altText || '';
+      const w = Math.max(26, Math.max(name.length * 6.2, alt.length * 5.6) + 8);
+      const h = alt ? 24 : 13;
+      const candidates = [];
+      const add = (lx, ly, anchor) => {
         const x1 = anchor === 'start' ? lx - 2 : anchor === 'end' ? lx - w : lx - w / 2;
-        const rect = { x1, y1: ly - h + 1, x2: x1 + w + 4, y2: ly + 3 };
-        if (rect.x1 < 3 || rect.x2 > W - 3 || rect.y1 < 3 || rect.y2 > mapH - 3 || overlaps(rect)) continue;
-        placedRects.push(rect);
-        return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" class="${cls}">${name}</text>`;
+        candidates.push({ lx, ly, anchor, rect: { x1, y1: ly - 10, x2: x1 + w, y2: ly - 10 + h } });
+      };
+      const offsets = alt
+        ? [[12, -8, 'start'], [12, 16, 'start'], [-12, -8, 'end'], [-12, 16, 'end'],
+           [0, -24, 'middle'], [0, 27, 'middle'], [22, -16, 'start'], [22, 24, 'start'],
+           [-22, -16, 'end'], [-22, 24, 'end'], [0, -36, 'middle'], [0, 39, 'middle']]
+        : [[8, -8, 'start'], [8, 14, 'start'], [-8, -8, 'end'], [-8, 14, 'end'],
+           [0, -15, 'middle'], [0, 22, 'middle']];
+      for (const [dx, dy, anchor] of offsets) add(x + dx, y + dy, anchor);
+      let chosen = null;
+      for (const c of candidates) {
+        if (rectFree(c.rect)) { chosen = c; break; }
       }
-      const lx = clamp(x + 8, 28, W - 28), ly = clamp(y - 9, 12, mapH - 8);
-      placedRects.push({ x1: lx - 22, y1: ly - 10, x2: lx + 22, y2: ly + 3 });
-      return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" class="${cls}">${name}</text>`;
+      if (!chosen) {
+        let bestDist = Infinity;
+        for (let by = 3; by <= mapH - 3 - h; by += 4) {
+          for (let bx = 3; bx <= W - 3 - w; bx += 4) {
+            const rect = { x1: bx, y1: by, x2: bx + w, y2: by + h };
+            if (!rectFree(rect)) continue;
+            const dx = clamp(x, rect.x1, rect.x2) - x;
+            const dy = clamp(y, rect.y1, rect.y2) - y;
+            const d = dx * dx + dy * dy;
+            if (d < bestDist) {
+              bestDist = d;
+              chosen = { lx: bx + 2, ly: by + 10, anchor: 'start', rect };
+            }
+          }
+        }
+      }
+      if (!chosen) {
+        const lx = clamp(x + 12, w / 2 + 4, W - w / 2 - 4);
+        const ly = clamp(y - 10, 13, mapH - h - 2);
+        chosen = { lx, ly, anchor: 'middle', rect: { x1: lx - w / 2, y1: ly - 10, x2: lx + w / 2, y2: ly - 10 + h } };
+      }
+      placedRects.push(chosen.rect);
+      const r = chosen.rect;
+      const nx = clamp(x, r.x1, r.x2), ny = clamp(y, r.y1, r.y2);
+      const leader = Math.hypot(nx - x, ny - y) > 12
+        ? `<line class="plate-leader" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"/>`
+        : '';
+      const altLine = alt ? `<text x="${chosen.lx.toFixed(1)}" y="${(chosen.ly + 10).toFixed(1)}" text-anchor="${chosen.anchor}" class="plate-alt">${alt}</text>` : '';
+      return `<g class="plate-fix-label${alt ? ' has-alt' : ''}" data-fix="${fixName}" data-alt="${alt}">${leader}` +
+        `<text x="${chosen.lx.toFixed(1)}" y="${chosen.ly.toFixed(1)}" text-anchor="${chosen.anchor}" class="${cls}">${name}</text>${altLine}</g>`;
     }
-    const rwyLabel = placeLabel(`THR RWY ${p.runwayId}`, thr.x, thr.y, 'plate-wp plate-rwy-label');
+    const rwyLabel = placeLabel(`THR RWY ${p.runwayId}`, '', thr.x, thr.y, 'plate-wp plate-rwy-label', `RWY${p.runwayId}`);
     const markers = pts.filter((q) => !q.runway).map((q) => {
       const x = sx(q.pos.x), y = sy(q.pos.y);
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q.faf || q.step ? 5 : 3.5}" fill="${q.faf ? '#ff4dff' : q.step ? '#38d9f5' : '#f2f2f2'}"/>` + placeLabel(q.name, x, y, 'plate-wp');
+      const alt = plateAlt(q.chartAltFt);
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q.faf || q.step ? 5 : 3.5}" fill="${q.faf ? '#ff4dff' : q.step ? '#38d9f5' : '#f2f2f2'}"/>` +
+        placeLabel(q.name, alt, x, y, 'plate-wp', q.name);
     }).join('');
+    const plateAria = pts.map((q) => `${q.name}${q.chartAltFt != null ? ' ' + plateAlt(q.chartAltFt) : ''}`).join(', ');
     // Profile shows only the final segment: IF -> FAF -> step -> threshold.
     const profile = (() => {
       const fafIdx = pts.findIndex((q) => q.faf);
@@ -762,6 +831,7 @@
     const wx = p.weather;
     const cross = `${Math.abs(wx.crosswindKt)} kt ${wx.crosswindKt >= 0 ? 'R' : 'L'}`;
     const baroVnav = p.rnp === 'LNAV/VNAV';
+    const rnpLabel = `RNP ${Number(p.rnpNm != null ? p.rnpNm : 0.3).toFixed(1)}`;
     const qnhLegend = p.legacyQnhSwitch ? p.legacyQnhSwitch : 'set QNH at entry';
     return `
       <div class="plate-head">
@@ -771,13 +841,13 @@
       <div class="plate-live-slot" id="plateLiveSlot" hidden></div>
       <div class="plate-warn">TRAINING ONLY · NOT FOR NAVIGATION. Category C obstacle clearance values are for practice only.</div>
       <div class="plate-meta">
-        <span>NAVAID <b>${p.navLabel}</b></span><span>CRS <b>${String(p.crs).padStart(3, '0')}° MAG</b></span><span>FAF <b>${p.faf} @ 2000 ft</b></span>
+        ${p.isRnp ? `<span>NAV <b>GNSS · ${rnpLabel}</b></span><span>GPS update <b>${p.gpsUpdate ? 'ON' : 'OFF'}</b></span>` : `<span>NAVAID <b>${p.navLabel}</b></span>`}<span>CRS <b>${String(p.crs).padStart(3, '0')}° MAG</b></span><span>FAF <b>${p.faf} @ 2000 ft</b></span>
         <span>${p.isRnp ? 'GNSS/THR' : 'DME'} <b>${p.isRnp ? 'distance to THR' : '0.2 NM at THR'}</b></span><span>OCA/H Cat C <b>${p.ocaFt} ft (${p.ochFt} ft)</b></span>
         <span>Practice ${p.decisionLabel} <b>${p.decisionAltFt} ft</b></span>${baroVnav ? '<span>Baro-VNAV min <b>-20°C</b></span>' : ''}
       </div>
       <div class="plate-legend"><b>QNH switch:</b> ${qnhLegend} · Amber dots show chart restrictions. Blue dots show the simulated profile.</div>
       <section class="plate-section"><h3>North-up leg diagram</h3>
-        <div class="plate-diagram-scroll"><svg viewBox="0 0 ${W} ${mapH}" class="plate-svg plate-map" role="img" aria-label="North-up route diagram">
+        <div class="plate-diagram-scroll"><svg viewBox="0 0 ${W} ${mapH}" class="plate-svg plate-map" role="img" aria-label="North-up route diagram: ${plateAria}">
           <defs><marker id="plateArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#ff4dff"/></marker></defs>
           <polyline points="${path}" fill="none" stroke="#ff4dff" stroke-width="2.5" marker-end="url(#plateArrow)"/>
           <line class="plate-rwy" x1="${thr.x.toFixed(1)}" y1="${thr.y.toFixed(1)}" x2="${rwyEnd.x.toFixed(1)}" y2="${rwyEnd.y.toFixed(1)}" stroke="#50ff46" stroke-width="6"/>

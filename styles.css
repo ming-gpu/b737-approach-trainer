@@ -658,6 +658,18 @@ button:focus-visible, [role="slider"]:focus-visible {
 .mini-btn.flash { border-color: var(--green); color: var(--green); box-shadow: 0 0 10px rgba(70, 255, 134, .35), inset 0 1px 0 rgba(255, 255, 255, .15); }
 .nav-xfer { left: 104px; top: 31px; width: 42px; height: 28px; }
 .nav-xfer span { font-size: 11px; line-height: 1; }
+.nav-panel.rnp { border-color: #35635a; }
+.nav-panel.rnp .panel-title span { color: #50ff9a; }
+.nav-rnp {
+  position: absolute; left: 104px; top: 63px; width: 92px;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 3px 4px; border: 1px solid #2f4d5f; border-radius: 3px;
+  background: #07111a; box-shadow: inset 0 1px 2px #000;
+}
+.nav-rnp[hidden] { display: none; }
+.nav-rnp span { display: block; white-space: nowrap; font: 700 7px var(--cond); letter-spacing: .05em; line-height: 1.15; }
+#navRnpValue { color: #ffbd5e; }
+#navGpsUpdate { color: #50ff9a; font-size: 6.1px; }
 
 .efis-crs .nav-crs-readout {
   position: absolute; left: 7px; top: 22px; width: 60px; padding: 5px 0; text-align: center;
@@ -1356,6 +1368,9 @@ button:focus-visible, [role="slider"]:focus-visible {
   #navStandby { font-size: 10.5px; }
   .nav-xfer { left: 100px; top: 13px; width: 36px; height: 23px; font-size: 6px; gap: 2px; }
   .nav-xfer span { font-size: 8px; }
+  .nav-rnp { left: 100px; top: 42px; width: 94px; padding: 2px 3px; gap: 1px; }
+  .nav-rnp span { font-size: 5.7px; letter-spacing: .02em; }
+  #navGpsUpdate { font-size: 5.1px; }
 
   /* Fixed overlays */
   .toast-stack { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(52px + env(safe-area-inset-bottom, 0px)); max-width: none; z-index: 150; align-items: stretch; }

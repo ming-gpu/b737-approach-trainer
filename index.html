@@ -515,6 +515,7 @@
                 <g id="ndCornerDme"><text x="6" y="358" font-size="6.0" font-weight="700"><tspan id="ndDmeLabel" fill="#38d9f5">DME </tspan><tspan id="ndDme" fill="#f2f2f2">10.1</tspan></text></g>
                 <g id="ndCornerRx"><text x="6" y="369" font-size="6.0" font-weight="700"><tspan id="ndRxLabel" fill="#f2f2f2">VOR 1</tspan> <tspan id="ndFreq" fill="#f2f2f2">113.60</tspan></text></g>
                 <text id="ndFmcLabel" x="240" y="338" fill="#38d9f5" font-size="6.0" font-weight="700" text-anchor="end">FMC L</text>
+                <text id="ndRnpLabel" x="240" y="327" fill="#ffbd5e" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">RNP 0.3</text>
                 <text id="ndMode" x="240" y="349" fill="#f2f2f2" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">MAP</text>
                 <text id="ndNext" x="240" y="360" fill="#f2f2f2" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">BESTI 3.4 NM</text>
               </svg>
@@ -742,12 +743,16 @@
           </div>
 
           <!-- NAV / ILS receiver (pedestal radio stack) -->
-          <div class="ctrl-panel nav-panel" data-control="nav">
+          <div class="ctrl-panel nav-panel" id="navPanel" data-control="nav">
             <span class="screw tl"></span><span class="screw tr"></span>
-            <div class="panel-title">NAV <span>ILS</span></div>
+            <div class="panel-title">NAV <span id="navPanelMode">ILS</span></div>
                 <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="navActive">113.60</span></div>
                 <div class="nav-stby"><span class="nav-tag">STBY</span><span id="navStandby">109.75</span></div>
                 <button class="mini-btn nav-xfer" id="navXfer" type="button" title="Transfer active / standby frequency">XFER <span>⇄</span></button>
+                <div class="nav-rnp" id="navRnpStatus" hidden>
+                  <span id="navRnpValue">RNP 0.3</span>
+                  <span id="navGpsUpdate">GPS UPDATE ON</span>
+                </div>
           </div>
         </div>
 

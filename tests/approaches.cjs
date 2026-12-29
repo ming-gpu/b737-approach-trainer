@@ -38,6 +38,8 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   const first = await info();
   if (!/ILS X RWY 21/.test(first.title) || !/QNH 1008/.test(first.weather) || !/250°\/12/.test(first.weather)) fail('Legacy default changed: ' + JSON.stringify(first.title + ' ' + first.weather));
   if (first.wx.headwindKt !== 9 || Math.abs(first.wx.crosswindKt) !== 7) fail('Legacy head/crosswind wrong: ' + JSON.stringify(first.wx));
+  if ((await txt('#navPanelMode')) !== 'ILS' || await p.locator('#navRnpStatus').isVisible()) fail('Default ILS NAV panel should be ILS with RNP status hidden');
+  if (await p.locator('#ndRnpLabel').isVisible()) fail('Default ILS ND should hide RNP status');
   if (await p.evaluate(() => typeof window.__trainerDebug !== 'undefined')) fail('Writable trainer debug state still exposed');
   if ((await txt('#hudDme')).replace(/\d+\.\d+/, '').trim() !== 'DME EHO') fail('Default HUD DME label wrong: ' + await txt('#hudDme'));
   if (!/DME distance to EHO/.test(await p.locator('#hudDme').getAttribute('aria-label'))) fail('Default HUD DME aria wrong');
@@ -159,7 +161,12 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   await p.locator('#startApproach').click();
   await p.waitForTimeout(100);
   let rnp = await info();
+  const rnpSnap = await snap();
   if (!/RNP Y LNAV\/VNAV RWY 21/.test(rnp.title)) fail('RNP title wrong: ' + rnp.title);
+  if ((await txt('#navPanelMode')) !== 'GNSS' || !/rnp/.test(await p.locator('#navPanel').getAttribute('class'))) fail('RNP NAV panel mode/class wrong');
+  if (!(await p.locator('#navRnpStatus').isVisible()) || (await txt('#navRnpValue')) !== 'RNP 0.3' || (await txt('#navGpsUpdate')) !== 'GPS UPDATE ON') fail('RNP NAV status block wrong');
+  if (!(await p.locator('#ndRnpLabel').isVisible()) || (await txt('#ndRnpLabel')) !== 'RNP 0.3') fail('RNP ND RNP label missing/hidden');
+  if (rnpSnap.scenario.rnpNm !== 0.3 || rnpSnap.scenario.gpsUpdate !== true) fail('RNP scenario fields wrong: ' + JSON.stringify({ rnpNm: rnpSnap.scenario.rnpNm, gpsUpdate: rnpSnap.scenario.gpsUpdate }));
   if (rnp.sim.vnavPathAlt > 1000 || rnp.sim.vnavPathAlt < 500) fail('RNP VNAV path jumped to wrong altitude: ' + rnp.sim.vnavPathAlt);
   if (Math.abs(rnp.sim.vnavPathAlt - rnp.sim.alt) > 120) fail('RNP VNAV path not near short-final 3° path');
   if (rnp.state.mcp.alt !== 0) fail('RNP LNAV/VNAV short final MCP altitude not cleared to 0');
@@ -169,6 +176,9 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   if (rnp.state.nav.active === '109.75' || rnp.state.mcp.modes.gsCaptured || rnp.state.mcp.modes.locCaptured) fail('RNP uses false ILS state');
   await p.locator('[data-mcp="app"]').click();
   if ((await info()).state.mcp.modes.app) fail('RNP accepted APP capture');
+  if ((await txt('#navPanelMode')) !== 'GNSS') fail('RNP APP changed NAV panel mode');
+  await p.locator('#ndAppBtn').click();
+  if (!(await p.locator('#ndRnpLabel').isVisible()) || (await p.locator('#ndRnpLabel').textContent()).trim() !== 'RNP 0.3') fail('RNP ND APP should be rejected and keep MAP RNP label');
   if (await p.locator('#pfdGsPtr').evaluate(e => getComputedStyle(e).display !== 'none')) fail('RNP shows GS pointer');
   if (!/RNP Y LNAV\/VNAV/.test(await txt('#pfdProc'))) fail('RNP PFD proc missing');
   if (!/THR/.test(await txt('#pfdDme'))) fail('RNP DME not labelled distance to THR');
@@ -182,6 +192,26 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   if (!/-20°C/.test(await txt('#plateContent'))) fail('Baro-VNAV -20C missing on LNAV/VNAV plate');
   const rnpMeta = await txt('#plateContent .plate-meta');
   if (!/GNSS\/THR/.test(rnpMeta) || /DME/.test(rnpMeta)) fail('RNP plate distance label wrong: ' + rnpMeta);
+  if (!/NAV GNSS · RNP 0\.3/.test(rnpMeta) || !/GPS update ON/.test(rnpMeta)) fail('RNP plate status meta missing: ' + rnpMeta);
+  const plateFixes = await p.evaluate(() => {
+    const groups = [...document.querySelectorAll('#plateContent .plate-map [data-fix]')];
+    return {
+      alt: Object.fromEntries(groups.map((g) => [g.dataset.fix, g.dataset.alt])),
+      wpCount: document.querySelectorAll('#plateContent .plate-map .plate-wp').length,
+      rwyLabels: document.querySelectorAll('#plateContent .plate-rwy-label').length,
+      altTexts: [...document.querySelectorAll('#plateContent .plate-map .plate-alt')].map((t) => (t.textContent || '').trim())
+    };
+  });
+  const expectAlt = {
+    IPTAS: 'FL 070', EH582: 'FL 060', EH594: '', BESTI: '4000 AMSL',
+    GILIV: '2000 AMSL', EH567: '2000 AMSL'
+  };
+  for (const [fix, alt] of Object.entries(expectAlt)) {
+    if (plateFixes.alt[fix] !== alt) fail(`Plate diagram altitude wrong for ${fix}: ${JSON.stringify(plateFixes.alt[fix])} != ${JSON.stringify(alt)}`);
+  }
+  if (plateFixes.alt.RWY21 !== '') fail('Plate threshold should have empty data-alt');
+  if (plateFixes.wpCount !== 7 || plateFixes.rwyLabels !== 1) fail('Plate label classes/counts wrong: ' + JSON.stringify(plateFixes));
+  if (plateFixes.altTexts.length !== 5) fail('Plate altitude text count wrong: ' + JSON.stringify(plateFixes.altTexts));
   const profTxt = await txt('#plateContent .plate-profile');
   if (!/IF /.test(profTxt) || !/FAF /.test(profTxt) || !/THR /.test(profTxt) || !/ft ·/.test(profTxt) || !/NM/.test(profTxt)) fail('Final-segment profile labels incomplete');
   await p.keyboard.press('Escape');
@@ -189,7 +219,8 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   await p.locator('#resetBtn').click();
   await p.waitForTimeout(60);
   const navRow = await p.locator('.check-row[data-item="nav"]').textContent();
-  if (!/GNSS/.test(navRow) || /113\.60/.test(navRow)) fail('RNP nav checklist actual still shows VOR frequency: ' + navRow);
+  if (!/GNSS/.test(navRow) || !/RNP 0\.3/.test(navRow) || /113\.60/.test(navRow)) fail('RNP nav checklist actual missing GNSS RNP 0.3 or shows VOR frequency: ' + navRow);
+  if ((await txt('#navCrsReadout')) !== 'CRS 212°') fail('RNP reset CRS not set to final course: ' + await txt('#navCrsReadout'));
   await p.locator('#shortFinalBtn').click();
 
   // RNP LNAV only short final uses V/S.

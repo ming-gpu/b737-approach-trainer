@@ -216,6 +216,9 @@ function expectedWind(s) {
     validateReady(rnp, null);
     if (rnp.state.nav.active !== '113.60' || rnp.state.nav.standby !== '109.75') fail('RNP NAV fields not numeric: ' + JSON.stringify(rnp.state.nav));
     if ((await txt('#navActive')) !== '113.60' || (await txt('#navStandby')) !== '109.75') fail('RNP NAV panel not numeric');
+    if ((await txt('#navPanelMode')) !== 'GNSS') fail('RNP NAV panel mode not GNSS');
+    if (!(await p.locator('#navRnpStatus').isVisible()) || (await txt('#navRnpValue')) !== 'RNP 0.3' || (await txt('#navGpsUpdate')) !== 'GPS UPDATE ON') fail('RNP NAV status block wrong');
+    if (!(await p.locator('#ndRnpLabel').isVisible()) || (await txt('#ndRnpLabel')) !== 'RNP 0.3') fail('RNP ND RNP label missing');
     if (!/RNP Y/.test(await txt('#pfdProc'))) fail('RNP PFD procedure label missing');
     if (await p.locator('#pfdIlsId').isVisible()) fail('RNP PFD shows ILS ident');
     if ((await txt('#ndRxLabel')) !== 'GNSS') fail('RNP ND receiver not GNSS');
@@ -223,6 +226,8 @@ function expectedWind(s) {
     await p.waitForTimeout(40);
     const xfer = await snap();
     if (xfer.state.nav.active !== '109.75' || xfer.state.nav.standby !== '113.60') fail('RNP XFER did not swap numeric frequencies');
+    if ((await txt('#navPanelMode')) !== 'GNSS' || !(await p.locator('#navRnpStatus').isVisible()) || (await txt('#navRnpValue')) !== 'RNP 0.3' || (await txt('#navGpsUpdate')) !== 'GPS UPDATE ON') fail('RNP NAV status changed after XFER');
+    if (!(await p.locator('#ndRnpLabel').isVisible()) || (await txt('#ndRnpLabel')) !== 'RNP 0.3') fail('RNP ND RNP label changed after XFER');
     if (!/RNP Y/.test(await txt('#pfdProc')) || await p.locator('#pfdIlsId').isVisible()) fail('RNP PFD became ILS after XFER');
     if ((await txt('#ndRxLabel')) !== 'GNSS' || (await txt('#ndDmeLabel')).trim() !== 'THR') fail('RNP ND receiver/DME changed after XFER');
   }

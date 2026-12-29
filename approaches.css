@@ -108,6 +108,8 @@
 .plate-section h3, .plate-grid2 h3 { margin: 0 0 5px; font: 700 11px var(--cond); letter-spacing: .12em; text-transform: uppercase; color: #ffbd5e; }
 .plate-svg { display: block; width: 100%; height: auto; background: #07111b; border: 1px solid #263d52; border-radius: 8px; }
 .plate-wp { fill: #f2f7fb; font: 700 10px var(--ui); paint-order: stroke; stroke: #07111b; stroke-width: 3px; }
+.plate-alt { fill: #ffbd5e; font: 700 8.5px var(--ui); letter-spacing: .02em; paint-order: stroke; stroke: #07111b; stroke-width: 2.6px; }
+.plate-leader { stroke: #ffbd5e; stroke-width: .8; stroke-dasharray: 2 2; opacity: .55; }
 .plate-axis, .plate-prof-label { fill: #9eb5ca; font: 600 9px var(--ui); }
 .plate-prof-label { fill: #eaf4ff; font-weight: 700; }
 .plate-grid { stroke: #1b3042; stroke-width: 1; }
