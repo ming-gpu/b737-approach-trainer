@@ -145,10 +145,12 @@ The fixed dock keeps **LAND**, **TO/GA**, feedback and checklist access within r
 
 ## Sound
 
-The trainer plays real 737 recordings under a soft, airspeed- and N1-responsive mix:
-cabin ambience, two CFM56 engine layers, wind and ground-roll rumble, flap and gear
-motor sounds, 737 switch/lever clicks, engine start, touchdown weight-on-wheels,
-cabin chimes, fire bell caution, altitude alert, minimums callout and A/P disconnect.
+The trainer plays real 737 recordings under a soft, airspeed-, N1- and
+configuration-responsive mix: cabin ambience, two CFM56 engine layers, wind whose
+gain and brightness rise with landing gear, flaps and speed brake, ground-roll
+rumble, flap and gear motor sounds, 737 switch/lever clicks, engine start,
+touchdown weight-on-wheels, cabin chimes, fire bell caution, altitude alert,
+minimums callout and A/P disconnect.
 Clicks, chimes and callouts use short HTML Audio pools; continuous layers crossfade
 in the animation loop. The sound button mutes everything, and the Web Audio
 synthesized sounds remain as fallbacks. All files are bundled locally in

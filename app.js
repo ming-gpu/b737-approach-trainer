@@ -526,6 +526,10 @@
     _prevGearTransit: false,
     _gearTransitLatched: false,
     _lastAltAlert: -1e9,
+    _buffetInit: false,
+    _buffetSrc: null,
+    _buffetFilter: null,
+    _buffetGain: null,
     ensure() {
       let hasCtx = false;
       if (this.ctx) {
@@ -544,11 +548,42 @@
           } catch (err) { this.ctx = null; this.master = null; }
         }
       }
+      if (hasCtx && this.ctx && this.master && !this._buffetInit) this._initBuffet();
       if (!this.muted && this._audioReady) {
         this.audioStarted = true;
         this._startLoops();
       }
       return hasCtx;
+    },
+    _initBuffet() {
+      this._buffetInit = true;
+      try {
+        const ctx = this.ctx;
+        const len = Math.max(1, Math.floor(ctx.sampleRate * 2));
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.value = 320;
+        filt.Q.value = 0.7;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(filt);
+        filt.connect(gain);
+        gain.connect(this.master);
+        src.start();
+        this._buffetSrc = src;
+        this._buffetFilter = filt;
+        this._buffetGain = gain;
+      } catch (err) {
+        this._buffetSrc = null;
+        this._buffetFilter = null;
+        this._buffetGain = null;
+      }
     },
     _makeAudio(file, loop) {
       if (typeof Audio === 'undefined') return null;
@@ -641,6 +676,14 @@
           });
         });
       }
+      if (this._buffetGain && this.ctx) {
+        try {
+          const g = this._buffetGain.gain;
+          if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(this.ctx.currentTime);
+          if (typeof g.setValueAtTime === 'function') g.setValueAtTime(0, this.ctx.currentTime);
+          g.value = 0;
+        } catch (err) {}
+      }
       this._prevGearTransit = false;
       this._gearTransitLatched = false;
     },
@@ -659,6 +702,10 @@
       const paused = !!(info && info.paused);
       const flapMoving = !!(info && info.flapMoving);
       const gearTransit = !!(info && info.gearTransit);
+      const flaps = clamp(Number(info && info.flaps) || 0, 0, 40);
+      const gearNorm = clamp(Number(info && info.gear) || 0, 0, 1);
+      const speedbrake = !!(info && info.speedbrake);
+      const flapNorm = clamp(flaps / 40, 0, 1);
       const active = this.audioStarted && !this.muted && !paused;
       const ias = sim ? Math.max(0, Number(sim.ias) || 0) : 0;
       const n1 = sim ? Math.max(0, Number(sim.n1) || 0) : 0;
@@ -666,11 +713,17 @@
       const onGround = !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
       const lowWeight = clamp((62 - n1) / 20, 0, 1);
       const highWeight = clamp((n1 - 44) / 20, 0, 1);
+      const windBase = clamp((ias - 90) / 160, 0, 1) * 0.34;
+      const windConfig = 1 + 0.14 * gearNorm + 0.22 * flapNorm + 0.30 * (speedbrake ? 1 : 0);
+      const windRate = clamp(0.80 + ias / 420 + 0.05 * flapNorm + 0.08 * (speedbrake ? 1 : 0) - 0.04 * gearNorm, 0.78, 1.35);
+      const airspeedFactor = clamp((ias - 80) / 160, 0, 1);
+      const buffetGain = active ? airspeedFactor * (0.10 * gearNorm + 0.16 * flapNorm + 0.24 * (speedbrake ? 1 : 0)) : 0;
+      const buffetFreq = clamp(320 + 160 * flapNorm + 300 * (speedbrake ? 1 : 0) - 90 * gearNorm + 180 * airspeedFactor, 220, 1200);
       const targets = {
         ambience: active ? 0.34 + 0.08 * clamp(ias / 300, 0, 1) : 0,
         engineLow: active && sim ? lowWeight * 0.30 : 0,
         engineHigh: active && sim ? highWeight * 0.32 : 0,
-        wind: active ? clamp((ias - 90) / 160, 0, 1) * 0.34 : 0,
+        wind: active ? clamp(windBase * windConfig, 0, 0.55) : 0,
         rumble: active && onGround ? clamp(gs / 120, 0, 1) * 0.48 : 0,
         flaps: active && flapMoving ? 0.38 : 0
       };
@@ -687,13 +740,30 @@
           }
         });
         if (sim) {
-          const rate = Math.max(0.5, clamp(0.82 + ((n1 - 30) / 70) * 0.38, 0.82, 1.2));
-          [this.loops.engineLow, this.loops.engineHigh].forEach((a) => {
+          const engineRate = Math.max(0.5, clamp(0.82 + ((n1 - 30) / 70) * 0.38, 0.82, 1.2));
+          const rates = {
+            ambience: 1, engineLow: engineRate, engineHigh: engineRate, wind: windRate, rumble: 1, flaps: 1
+          };
+          Object.keys(rates).forEach((name) => {
+            const a = this.loops[name];
+            const rate = Math.max(0.5, rates[name]);
             if (a && Math.abs(a.playbackRate - rate) > 0.005) {
               try { a.playbackRate = rate; } catch (err) {}
             }
           });
         }
+      }
+      if (this._buffetGain && this._buffetFilter && this.ctx) {
+        try {
+          const t = this.ctx.currentTime;
+          const tau = active ? 0.15 : 0.05;
+          const g = this._buffetGain.gain;
+          const f = this._buffetFilter.frequency;
+          if (typeof g.setTargetAtTime === 'function') g.setTargetAtTime(buffetGain, t, tau);
+          else g.value = buffetGain;
+          if (typeof f.setTargetAtTime === 'function') f.setTargetAtTime(buffetFreq, t, tau);
+          else f.value = buffetFreq;
+        } catch (err) {}
       }
       if (this.gearMotor) {
         if (active && gearTransit) {
@@ -5462,7 +5532,12 @@
     }
     const flapMoving = Math.abs(state.flapPos - flapTravelFor(state.flaps)) > 1e-4;
     const gearTransit = !!state.gear.transit;
-    sound.update(dt / 1000, { sim, paused, flapMoving, gearTransit });
+    sound.update(dt / 1000, {
+      sim, paused, flapMoving, gearTransit,
+      flaps: flapDisplayValue(),
+      gear: state.gear.position === 'down' ? 1 : state.gear.transit ? 0.6 : 0,
+      speedbrake: state.speedbrake === 'FLT'
+    });
     const realNow = performance.now();
     if (realNow - sim.lastDisplay >= 40) {
       sim.lastDisplay = realNow;
