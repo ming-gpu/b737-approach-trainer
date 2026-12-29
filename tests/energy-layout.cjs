@@ -26,7 +26,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
   const fail = (m) => errors.push('ASSERT: ' + m);
 
   // Phone-size one-screen layout, real time.
-  for (const [w, h] of [[430, 932], [390, 844], [360, 800], [375, 667], [320, 640], [844, 390], [667, 375]]) {
+  for (const [w, h] of [[430, 932], [430, 745], [390, 844], [360, 800], [375, 667], [320, 640], [844, 390], [667, 375]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const p = await ctx.newPage();
     p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${w} console: ${m.text()}`); });
@@ -48,14 +48,20 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
         const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
         if (!hit || !(hit === el || el.contains(hit))) blocked.push(el.id || el.className);
       });
-      const panels = Array.from(document.querySelectorAll('.cockpit-canvas > .outside, .cockpit-canvas > .overhead, .cockpit-canvas > .glareshield, .cockpit-canvas > .main-panel, .cockpit-canvas > .p2-panel, .cockpit-canvas > .pedestal')).map(r);
+      const panels = Array.from(document.querySelectorAll('.cockpit-canvas > .outside, .cockpit-canvas > .overhead, .cockpit-canvas > .glareshield, .cockpit-canvas > .main-panel, .cockpit-canvas > .p2-panel, .cockpit-canvas > .pedestal')).map(el => ({ name: el.className, ...r(el) }));
+      const outside = panels[0], overhead = panels[1];
+      const portraitPhone = window.matchMedia('(orientation: portrait) and (max-width: 500px)').matches;
+      const overheadContained = overhead.l >= outside.l - 1 && overhead.r <= outside.r + 1 && overhead.t >= outside.t - 1 && overhead.b <= outside.b + 1;
       const overlaps = [];
-      panels.forEach((a, i) => panels.slice(i + 1).forEach(b => {
-        if (Math.min(a.b, b.b) > Math.max(a.t, b.t) + 1 && Math.min(a.r, b.r) > Math.max(a.l, b.l) + 1) overlaps.push(i);
+      panels.forEach((a, i) => panels.slice(i + 1).forEach((b, j) => {
+        const pair = a.name + ' ' + b.name;
+        const outsideOverhead = /outside/.test(pair) && /overhead/.test(pair);
+        if (outsideOverhead && portraitPhone && overheadContained) return;
+        if (Math.min(a.b, b.b) > Math.max(a.t, b.t) + 1 && Math.min(a.r, b.r) > Math.max(a.l, b.l) + 1) overlaps.push(i + ':' + (i + 1 + j));
       }));
       return {
         scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
-        cockpit: r(c), top: top.bottom, dock: dock.top, overlaps, offscreen, blocked,
+        cockpit: r(c), top: top.bottom, dock: dock.top, overlaps, portraitPhone, overheadContained, offscreen, blocked,
         efisFo: !!document.querySelector('.efis-fo'), baroKnobs: document.querySelectorAll('#baroCaptKnob, #baroFoKnob').length,
         crsInEfis: !!document.querySelector('.efis-capt #navCrsKnob'),
         dme: document.getElementById('hudDme')?.textContent.trim() || '',
@@ -69,6 +75,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
     if (info.scrollW !== w || info.scrollH !== h) fail(`${w}x${h}: page scroll ${info.scrollW}x${info.scrollH}`);
     if (info.cockpit.t < info.top - 1 || info.cockpit.b > info.dock + 1 || info.cockpit.l < 0 || info.cockpit.r > w) fail(`${w}: cockpit outside stage`);
     if (info.overlaps.length) fail(`${w}: panels overlap ${JSON.stringify(info.overlaps)}`);
+    if (info.portraitPhone && !info.overheadContained) fail(`${w}: docked overhead is not contained in the outside view`);
     if (info.offscreen.length) fail(`${w}: offscreen controls ${JSON.stringify(info.offscreen.slice(0, 4))}`);
     if (info.blocked.length) fail(`${w}: blocked controls ${JSON.stringify(info.blocked.slice(0, 4))}`);
     if (info.efisFo || info.baroKnobs !== 1 || !info.crsInEfis) fail(`${w}: EFIS BARO/CRS layout wrong`);
