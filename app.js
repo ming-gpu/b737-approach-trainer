@@ -126,6 +126,8 @@
   const QNH_MIN = 980;
   const QNH_MAX = 1045;
   const GROUND_IDLE_N1 = 24;
+  const REVERSE_STOW_KT = 60;
+  const REVERSE_FULL_N1 = 76;
   const ND_CX = 123;
   const ND_CY = 226;
   const ND_RADIUS_PX = 112;
@@ -396,6 +398,7 @@
     modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
     phase: 'air', onGround: false, touchdown: null, overrun: false,
     groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
+    reverser: 0, reverserCmd: false,
     atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
     decision: null, landCall: null, faultAt: null, visualAssist: false,
     missed: false, missedNav: null, missedStart: null, lowestMissedAlt: null, baroFinal: false, gates: [], vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
@@ -420,6 +423,7 @@
       modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
       phase: 'air', onGround: false, touchdown: null, overrun: false,
       groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
+      reverser: 0, reverserCmd: false,
       atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
       decision: null, landCall: null, faultAt: null, visualAssist: false,
       missed: false, missedNav: null, missedStart: null, lowestMissedAlt: null, baroFinal: false, gates: [], vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
@@ -495,7 +499,8 @@
     engineHigh: 'engine-high.mp3',
     wind: 'wind.mp3',
     rumble: 'rumble.mp3',
-    flaps: 'flaps.mp3'
+    flaps: 'flaps.mp3',
+    reverser: 'reverser.mp3'
   };
   const SOUND_SAMPLES = {
     click: { file: 'click.wav', volume: 0.45, pool: 4 },
@@ -713,6 +718,7 @@
       const onGround = !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
       const lowWeight = clamp((62 - n1) / 20, 0, 1);
       const highWeight = clamp((n1 - 44) / 20, 0, 1);
+      const rev = sim ? clamp(Number(sim.reverser) || 0, 0, 1) : 0;
       const windBase = clamp((ias - 90) / 160, 0, 1) * 0.34;
       const windConfig = 1 + 0.14 * gearNorm + 0.22 * flapNorm + 0.30 * (speedbrake ? 1 : 0);
       const windRate = clamp(0.80 + ias / 420 + 0.05 * flapNorm + 0.08 * (speedbrake ? 1 : 0) - 0.04 * gearNorm, 0.78, 1.35);
@@ -725,7 +731,8 @@
         engineHigh: active && sim ? highWeight * 0.32 : 0,
         wind: active ? clamp(windBase * windConfig, 0, 0.55) : 0,
         rumble: active && onGround ? clamp(gs / 120, 0, 1) * 0.48 : 0,
-        flaps: active && flapMoving ? 0.38 : 0
+        flaps: active && flapMoving ? 0.38 : 0,
+        reverser: active && sim && sim.phase !== 'air' ? 0.50 * rev * (0.35 + 0.65 * clamp(gs / 120, 0, 1)) : 0
       };
       if (this.loops) {
         const k = 1 - Math.exp(-dt / (active ? 0.28 : 0.06));
@@ -741,8 +748,10 @@
         });
         if (sim) {
           const engineRate = Math.max(0.5, clamp(0.82 + ((n1 - 30) / 70) * 0.38, 0.82, 1.2));
+          const reverserRate = clamp(0.90 + 0.10 * rev + 0.04 * clamp((n1 - 24) / 52, 0, 1), 0.88, 1.05);
           const rates = {
-            ambience: 1, engineLow: engineRate, engineHigh: engineRate, wind: windRate, rumble: 1, flaps: 1
+            ambience: 1, engineLow: engineRate, engineHigh: engineRate, wind: windRate, rumble: 1, flaps: 1,
+            reverser: reverserRate
           };
           Object.keys(rates).forEach((name) => {
             const a = this.loops[name];
@@ -2371,6 +2380,8 @@
       return;
     }
     sim.phase = 'rollout';
+    sim.reverserCmd = true;
+    sim.reverser = 0;
     sim.groundSpeed = Math.max(0, tdGs);
     sim.gs = tdGs;
     // Keep indicated speed continuous at touchdown; it bleeds smoothly toward ground speed.
@@ -2401,11 +2412,20 @@
     // Autobrake commands a target total deceleration, not an increment on top of drag/friction.
     let decel = (!state.brakeDisarmed && state.gear.position === 'down' && ab[state.autobrake]) ? ab[state.autobrake] : base;
     if (sim.phase === 'overrun') decel += 2.0;
+    const rev = clamp(Number(sim.reverser) || 0, 0, 1);
+    decel += rev * (1.0 + 2.0 * clamp((sim.groundSpeed || 0) / 150, 0, 1));
     return decel;
   }
 
   function tickGroundSystems(s) {
     if (sim.phase === 'air') return;
+    const rolling = sim.phase === 'rollout' || sim.phase === 'overrun';
+    if (!rolling) sim.reverserCmd = false;
+    let rev = clamp(Number(sim.reverser) || 0, 0, 1);
+    if (sim.reverserCmd && (sim.groundSpeed || 0) <= REVERSE_STOW_KT) {
+      sim.reverserCmd = false;
+      toast('<b>Reverse</b> — auto stowed below 60 kt.', 'info', 2400);
+    }
     if (sim.atDisconnectTimer > 0) {
       sim.atDisconnectTimer = Math.max(0, sim.atDisconnectTimer - s);
       if (sim.atDisconnectTimer === 0) {
@@ -2414,7 +2434,13 @@
         sim.manualN1 = GROUND_IDLE_N1;
       }
     }
-    sim.n1 += clamp(GROUND_IDLE_N1 - sim.n1, -4.5 * s, 4.5 * s);
+    const revTarget = sim.reverserCmd ? 1 : 0;
+    rev += clamp(revTarget - rev, -1.5 * s, 1.5 * s);
+    sim.reverser = rev;
+    const idleTarget = GROUND_IDLE_N1 + rev * (REVERSE_FULL_N1 - GROUND_IDLE_N1);
+    const diff = idleTarget - sim.n1;
+    const rate = diff > 0 ? 16 : (rev > 0.02 ? 10 : 4.5);
+    sim.n1 += clamp(diff, -rate * s, rate * s);
   }
 
   function tickRollout(s) {
@@ -3302,6 +3328,11 @@
     } else if (sim.phase !== 'unsafe') {
       mode = state.brakeDisarmed ? 'AUTO BRAKE DISARM' : 'AUTOBRAKE ' + state.autobrake;
       if (sim.spoilersDeployed) mode += ' · SPD BRK';
+      const revNow = clamp(Number(sim.reverser) || 0, 0, 1);
+      if (sim.phase === 'rollout' || sim.phase === 'overrun') {
+        if (sim.reverserCmd && revNow > 0.05) mode += ' · REV';
+        else if (!sim.reverserCmd && revNow > 0.05) mode += ' · REV STOW';
+      }
     }
     dom.fpPhase.textContent = title;
     if (sim.missed && sim.phase === 'air') mode = md.rollMode || 'MANUAL';
@@ -3326,6 +3357,8 @@
     if (td) {
       const over = td.remainingFt < 0;
       const reason = td.reason || (td.success ? (td.stopped ? 'STOPPED' : 'ROLLING') : (td.stopped ? 'NOT SUCCESSFUL' : 'ROLLOUT'));
+      const revNow = clamp(Number(sim.reverser) || 0, 0, 1);
+      const revText = sim.reverserCmd ? (revNow < 0.5 ? 'DEPLOYING' : 'DEPLOYED') : (revNow > 0.05 ? 'STOWING' : 'STOWED');
       dom.fpStats.hidden = false;
       dom.fpStats.innerHTML =
         `<span>TD <b>${Math.round(td.ias)} kt</b></span>` +
@@ -3334,6 +3367,7 @@
         `<span>REMAIN <b class="${over ? 'bad' : ''}">${over ? 'OVER ' + Math.round(-td.remainingFt).toLocaleString('en-US') : Math.round(td.remainingFt).toLocaleString('en-US')} ft</b></span>` +
         `<span>FLARE <b>${td.flareUsed ? 'YES' : 'NO'}</b></span>` +
         `<span>SPD BRK <b>${sim.spoilersDeployed ? 'DEPLOYED' : 'STOWED'}</b></span>` +
+        `<span>REV <b>${revText}</b></span>` +
         `<span>AB <b>${state.brakeDisarmed ? 'DISARM' : state.autobrake}</b></span>` +
         `<span>STATUS <b class="${td.success ? '' : 'bad'}">${reason}</b></span>`;
     } else {
@@ -4348,6 +4382,7 @@
           e.target.matches('input, select, textarea, [contenteditable]') || document.querySelector('dialog[open]')) return;
       if (e.key.toLowerCase() === 'g') flyMissed();
       if (e.key.toLowerCase() === 'l') callLand();
+      if (e.key.toLowerCase() === 'r') toggleReverse();
     });
   }
 
@@ -4972,6 +5007,26 @@
   function toggleSpeedbrakeClick() {
     if (canVerifyIntercept('speedbrake')) { tryVerify('speedbrake'); return; }
     setSpeedbrake(state.speedbrake === 'ARMED' ? 'OFF' : 'ARMED', { click: false });
+  }
+
+  function toggleReverse() {
+    if (sim.phase !== 'rollout' && sim.phase !== 'overrun') {
+      toast('<b>Reverse</b> — ground rollout only.', 'info', 1800);
+      return;
+    }
+    if (sim.reverserCmd) {
+      sim.reverserCmd = false;
+      sound.lever();
+      toast('<b>Reverse</b> — stowed.', 'info', 1800);
+      return;
+    }
+    if ((sim.groundSpeed || 0) <= REVERSE_STOW_KT) {
+      toast('<b>Reverse</b> — too slow; reverser remains stowed below 60 kt.', 'warn', 2000);
+      return;
+    }
+    sim.reverserCmd = true;
+    sound.lever();
+    toast('<b>Reverse</b> — deployed.', 'info', 1800);
   }
 
   function setStartValue(eng, pos) {

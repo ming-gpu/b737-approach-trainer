@@ -40,6 +40,7 @@ Source: https://github.com/YV3399/737-800YV/tree/master/Sounds
 - `ap-disconnect.mp3` — from `Apdisco.wav`
 - `alt-alert.mp3` — from `altAlert.wav`
 - `minimums.mp3` — from `gpws/minimums.wav`
+- `reverser.mp3` — from `reverser.wav` (steady reverse-thrust section looped)
 
 These audio files are not affiliated with or endorsed by The Boeing Company or any
 airline. They are used here as an unofficial familiarisation aid only.
