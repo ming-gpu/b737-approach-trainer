@@ -71,9 +71,9 @@ async function measureLayout(page, expectedRunway) {
     const W = mobile ? 480 : 1320;
     const H = mobile ? 132 : 840;
     const maskH = mobile ? H : 122;
-    function render(withGround) {
+    function renderWithGround(ground) {
       const saved = window.EHEH_GROUND;
-      if (!withGround) window.EHEH_GROUND = null;
+      window.EHEH_GROUND = ground;
       const c = document.createElement('canvas');
       c.width = W; c.height = H;
       const view = window.Runway.createView(c);
@@ -82,14 +82,26 @@ async function measureLayout(page, expectedRunway) {
       window.EHEH_GROUND = saved;
       return data;
     }
-    const withChart = render(true);
-    const withoutChart = render(false);
-    let chartPixels = 0;
+    const G = window.EHEH_GROUND;
+    const withChart = renderWithGround(G);
+    const withoutChart = renderWithGround(null);
+    const noBuildings = renderWithGround(Object.assign({}, G, { buildings: [] }));
+    let chartPixels = 0, massingPixels = 0, towerBeaconPixels = 0;
     for (let i = 0; i < withChart.length; i += 4) {
-      const d = Math.abs(withChart[i] - withoutChart[i]) +
-        Math.abs(withChart[i + 1] - withoutChart[i + 1]) +
-        Math.abs(withChart[i + 2] - withoutChart[i + 2]);
-      if (d > 12) chartPixels++;
+      const dr = withChart[i] - withoutChart[i];
+      const dg = withChart[i + 1] - withoutChart[i + 1];
+      const db = withChart[i + 2] - withoutChart[i + 2];
+      const chartDiff = Math.abs(dr) + Math.abs(dg) + Math.abs(db);
+      if (chartDiff > 12) chartPixels++;
+      const massDiff = Math.abs(withChart[i] - noBuildings[i]) +
+        Math.abs(withChart[i + 1] - noBuildings[i + 1]) +
+        Math.abs(withChart[i + 2] - noBuildings[i + 2]);
+      if (massDiff > 12) massingPixels++;
+      if (chartDiff > 12 && withChart[i] > 170 &&
+          withChart[i] > withChart[i + 1] * 1.5 &&
+          withChart[i] > withChart[i + 2] * 1.4) {
+        towerBeaconPixels++;
+      }
     }
     let hash = 0;
     for (let i = 0; i < withChart.length; i += 13) hash = (hash * 31 + withChart[i]) >>> 0;
@@ -102,7 +114,7 @@ async function measureLayout(page, expectedRunway) {
     return {
       geoRunway: geo.runwayId, runway: r.runwayId, mobile, maskH,
       appSize: [appCanvas.width, appCanvas.height],
-      chartPixels, appNonSky, hash
+      chartPixels, massingPixels, towerBeaconPixels, appNonSky, hash
     };
   }, expectedRunway);
 }
@@ -162,6 +174,50 @@ async function measureLayout(page, expectedRunway) {
         }
       }
       const bounds = G.meta.bounds && G.meta.bounds.pavement;
+      const L = R.buildGroundLayout(g21);
+      const rawBBoxes = new Set();
+      let rawTotalPts = 0, rawMaxPts = 0;
+      for (const b of G.buildings) {
+        let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity;
+        for (let i = 0; i + 1 < b.p.length; i += 2) {
+          a0 = Math.min(a0, b.p[i]); a1 = Math.max(a1, b.p[i]);
+          c0 = Math.min(c0, b.p[i + 1]); c1 = Math.max(c1, b.p[i + 1]);
+        }
+        rawBBoxes.add(Math.round(a0) + '|' + Math.round(c0) + '|' + Math.round(a1) + '|' + Math.round(c1));
+        const n = b.p.length / 2;
+        rawTotalPts += n;
+        if (n > rawMaxPts) rawMaxPts = n;
+      }
+      const layoutPts = L ? L.buildings.reduce((s, b) => s + b.pts.length / 2, 0) : 0;
+      const layoutMaxPts = L ? Math.max(...L.buildings.map((b) => b.pts.length / 2)) : 0;
+      const heights = (pred) => L.buildings.filter(pred).map((b) => b.hM);
+      const largeH = heights((b) => b.areaM2 >= 2000);
+      const mediumH = heights((b) => b.areaM2 >= 500 && b.areaM2 < 2000);
+      const smallH = heights((b) => b.areaM2 < 500);
+      const T = L.tower;
+      const layout3d = L ? {
+        rawBuildingCount: G.buildings.length,
+        rawUniqueBBoxes: rawBBoxes.size,
+        layoutBuildingCount: L.buildings.length,
+        deduped: L.buildings.length === rawBBoxes.size && rawBBoxes.size < G.buildings.length,
+        verticesPreserved: layoutMaxPts === rawMaxPts && layoutPts > rawTotalPts - 20 && layoutPts <= rawTotalPts,
+        heights: {
+          largeMin: Math.min(...largeH), largeMax: Math.max(...largeH),
+          mediumMin: Math.min(...mediumH), mediumMax: Math.max(...mediumH),
+          smallMin: Math.min(...smallH), smallMax: Math.max(...smallH),
+          distinct: new Set(L.buildings.map((b) => Math.round(b.hM * 10))).size
+        },
+        roofTypes: Array.from(new Set(L.buildings.map((b) => b.roofType))).sort(),
+        gableRidgeOk: L.buildings.filter((b) => b.roofType === 'gable')
+          .every((b) => b.ridgeM >= 2 && b.ridge && b.ridge.r0 && b.ridge.r1),
+        flatDetailCount: L.buildings.filter((b) => b.roofType === 'flat' && b.details.length > 0).length,
+        shadowsOk: L.buildings.every((b) => b.shadowPts && b.shadowPts.length >= 8 && b.contactPts && b.contactPts.length >= 8),
+        tower: T ? {
+          chartA: T.chartA, chartC: T.chartC, totalM: T.totalM, hFt: T.hFt,
+          hasShadow: !!(T.shadowPts && T.shadowPts.length >= 8),
+          hasContact: !!(T.contactPts && T.contactPts.length >= 8)
+        } : null
+      } : null;
       return {
         source: G.meta.source, units: G.meta.units,
         counts: { pavement: G.pavement.length, buildings: G.buildings.length, lines: G.lines.length },
@@ -175,14 +231,16 @@ async function measureLayout(page, expectedRunway) {
         orientationFlip: a.crossM > 0 && b.crossM < 0 && Math.abs(a.crossM + b.crossM) < 1e-9,
         lengthNm: Math.abs(end - start) * R.M_TO_NM,
         expectedLengthNm: 3000 / 1852,
-        g03Id: g03.runwayId, g21Id: g21.runwayId
+        g03Id: g03.runwayId, g21Id: g21.runwayId,
+        layout3d
       };
     });
     if (inv.missing) fail('window.EHEH_GROUND missing required arrays/meta');
     else {
       console.log('data:', JSON.stringify({
         counts: inv.counts, metaRunway: inv.metaRunway,
-        boundsWestEast: inv.boundsWestEast, lengthNm: inv.lengthNm
+        boundsWestEast: inv.boundsWestEast, lengthNm: inv.lengthNm,
+        layout3d: inv.layout3d
       }));
       if (!inv.source || !/EHEH/.test(inv.source)) fail('Ground chart source missing');
       if (inv.units !== 'metres') fail('Ground chart units are not metres');
@@ -196,6 +254,30 @@ async function measureLayout(page, expectedRunway) {
       if (!inv.orientationFlip) fail('Chart cross axis did not flip sign between RWY 03 and RWY 21');
       if (Math.abs(inv.lengthNm - inv.expectedLengthNm) > 1e-9) fail('Chart 3000 m runway length mismatch: ' + inv.lengthNm);
       if (!inv.boundsWestEast) fail('Pavement bounds do not include both west and east aprons: ' + JSON.stringify(inv.bounds));
+      const d3 = inv.layout3d;
+      if (!d3) fail('Runway.buildGroundLayout returned no layout');
+      else {
+        if (!d3.deduped) fail('Duplicate building footprints were not deduplicated: ' + JSON.stringify(d3));
+        if (!d3.verticesPreserved) fail('Exact building footprint vertices were not preserved');
+        if (d3.heights.distinct < 4) fail('Building heights lack variation: ' + d3.heights.distinct);
+        if (!(d3.heights.largeMin >= 14 && d3.heights.largeMax <= 24)) fail('Large building height range wrong: ' + JSON.stringify(d3.heights));
+        if (!(d3.heights.mediumMin >= 8 && d3.heights.mediumMax <= 14)) fail('Medium building height range wrong: ' + JSON.stringify(d3.heights));
+        if (!(d3.heights.smallMin >= 4 && d3.heights.smallMax <= 8)) fail('Small building height range wrong: ' + JSON.stringify(d3.heights));
+        if (!d3.roofTypes.includes('gable') || !d3.roofTypes.includes('flat') || !d3.roofTypes.includes('pitched')) {
+          fail('Roof forms missing: ' + JSON.stringify(d3.roofTypes));
+        }
+        if (!d3.gableRidgeOk) fail('Gabled hangars missing raised ridged roofs');
+        if (d3.flatDetailCount < 1) fail('Flat roofs missing detail/HVAC geometry');
+        if (!d3.shadowsOk) fail('Building shadows/contact darkening geometry missing');
+        if (!d3.tower) fail('EHEH control tower landmark missing');
+        else {
+          if (d3.tower.chartA < 1598 || d3.tower.chartA > 1654 || d3.tower.chartC < 361 || d3.tower.chartC > 411) {
+            fail('Tower not placed at TWR cluster: ' + JSON.stringify(d3.tower));
+          }
+          if (!(d3.tower.totalM >= 38 && d3.tower.totalM <= 52) || d3.tower.hFt < 120) fail('Tower height wrong: ' + JSON.stringify(d3.tower));
+          if (!d3.tower.hasShadow || !d3.tower.hasContact) fail('Tower shadow geometry missing');
+        }
+      }
     }
 
     /* 2. Desktop short-final rendering, both runways. */
@@ -221,6 +303,8 @@ async function measureLayout(page, expectedRunway) {
       const r = results[key];
       if (r.appSize[0] !== 1320 || r.appSize[1] !== 840) fail(key + ' desktop canvas size wrong: ' + r.appSize);
       if (r.chartPixels < 500) fail(key + ' chart layout not visibly drawn: ' + r.chartPixels);
+      if (r.massingPixels < 200) fail(key + ' 3D building massing/shadows not visible: ' + r.massingPixels);
+      if (r.towerBeaconPixels < 2) fail(key + ' tower beacon landmark not visible: ' + r.towerBeaconPixels);
       if (r.appNonSky < 1000) fail(key + ' app canvas has no visible airport pixels: ' + r.appNonSky);
     }
     if (results.desktop21.hash === results.desktop03.hash) fail('RWY 03 and RWY 21 desktop views are identical');
@@ -263,6 +347,8 @@ async function measureLayout(page, expectedRunway) {
       if (r.appSize[0] !== 480 || r.appSize[1] !== 132) fail(key + ' mobile canvas size wrong: ' + r.appSize);
       if (!r.mobile) fail(key + ' mobile media query did not activate');
       if (r.chartPixels < 300) fail(key + ' chart layout not visibly drawn on mobile: ' + r.chartPixels);
+      if (r.massingPixels < 120) fail(key + ' mobile 3D building massing/shadows not visible: ' + r.massingPixels);
+      if (r.towerBeaconPixels < 2) fail(key + ' mobile tower beacon landmark not visible: ' + r.towerBeaconPixels);
       if (r.appNonSky < 1000) fail(key + ' mobile app canvas has no visible airport pixels: ' + r.appNonSky);
     }
     if (results.mobile21.hash === results.mobile03.hash) fail('RWY 03 and RWY 21 mobile views are identical');

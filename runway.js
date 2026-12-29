@@ -71,6 +71,330 @@
     return { alongM: thr21 - aM, crossM: -cM };
   }
 
+  // Direction toward the key light (world east/north), shared by facades and shadows.
+  const SUN_DIR = (() => {
+    const x = -0.62, y = 0.78, l = Math.hypot(x, y);
+    return [x / l, y / l];
+  })();
+
+  function polygonMetrics(xs, ys) {
+    const n = xs.length;
+    let area2 = 0, perim = 0, cx = 0, cy = 0, mxx = 0, myy = 0, mxy = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const x1 = xs[i], y1 = ys[i], x2 = xs[j], y2 = ys[j];
+      const cross = x1 * y2 - x2 * y1;
+      area2 += cross;
+      perim += Math.hypot(x2 - x1, y2 - y1);
+      cx += (x1 + x2) * cross;
+      cy += (y1 + y2) * cross;
+      mxx += (x1 * x1 + x1 * x2 + x2 * x2) * cross;
+      myy += (y1 * y1 + y1 * y2 + y2 * y2) * cross;
+      mxy += (2 * x1 * y1 + x1 * y2 + x2 * y1 + 2 * x2 * y2) * cross;
+    }
+    const signedA = area2 / 2;
+    const area = Math.abs(signedA);
+    if (area > 1e-6 && Math.abs(signedA) > 1e-9) {
+      cx /= 6 * signedA;
+      cy /= 6 * signedA;
+    } else {
+      cx = xs.reduce((s, v) => s + v, 0) / Math.max(1, n);
+      cy = ys.reduce((s, v) => s + v, 0) / Math.max(1, n);
+    }
+    let angle = 0;
+    if (area > 1e-6 && Math.abs(signedA) > 1e-9) {
+      const cxx = mxx / (12 * signedA) - cx * cx;
+      const cyy = myy / (12 * signedA) - cy * cy;
+      const cxy = mxy / (24 * signedA) - cx * cy;
+      angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+    }
+    let ux = Math.cos(angle), uy = Math.sin(angle);
+    let vx = -uy, vy = ux;
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const du = (xs[i] - cx) * ux + (ys[i] - cy) * uy;
+      const dv = (xs[i] - cx) * vx + (ys[i] - cy) * vy;
+      if (du < minU) minU = du;
+      if (du > maxU) maxU = du;
+      if (dv < minV) minV = dv;
+      if (dv > maxV) maxV = dv;
+    }
+    let length = maxU - minU, width = maxV - minV;
+    if (length < width) {
+      const tmp = length; length = width; width = tmp;
+      angle += Math.PI / 2;
+      ux = Math.cos(angle); uy = Math.sin(angle);
+    }
+    return {
+      area, perimeter: perim, cx, cy, angle, ux, uy, length, width,
+      aspect: length / Math.max(1e-6, width)
+    };
+  }
+
+  function convexHull(points) {
+    if (points.length <= 2) return points.slice();
+    const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower = [];
+    for (const p of pts) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    }
+    const upper = [];
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const p = pts[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      upper.push(p);
+    }
+    lower.pop(); upper.pop();
+    return lower.concat(upper);
+  }
+
+  function flatNm(points) {
+    const out = new Float64Array(points.length * 2);
+    for (let i = 0; i < points.length; i++) {
+      out[i * 2] = points[i][0] * M_TO_NM;
+      out[i * 2 + 1] = points[i][1] * M_TO_NM;
+    }
+    return out;
+  }
+
+  // Build the static chart layout in active-runway coordinates (cached per geometry).
+  function buildGroundLayout(geo) {
+    const G = global.EHEH_GROUND;
+    if (!G || typeof G !== 'object') return null;
+    const convert = (flat, minPoints, epsM) => {
+      if (!flat || flat.length < minPoints * 2) return null;
+      const raw = [];
+      for (let i = 0; i + 1 < flat.length; i += 2) {
+        const a = Number(flat[i]), c = Number(flat[i + 1]);
+        if (isFinite(a) && isFinite(c)) raw.push([a, c]);
+      }
+      if (raw.length < minPoints) return null;
+      const simp = simplifyChartPath(raw, epsM);
+      if (simp.length < minPoints) return null;
+      const pts = new Float64Array(simp.length * 2);
+      let sa = 0, sc = 0, minA = Infinity, maxA = -Infinity, minC = Infinity, maxC = -Infinity;
+      for (let i = 0; i < simp.length; i++) {
+        const q = chartToRunway(geo, simp[i][0], simp[i][1]);
+        const a = q.alongM * M_TO_NM, c = q.crossM * M_TO_NM;
+        pts[i * 2] = a; pts[i * 2 + 1] = c;
+        sa += a; sc += c;
+        if (a < minA) minA = a;
+        if (a > maxA) maxA = a;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+      const n = simp.length;
+      const cx = (minA + maxA) / 2, cy = (minC + maxC) / 2;
+      return {
+        pts, along: sa / n, cross: sc / n, cx, cy,
+        radius: Math.hypot(maxA - minA, maxC - minC) / 2
+      };
+    };
+    const pavement = [];
+    for (const flat of (G.pavement || [])) {
+      const p = convert(flat, 3, 0.75);
+      if (p) pavement.push(p);
+    }
+    const lines = [];
+    for (const line of (G.lines || [])) {
+      if (!line || !Array.isArray(line.p)) continue;
+      const p = convert(line.p, 2, 0.75);
+      if (p) { p.style = line.c === 1 ? 1 : 0; lines.push(p); }
+    }
+
+    // World -> active local shadow direction per metre of height.
+    const runOrigin = geo.fromRunway(0, 0);
+    const runAlong = geo.fromRunway(1, 0);
+    const runCross = geo.fromRunway(0, 1);
+    const uax = runAlong.x - runOrigin.x, uay = runAlong.y - runOrigin.y;
+    const rcx = runCross.x - runOrigin.x, rcy = runCross.y - runOrigin.y;
+    const shadowUX = (-SUN_DIR[0] * uax - SUN_DIR[1] * uay);
+    const shadowUY = (-SUN_DIR[0] * rcx - SUN_DIR[1] * rcy);
+
+    const wallPalettes = {
+      gable: [[168, 166, 154], [180, 168, 146], [152, 164, 170], [186, 174, 154]],
+      flat: [[164, 160, 150], [178, 168, 148], [150, 162, 168], [186, 172, 150], [154, 156, 148]],
+      pitched: [[170, 160, 142], [154, 162, 164], [182, 172, 150], [142, 148, 148]]
+    };
+
+    const buildings = [];
+    const seen = new Set();
+    const rawBuildings = G.buildings || [];
+    for (let bi = 0; bi < rawBuildings.length; bi++) {
+      const b = rawBuildings[bi];
+      if (!b || !Array.isArray(b.p)) continue;
+      const raw = [];
+      let minA = Infinity, minC = Infinity, maxA = -Infinity, maxC = -Infinity;
+      for (let i = 0; i + 1 < b.p.length; i += 2) {
+        const a = Number(b.p[i]), c = Number(b.p[i + 1]);
+        if (!isFinite(a) || !isFinite(c)) continue;
+        raw.push([a, c]);
+        if (a < minA) minA = a;
+        if (a > maxA) maxA = a;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+      if (raw.length < 3) continue;
+      // Deduplicate duplicate chart footprint records by rounded bounding box.
+      const key = Math.round(minA) + '|' + Math.round(minC) + '|' + Math.round(maxA) + '|' + Math.round(maxC);
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      // Preserve every exact footprint vertex; compute metrics in active runway metres.
+      const n = raw.length;
+      const pts = new Float64Array(n * 2);
+      const xs = new Array(n), ys = new Array(n);
+      let sa = 0, sc = 0, bMinA = Infinity, bMaxA = -Infinity, bMinC = Infinity, bMaxC = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const q = chartToRunway(geo, raw[i][0], raw[i][1]);
+        const a = q.alongM * M_TO_NM, c = q.crossM * M_TO_NM;
+        pts[i * 2] = a; pts[i * 2 + 1] = c;
+        xs[i] = q.alongM; ys[i] = q.crossM;
+        sa += a; sc += c;
+        if (a < bMinA) bMinA = a;
+        if (a > bMaxA) bMaxA = a;
+        if (c < bMinC) bMinC = c;
+        if (c > bMaxC) bMaxC = c;
+      }
+      const metrics = polygonMetrics(xs, ys);
+      const area = metrics.area;
+      const aspect = metrics.aspect;
+      const seed = (Math.abs(Math.sin(area * 0.013 + metrics.perimeter * 0.037 + bi * 0.73)) * 10000) % 1;
+      let hM, roofType, ridgeM = 0;
+      if (area >= 2000) {
+        hM = 14 + 6 * clamp((area - 2000) / 6500, 0, 1) + seed * 1.5;
+        roofType = (aspect >= 1.25 && metrics.length >= 30) ? 'gable' : 'flat';
+        ridgeM = roofType === 'gable' ? 2 + seed * 1.6 : 0;
+      } else if (area >= 500) {
+        hM = 8 + 4.2 * clamp((area - 500) / 1500, 0, 1) + seed * 1.3;
+        roofType = 'flat';
+      } else {
+        hM = 4 + 3.0 * clamp(area / 500, 0, 1) + seed * 0.9;
+        roofType = area >= 100 ? 'pitched' : 'flat';
+        if (roofType === 'pitched') ridgeM = 0.7 + seed * 0.8;
+      }
+      hM = Math.round(clamp(hM, 4, 24) * 10) / 10;
+      const wallPal = wallPalettes[roofType] || wallPalettes.flat;
+      const wallColor = wallPal[Math.floor(seed * wallPal.length) % wallPal.length].slice();
+      const roofColor = roofType === 'gable' ? [112, 120, 124] :
+        (roofType === 'pitched' ? [104, 88, 76] : [130, 138, 140]);
+      const eaveFt = hM * M_TO_FT;
+      const ridgeFt = ridgeM * M_TO_FT;
+      const totalM = hM + ridgeM;
+
+      const cAlongNm = metrics.cx * M_TO_NM, cCrossNm = metrics.cy * M_TO_NM;
+      const ux = metrics.ux, uy = metrics.uy;
+      const vx = -uy, vy = ux;
+      const roofInset = new Float64Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        roofInset[i * 2] = cAlongNm + (pts[i * 2] - cAlongNm) * 0.82;
+        roofInset[i * 2 + 1] = cCrossNm + (pts[i * 2 + 1] - cCrossNm) * 0.82;
+      }
+      let ridge = null;
+      if (roofType === 'gable' || roofType === 'pitched') {
+        const halfL = Math.max(1.2, metrics.length * (roofType === 'gable' ? 0.40 : 0.32));
+        const halfW = Math.max(0.8, metrics.width * (roofType === 'gable' ? 0.34 : 0.30));
+        const local = (du, dv) => [
+          (metrics.cx + ux * du + vx * dv) * M_TO_NM,
+          (metrics.cy + uy * du + vy * dv) * M_TO_NM
+        ];
+        ridge = {
+          base: new Float64Array([
+            ...local(-halfL, -halfW), ...local(halfL, -halfW),
+            ...local(halfL, halfW), ...local(-halfL, halfW)
+          ]),
+          r0: local(-halfL, 0), r1: local(halfL, 0)
+        };
+      }
+      const details = [];
+      if (roofType === 'flat' && area >= 650 && metrics.length > 6 && metrics.width > 6) {
+        const count = area >= 2000 ? 2 : 1;
+        const offs = count === 2 ? [-metrics.length * 0.18, metrics.length * 0.18] : [0];
+        const dHalfL = clamp(metrics.length * 0.10, 1.5, 5.0);
+        const dHalfW = clamp(metrics.width * 0.14, 1.2, 4.0);
+        for (const off of offs) {
+          const local = (du, dv) => [
+            (metrics.cx + ux * du + vx * dv) * M_TO_NM,
+            (metrics.cy + uy * du + vy * dv) * M_TO_NM
+          ];
+          details.push({
+            pts: new Float64Array([
+              ...local(off - dHalfL, -dHalfW), ...local(off + dHalfL, -dHalfW),
+              ...local(off + dHalfL, dHalfW), ...local(off - dHalfL, dHalfW)
+            ]),
+            hFt: (0.8 + seed * 0.6) * M_TO_FT
+          });
+        }
+      }
+      const shadowOffM = totalM * 0.82;
+      const shAlong = shadowUX * shadowOffM, shCross = shadowUY * shadowOffM;
+      const hullPts = [];
+      const contactPts = [];
+      const world = new Array(n);
+      const elevs = new Float64Array(n);
+      let eaveElevSum = 0;
+      for (let i = 0; i < n; i++) {
+        contactPts.push([xs[i], ys[i]]);
+        hullPts.push([xs[i], ys[i]]);
+        hullPts.push([xs[i] + shAlong, ys[i] + shCross]);
+        world[i] = geo.fromRunway(pts[i * 2], pts[i * 2 + 1]);
+        const elev = geo.surfaceElevFt(pts[i * 2]);
+        elevs[i] = elev;
+        eaveElevSum += elev + eaveFt;
+      }
+      buildings.push({
+        pts, world, elevs, along: sa / n, cross: sc / n,
+        cx: (bMinA + bMaxA) / 2, cy: (bMinC + bMaxC) / 2,
+        radius: Math.hypot(bMaxA - bMinA, bMaxC - bMinC) / 2,
+        areaM2: area, perimeterM: metrics.perimeter,
+        lengthM: metrics.length, widthM: metrics.width, aspect,
+        angle: metrics.angle, centerAlongNm: cAlongNm, centerCrossNm: cCrossNm,
+        hM, eaveFt, ridgeFt, totalMFt: totalM * M_TO_FT, hFt: totalM * M_TO_FT,
+        eaveElev: eaveElevSum / n,
+        roofType, ridgeM, ridge, roofInset, details, wallColor, roofColor,
+        roofInsetFt: 0.25 * M_TO_FT,
+        contactPts: flatNm(convexHull(contactPts)),
+        shadowPts: flatNm(convexHull(hullPts))
+      });
+    }
+
+    // EHEH control tower placed at the TWR/terminal cluster near chart A 1648, C 401.
+    const towerChartA = 1648, towerChartC = 401;
+    const tq = chartToRunway(geo, towerChartA, towerChartC);
+    const towerRadiusM = 4.0;
+    const towerPts = [];
+    for (let k = 0; k < 8; k++) {
+      const ang = k * Math.PI / 4;
+      towerPts.push([tq.alongM + Math.cos(ang) * towerRadiusM, tq.crossM + Math.sin(ang) * towerRadiusM]);
+    }
+    const towerShaftM = 36, towerCabM = 4.4, towerCapM = 1.0, towerMastM = 5.8;
+    const towerTotalM = towerShaftM + towerCabM + towerCapM + towerMastM;
+    const tShadowOffM = towerTotalM * 0.74;
+    const tShadowPts = [];
+    for (const p of towerPts) {
+      tShadowPts.push(p);
+      tShadowPts.push([p[0] + shadowUX * tShadowOffM, p[1] + shadowUY * tShadowOffM]);
+    }
+    const tower = {
+      chartA: towerChartA, chartC: towerChartC,
+      along: tq.alongM * M_TO_NM, cross: tq.crossM * M_TO_NM,
+      cx: tq.alongM * M_TO_NM, cy: tq.crossM * M_TO_NM,
+      centerAlongM: tq.alongM, centerCrossM: tq.crossM,
+      radius: 6.5 * M_TO_NM,
+      shaftFt: towerShaftM * M_TO_FT,
+      cabBottomFt: towerShaftM * M_TO_FT,
+      cabTopFt: (towerShaftM + towerCabM) * M_TO_FT,
+      capTopFt: (towerShaftM + towerCabM + towerCapM) * M_TO_FT,
+      mastTopFt: towerTotalM * M_TO_FT,
+      totalM: towerTotalM, hFt: towerTotalM * M_TO_FT,
+      contactPts: flatNm(convexHull(towerPts)),
+      shadowPts: flatNm(convexHull(tShadowPts))
+    };
+    return { pavement, lines, buildings, tower };
+  }
+
   // EHEH AD 2.12 / IAC 9 values used by the trainer.
   const DEFAULTS = {
     thrElevFt: 67,
@@ -249,61 +573,6 @@
       return [x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy];
     }
 
-    function buildGroundLayout(geo) {
-      const G = global.EHEH_GROUND;
-      if (!G || typeof G !== 'object') return null;
-      const convert = (flat, minPoints, epsM) => {
-        if (!flat || flat.length < minPoints * 2) return null;
-        const raw = [];
-        for (let i = 0; i + 1 < flat.length; i += 2) {
-          const a = Number(flat[i]), c = Number(flat[i + 1]);
-          if (isFinite(a) && isFinite(c)) raw.push([a, c]);
-        }
-        if (raw.length < minPoints) return null;
-        const simp = simplifyChartPath(raw, epsM);
-        if (simp.length < minPoints) return null;
-        const pts = new Float64Array(simp.length * 2);
-        let sa = 0, sc = 0, minA = Infinity, maxA = -Infinity, minC = Infinity, maxC = -Infinity;
-        for (let i = 0; i < simp.length; i++) {
-          const q = chartToRunway(geo, simp[i][0], simp[i][1]);
-          const a = q.alongM * M_TO_NM, c = q.crossM * M_TO_NM;
-          pts[i * 2] = a; pts[i * 2 + 1] = c;
-          sa += a; sc += c;
-          if (a < minA) minA = a;
-          if (a > maxA) maxA = a;
-          if (c < minC) minC = c;
-          if (c > maxC) maxC = c;
-        }
-        const n = simp.length;
-        const cx = (minA + maxA) / 2, cy = (minC + maxC) / 2;
-        return {
-          pts, along: sa / n, cross: sc / n, cx, cy,
-          radius: Math.hypot(maxA - minA, maxC - minC) / 2
-        };
-      };
-      const pavement = [];
-      for (const flat of (G.pavement || [])) {
-        const p = convert(flat, 3, 0.75);
-        if (p) pavement.push(p);
-      }
-      const lines = [];
-      for (const line of (G.lines || [])) {
-        if (!line || !Array.isArray(line.p)) continue;
-        const p = convert(line.p, 2, 0.75);
-        if (p) { p.style = line.c === 1 ? 1 : 0; lines.push(p); }
-      }
-      const buildings = [];
-      for (const b of (G.buildings || [])) {
-        if (!b || !Array.isArray(b.p)) continue;
-        const p = convert(b.p, 3, 0.25);
-        if (p) {
-          p.hFt = Math.max(0, Number(b.h) || 0) * M_TO_FT;
-          buildings.push(p);
-        }
-      }
-      return { pavement, lines, buildings };
-    }
-
     function draw(geo, pose, opts) {
       if (!ctx) return;
       const W = canvas.width, H = canvas.height;
@@ -329,6 +598,7 @@
       const fogTone = (c, distNm, extra) => mix(c, HAZE, clamp(fog * 0.5 + (distNm || 0) / 4.8 * (0.38 + fog * 0.42) + (extra || 0) + visFog * 0.12, 0, 0.9));
       const layoutMix = (distNm, extra) => clamp(fog * 0.22 + (distNm || 0) * 0.11 + (extra || 0) + visFog * 0.08, 0, 0.68);
       const layoutTone = (c, distNm, extra) => mix(c, HAZE, layoutMix(distNm, extra));
+      const structureTone = (c, distNm) => mix(c, HAZE, clamp(layoutMix(distNm, 0.01) * 0.56, 0, 0.40));
       const fogColor = (c, distNm, extra) => rgba(fogTone(c, distNm, extra), 1);
       const groundData = global.EHEH_GROUND;
       if (cachedLayoutGeo !== geo || cachedLayoutGround !== groundData) {
@@ -382,6 +652,11 @@
         return projectWorld(p.x, p.y, geo.surfaceElevFt(alongNm) + (upFt || 0));
       }
       function clipNear(points, near) {
+        let allFront = true;
+        for (let i = 0; i < points.length; i++) {
+          if (points[i][2] < near) { allFront = false; break; }
+        }
+        if (allFront) return points;
         const out = [];
         for (let i = 0; i < points.length; i++) {
           const a = points[i], b = points[(i + 1) % points.length];
@@ -524,6 +799,16 @@
         treeRibbon(bottom, top, rgba(fogColor([27, 44, 34], dist, 0.05), 0.9));
       }
 
+      // Distance haze layer over terrain/trees; chart structures are composited after it
+      // so buildings and the tower are not washed out by the atmospheric band.
+      const hz = ctx.createLinearGradient(0, Math.max(0, view.vpY - 4), 0, Math.max(30, view.vpY + (mobile ? H * 0.72 : 122)));
+      hz.addColorStop(0, rgba(HAZE, clamp(hazeA * 1.15, 0, 0.62)));
+      hz.addColorStop(0.32, rgba(HAZE, hazeA * 0.74));
+      hz.addColorStop(0.7, rgba(HAZE, hazeA * 0.28));
+      hz.addColorStop(1, rgba(HAZE, 0));
+      ctx.fillStyle = hz;
+      ctx.fillRect(0, 0, W, H);
+
       // ----- EHEH chart ground layout (AD 2 ADC, AIRAC AMDT 13/2026) -----
       // Far/high cruise LOD: the ground layout subtends only a few pixels and is fogged out.
       let chartFarLod = false;
@@ -546,15 +831,33 @@
           (item.cy - camRun.crossNm) * camFCross
         ) < -item.radius - 0.015;
         const drawCameraPoly = (cam, fill, fillAlpha, stroke, strokeAlpha, lineWidth) => {
-          const clipped = clipNear(cam, groundNear);
-          if (clipped.length < 3) return;
-          const scr = new Array(clipped.length);
-          for (let i = 0; i < clipped.length; i++) {
-            const p = screen(clipped[i]);
-            if (!isFinite(p[0]) || !isFinite(p[1])) return;
-            scr[i] = p;
+          let allFront = true;
+          for (let i = 0; i < cam.length; i++) {
+            if (cam[i][2] < groundNear) { allFront = false; break; }
           }
-          const poly = clipScreenPoly(scr, -2, -2, W + 2, view.maskY + 2);
+          let poly, scr;
+          if (allFront) {
+            scr = new Array(cam.length);
+            let allInside = true;
+            const maxY = view.maskY + 2;
+            for (let i = 0; i < cam.length; i++) {
+              const p = screen(cam[i]);
+              if (!isFinite(p[0]) || !isFinite(p[1])) return;
+              scr[i] = p;
+              if (p[0] < -2 || p[0] > W + 2 || p[1] < -2 || p[1] > maxY) allInside = false;
+            }
+            poly = allInside ? scr : clipScreenPoly(scr, -2, -2, W + 2, maxY);
+          } else {
+            const clipped = clipNear(cam, groundNear);
+            if (clipped.length < 3) return;
+            scr = new Array(clipped.length);
+            for (let i = 0; i < clipped.length; i++) {
+              const p = screen(clipped[i]);
+              if (!isFinite(p[0]) || !isFinite(p[1])) return;
+              scr[i] = p;
+            }
+            poly = clipScreenPoly(scr, -2, -2, W + 2, view.maskY + 2);
+          }
           if (poly.length < 3) return;
           ctx.beginPath();
           for (let i = 0; i < poly.length; i++) {
@@ -606,6 +909,29 @@
             prev = cur;
           }
         };
+        const drawCamLine = (p0, p1, color, width, alpha) => {
+          if (p0[2] < groundNear && p1[2] < groundNear) return;
+          let a = p0, b = p1;
+          if (a[2] < groundNear) {
+            const t = (groundNear - a[2]) / (b[2] - a[2]);
+            a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, groundNear];
+          } else if (b[2] < groundNear) {
+            const t = (groundNear - a[2]) / (b[2] - a[2]);
+            b = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, groundNear];
+          }
+          const sa = screen(a), sb = screen(b);
+          if (!isFinite(sa[0]) || !isFinite(sa[1]) || !isFinite(sb[0]) || !isFinite(sb[1])) return;
+          const seg = clipSegment2D(sa[0], sa[1], sb[0], sb[1], -2, -2, W + 2, view.maskY + 2);
+          if (!seg) return;
+          ctx.beginPath();
+          ctx.moveTo(seg[0], seg[1]);
+          ctx.lineTo(seg[2], seg[3]);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.globalAlpha = alpha;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        };
         const depthAt = (alongNm, crossNm) => {
           const p = projectRunway(alongNm, crossNm, 0);
           if (p[2] > groundNear) return p[2] / FT_PER_NM;
@@ -652,42 +978,139 @@
           ctx.globalAlpha = 1;
         });
 
-        // Extruded chart buildings, sorted far-to-near and painter-sorted before runway.
-        const sunDir = (() => {
-          const x = -0.62, y = 0.78, l = Math.hypot(x, y);
-          return [x / l, y / l];
-        })();
+        // Soft directional ground shadows + wall-base contact darkening.
+        // Drawn in the ground pass before runway pavement, so they never paint over the runway.
+        const drawGroundShadow = (pts, dist, alpha) => {
+          const tone = mix([12, 18, 22], HAZE, clamp(layoutMix(dist, 0) * 0.22, 0, 0.18));
+          drawGroundPoly(pts, rgba(tone, 1), alpha, null, 0, 0);
+        };
+        for (let i = 0; i < layout.buildings.length; i++) {
+          const b = layout.buildings[i];
+          if (behind(b)) continue;
+          const center = geo.fromRunway(b.cx, b.cy);
+          const distNm = Math.hypot(center.x - pose.x, center.y - pose.y);
+          if (distNm > 3.2) continue;
+          if (b.areaM2 >= 300) drawGroundShadow(b.contactPts, distNm, 0.28);
+          if (b.areaM2 >= 80) drawGroundShadow(b.shadowPts, distNm, 0.34);
+        }
+        if (layout.tower && !behind(layout.tower)) {
+          const tc = geo.fromRunway(layout.tower.cx, layout.tower.cy);
+          const td = Math.hypot(tc.x - pose.x, tc.y - pose.y);
+          if (td <= 3.2) {
+            drawGroundShadow(layout.tower.contactPts, td, 0.30);
+            drawGroundShadow(layout.tower.shadowPts, td, 0.36);
+          }
+        }
+
+        // Extruded chart buildings and control tower, sorted far-to-near.
         const bItems = [];
         for (let bi = 0; bi < layout.buildings.length; bi++) {
           const b = layout.buildings[bi];
           if (behind(b)) continue;
-          const center = geo.fromRunway(b.along, b.cross);
+          const center = geo.fromRunway(b.cx, b.cy);
           const distNm = Math.hypot(center.x - pose.x, center.y - pose.y);
-          if (b.hFt * view.fy / Math.max(1, distNm * FT_PER_NM) < 1.0) continue;
+          const projH = b.hFt * view.fy / Math.max(1, distNm * FT_PER_NM);
+          if (projH < (mobile ? 1.2 : 1.45)) continue;
           const n = b.pts.length / 2;
-          const baseCam = new Array(n), topCam = new Array(n), world = new Array(n);
-          let topElevSum = 0;
+          const baseCam = new Array(n), eaveCam = new Array(n);
           for (let i = 0; i < n; i++) {
-            const along = b.pts[i * 2], cross = b.pts[i * 2 + 1];
-            baseCam[i] = projectRunway(along, cross, 0);
-            topCam[i] = projectRunway(along, cross, b.hFt);
-            world[i] = geo.fromRunway(along, cross);
-            topElevSum += geo.surfaceElevFt(along) + b.hFt;
+            const w = b.world[i];
+            const elev = b.elevs[i];
+            baseCam[i] = projectWorld(w.x, w.y, elev);
+            eaveCam[i] = projectWorld(w.x, w.y, elev + b.eaveFt);
           }
           let area2 = 0;
           for (let i = 0; i < n; i++) {
-            const a = world[i], c = world[(i + 1) % n];
+            const a = b.world[i], c = b.world[(i + 1) % n];
             area2 += a.x * c.y - c.x * a.y;
           }
           const winding = area2 >= 0 ? 1 : -1;
-          bItems.push({ b, n, baseCam, topCam, world, winding, distNm, topElev: topElevSum / n });
+          bItems.push({
+            b, n, baseCam, eaveCam, world: b.world, winding, distNm, projH,
+            eaveElev: b.eaveElev,
+            nearDetail: distNm < 1.9 && projH > 1.6
+          });
+        }
+        if (layout.tower && !behind(layout.tower)) {
+          const T = layout.tower;
+          const tc = geo.fromRunway(T.cx, T.cy);
+          const distNm = Math.hypot(tc.x - pose.x, tc.y - pose.y);
+          const projH = T.hFt * view.fy / Math.max(1, distNm * FT_PER_NM);
+          if (projH >= 0.8) bItems.push({ tower: T, distNm });
         }
         bItems.sort((a, b) => b.distNm - a.distNm);
+
+        const drawTower = (T, distNm) => {
+          const steps = 8, step = Math.PI * 2 / steps;
+          const toCamAlongM = camRun.alongNm / M_TO_NM - T.centerAlongM;
+          const toCamCrossM = camRun.crossNm / M_TO_NM - T.centerCrossM;
+          const ring = (rM, upFt) => {
+            const out = [];
+            for (let k = 0; k < steps; k++) {
+              const ang = k * step;
+              const along = T.along + Math.cos(ang) * rM * M_TO_NM;
+              const cross = T.cross + Math.sin(ang) * rM * M_TO_NM;
+              out.push(projectRunway(along, cross, upFt));
+            }
+            return out;
+          };
+          const drawPrismRing = (rBot, rTop, yBot, yTop, baseColor, strokeAlpha) => {
+            const bot = ring(rBot, yBot), top = ring(rTop, yTop);
+            for (let k = 0; k < steps; k++) {
+              const mid = (k + 0.5) * step;
+              const nA = Math.cos(mid), nC = Math.sin(mid);
+              if (nA * toCamAlongM + nC * toCamCrossM - (rBot + rTop) * 0.5 <= 0) continue;
+              const wnx = nA * uax + nC * rcx;
+              const wny = nA * uay + nC * rcy;
+              const light = 0.62 + 0.42 * clamp(wnx * SUN_DIR[0] + wny * SUN_DIR[1], 0, 1);
+              const col = baseColor.map((v) => clamp(Math.round(v * light), 0, 255));
+              drawCameraPoly(
+                [bot[k], bot[(k + 1) % steps], top[(k + 1) % steps], top[k]],
+                rgba(structureTone(col, distNm), 1), 1,
+                rgba(structureTone([60, 66, 68], distNm), 1), strokeAlpha, 1
+              );
+            }
+            return top;
+          };
+          drawPrismRing(4.2, 3.3, 0, T.shaftFt, [142, 138, 128], 0.55);
+          const galleryTop = T.shaftFt + 0.55 * M_TO_FT;
+          drawPrismRing(6.2, 6.2, T.shaftFt, galleryTop, [104, 108, 108], 0.5);
+          drawPrismRing(5.7, 5.7, galleryTop, T.cabTopFt, [24, 48, 60], 0.66);
+          const capRing = drawPrismRing(6.5, 6.5, T.cabTopFt, T.capTopFt, [190, 188, 180], 0.48);
+          const capElev = geo.surfaceElevFt(T.along) + T.capTopFt;
+          if (eyeAlt > capElev) {
+            drawCameraPoly(capRing,
+              rgba(structureTone([204, 202, 194], distNm), 1), 1,
+              rgba(structureTone([92, 98, 100], distNm), 1), 0.42, 1);
+          }
+          const mastBase = projectRunway(T.along, T.cross, T.capTopFt);
+          const mastTop = projectRunway(T.along, T.cross, T.mastTopFt);
+          drawCamLine(mastBase, mastTop, rgba(structureTone([58, 64, 68], distNm), 1), mobile ? 1 : 1.35, 0.85);
+          if (mastTop[2] > groundNear) {
+            const sp = screen(mastTop);
+            if (isFinite(sp[0]) && isFinite(sp[1]) && sp[0] > -20 && sp[0] < W + 20 && sp[1] > -20 && sp[1] < view.maskY + 20) {
+              const r = clamp(view.fy * 1.1 / Math.max(1, mastTop[2]), 1.7, mobile ? 3.4 : 4.2);
+              ctx.fillStyle = 'rgba(255,72,58,0.24)';
+              ctx.beginPath(); ctx.arc(sp[0], sp[1], r * 2.5, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = 'rgba(255,72,58,0.96)';
+              ctx.beginPath(); ctx.arc(sp[0], sp[1], r, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        };
+
         for (let bi = 0; bi < bItems.length; bi++) {
           const it = bItems[bi];
+          if (it.tower) { drawTower(it.tower, it.distNm); continue; }
           const b = it.b;
           if (Math.abs(it.winding) === 0) continue;
-          const wallShadeBase = [114, 117, 115];
+          const distNm = it.distNm;
+          const wallBase = b.wallColor;
+          const wallStroke = [54, 60, 62];
+          const lerpCam = (a, b2, t) => [
+            a[0] + (b2[0] - a[0]) * t,
+            a[1] + (b2[1] - a[1]) * t,
+            a[2] + (b2[2] - a[2]) * t
+          ];
           for (let i = 0; i < it.n; i++) {
             const j = (i + 1) % it.n;
             const w0 = it.world[i], w1 = it.world[j];
@@ -697,29 +1120,101 @@
             const nx = it.winding * dy / len, ny = -it.winding * dx / len;
             const mx = (w0.x + w1.x) / 2, my = (w0.y + w1.y) / 2;
             if (nx * (pose.x - mx) + ny * (pose.y - my) <= 0) continue;
-            const light = 0.72 + 0.28 * clamp(nx * sunDir[0] + ny * sunDir[1], 0, 1);
-            const wall = wallShadeBase.map((v) => Math.round(v * light));
-            drawCameraPoly([it.baseCam[i], it.baseCam[j], it.topCam[j], it.topCam[i]],
-              rgba(layoutTone(wall, it.distNm, 0.02), 1), 1,
-              rgba(layoutTone([58, 62, 64], it.distNm, 0.02), 1), 0.45, 1);
+            const light = 0.60 + 0.46 * clamp(nx * SUN_DIR[0] + ny * SUN_DIR[1], 0, 1);
+            const wall = wallBase.map((v) => clamp(Math.round(v * light), 0, 255));
+            const wallStrokeCol = (distNm < 1.25 || b.areaM2 >= 1200)
+              ? rgba(structureTone(wallStroke, distNm), 1) : null;
+            drawCameraPoly(
+              [it.baseCam[i], it.baseCam[j], it.eaveCam[j], it.eaveCam[i]],
+              rgba(structureTone(wall, distNm), 1), 1,
+              wallStrokeCol, wallStrokeCol ? 0.5 : 0, 1
+            );
+            const wallLenM = len / M_TO_NM;
+            if (it.nearDetail && b.areaM2 >= 500 && wallLenM > 8 && distNm < 1.55) {
+              const wp = (t, h) => lerpCam(
+                lerpCam(it.baseCam[i], it.baseCam[j], t),
+                lerpCam(it.eaveCam[i], it.eaveCam[j], t), h
+              );
+              if (b.roofType === 'gable' && wallLenM > 16) {
+                drawCameraPoly([wp(0.32, 0.02), wp(0.68, 0.02), wp(0.68, 0.52), wp(0.32, 0.52)],
+                  rgba(structureTone([70, 76, 80], distNm), 1), 0.42, null, 0, 0);
+                drawCameraPoly([wp(0.12, 0.66), wp(0.88, 0.66), wp(0.88, 0.77), wp(0.12, 0.77)],
+                  rgba(structureTone([46, 60, 70], distNm), 1), 0.56, null, 0, 0);
+              } else {
+                drawCameraPoly([wp(0.13, 0.56), wp(0.87, 0.56), wp(0.87, 0.71), wp(0.13, 0.71)],
+                  rgba(structureTone([46, 60, 70], distNm), 1), 0.54, null, 0, 0);
+              }
+              if (distNm < 1.1 && b.areaM2 >= 800) {
+                const hb = Math.min(0.18, 1.0 / Math.max(1, b.hM));
+                drawCameraPoly([wp(0, 0), wp(1, 0), wp(1, hb), wp(0, hb)],
+                  rgba(structureTone([46, 52, 56], distNm), 1), 0.30, null, 0, 0);
+              }
+            }
           }
-          if (eyeAlt > it.topElev) {
-            const roof = [150, 153, 150];
-            drawCameraPoly(it.topCam,
-              rgba(layoutTone(roof, it.distNm, 0.02), 1), 1,
-              rgba(layoutTone([74, 78, 80], it.distNm, 0.02), 1), 0.4, 1);
+          if (eyeAlt <= it.eaveElev) continue;
+          if (b.roofType === 'gable' || b.roofType === 'pitched') {
+            drawCameraPoly(it.eaveCam,
+              rgba(structureTone([102, 106, 106], distNm), 1), 1,
+              rgba(structureTone([62, 68, 70], distNm), 1), 0.65, 1);
+            const rb = b.ridge;
+            const baseH = b.eaveFt + 0.15 * M_TO_FT;
+            const c0 = projectRunway(rb.base[0], rb.base[1], baseH);
+            const c1 = projectRunway(rb.base[2], rb.base[3], baseH);
+            const c2 = projectRunway(rb.base[4], rb.base[5], baseH);
+            const c3 = projectRunway(rb.base[6], rb.base[7], baseH);
+            const r0 = projectRunway(rb.r0[0], rb.r0[1], b.eaveFt + b.ridgeFt);
+            const r1 = projectRunway(rb.r1[0], rb.r1[1], b.eaveFt + b.ridgeFt);
+            const vLocalX = -Math.sin(b.angle), vLocalY = Math.cos(b.angle);
+            const vWorldX = vLocalX * uax + vLocalY * rcx;
+            const vWorldY = vLocalX * uay + vLocalY * rcy;
+            const sunV = vWorldX * SUN_DIR[0] + vWorldY * SUN_DIR[1];
+            const leftLight = 0.74 + 0.34 * clamp(sunV, 0, 1);
+            const rightLight = 0.74 + 0.34 * clamp(-sunV, 0, 1);
+            const leftCol = b.roofColor.map((v) => clamp(Math.round(v * leftLight), 0, 255));
+            const rightCol = b.roofColor.map((v) => clamp(Math.round(v * rightLight), 0, 255));
+            drawCameraPoly([c0, c1, r1, r0],
+              rgba(structureTone(leftCol, distNm), 1), 1,
+              rgba(structureTone([62, 68, 70], distNm), 1), 0.5, 1);
+            drawCameraPoly([c3, c2, r1, r0],
+              rgba(structureTone(rightCol, distNm), 1), 1,
+              rgba(structureTone([62, 68, 70], distNm), 1), 0.5, 1);
+            drawCamLine(r0, r1, rgba(structureTone([190, 194, 188], distNm), 1), mobile ? 1 : 1.35, 0.86);
+          } else {
+            drawCameraPoly(it.eaveCam,
+              rgba(structureTone([92, 98, 100], distNm), 1), 1,
+              rgba(structureTone([54, 60, 62], distNm), 1), 0.65, 1);
+            if (b.areaM2 >= 500) {
+              let ix = 0, iy = 0, iz = 0;
+              for (let k = 0; k < it.n; k++) {
+                ix += it.eaveCam[k][0]; iy += it.eaveCam[k][1]; iz += it.eaveCam[k][2];
+              }
+              ix /= it.n; iy /= it.n; iz /= it.n;
+              const insetCam = new Array(it.n);
+              for (let k = 0; k < it.n; k++) {
+                const p = it.eaveCam[k];
+                insetCam[k] = [ix + (p[0] - ix) * 0.82, iy + (p[1] - iy) * 0.82, iz + (p[2] - iz) * 0.82];
+              }
+              drawCameraPoly(insetCam,
+                rgba(structureTone(b.roofColor, distNm), 1), 1,
+                rgba(structureTone([74, 80, 82], distNm), 1), 0.45, 1);
+            }
+            if (it.nearDetail && b.areaM2 >= 700 && distNm < 1.05 && b.details.length) {
+              for (let k = 0; k < b.details.length; k++) {
+                const d = b.details[k];
+                const base = new Array(4), top = new Array(4);
+                for (let q = 0; q < 4; q++) {
+                  base[q] = projectRunway(d.pts[q * 2], d.pts[q * 2 + 1], b.eaveFt);
+                  top[q] = projectRunway(d.pts[q * 2], d.pts[q * 2 + 1], b.eaveFt + d.hFt);
+                }
+                drawCameraPoly(base, rgba(structureTone([76, 82, 86], distNm), 1), 0.9, null, 0, 0);
+                drawCameraPoly(top,
+                  rgba(structureTone([176, 178, 172], distNm), 1), 1,
+                  rgba(structureTone([92, 98, 100], distNm), 1), 0.5, 1);
+              }
+            }
           }
         }
       }
-
-      // Distance haze layer between terrain and runway.
-      const hz = ctx.createLinearGradient(0, Math.max(0, view.vpY - 4), 0, Math.max(30, view.vpY + (mobile ? H * 0.72 : 122)));
-      hz.addColorStop(0, rgba(HAZE, clamp(hazeA * 1.15, 0, 0.62)));
-      hz.addColorStop(0.32, rgba(HAZE, hazeA * 0.74));
-      hz.addColorStop(0.7, rgba(HAZE, hazeA * 0.28));
-      hz.addColorStop(1, rgba(HAZE, 0));
-      ctx.fillStyle = hz;
-      ctx.fillRect(0, 0, W, H);
 
       // ----- Runway pavement -----
       const halfW = geo.halfWidthNm;
@@ -915,6 +1410,7 @@
     M_TO_NM,
     DEG,
     chartToRunway,
+    buildGroundLayout,
     createGeometry,
     createView
   };
