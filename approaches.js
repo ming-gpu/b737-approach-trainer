@@ -358,6 +358,121 @@
   }
 
 
+  // Compact north-up route chart for the live approach chooser. Every leg fix
+  // is annotated with its published chart altitude minimum (or an em dash
+  // where none is published), with callouts placed clear of each other.
+  function renderRoutePreview(runwayId, variant, transId) {
+    const route = buildRoute(runwayId, variant, transId);
+    const r = RUNWAYS[runwayId];
+    const pts = route.points;
+    const W = 760, H = 270;
+    const padX = 46, padY = 42;
+    const rwyLen = 2757 / 1852;
+    const rwyA = rad(magToTrue(r.crs));
+    const rwyEndPos = { x: Math.sin(rwyA) * rwyLen, y: Math.cos(rwyA) * rwyLen };
+    const xs = pts.map((q) => q.pos.x).concat([rwyEndPos.x]);
+    const ys = pts.map((q) => q.pos.y).concat([rwyEndPos.y]);
+    const minX = Math.min(...xs, 0), maxX = Math.max(...xs, 0);
+    const minY = Math.min(...ys, 0), maxY = Math.max(...ys, 0);
+    const spanX = Math.max(maxX - minX, 0.5), spanY = Math.max(maxY - minY, 0.5);
+    const sc = Math.min((W - padX * 2) / spanX, (H - padY * 2) / spanY);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const sx = (x) => W / 2 + (x - cx) * sc;
+    const sy = (y) => H / 2 - (y - cy) * sc;
+    const floorLabel = (alt) => alt == null ? '—' : (alt >= 6000 ? `≥ FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `≥ ${alt} ft`);
+    const fixes = pts.map((q, i) => {
+      let role = '', lead = '';
+      if (q.vector) { role = 'Vectors (sim)'; lead = 'VECTORS (sim)'; }
+      else if (q.runway) { role = 'THR / MAPt'; lead = `THR RWY ${r.id}`; }
+      else if (q.step) { role = 'Step (DME 4.0)'; lead = `STEP ${q.name}`; }
+      else if (q.faf) { role = 'FAF'; lead = `FAF ${q.name}`; }
+      else if (i === 0) { role = 'IF / entry'; lead = `IF ${q.name}`; }
+      else lead = q.name;
+      const floor = floorLabel(q.chartAltFt);
+      return {
+        idx: i, name: q.name, role, lead, floor, q,
+        x: sx(q.pos.x), y: sy(q.pos.y),
+        w: Math.max(46, Math.max(lead.length, floor.length) * 5.9 + 12), h: 27
+      };
+    });
+    const placed = [];
+    const overlaps = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+    const reserve = (x1, y1, x2, y2) => placed.push({ x1, y1, x2, y2 });
+    reserve(8, 8, 52, 34);
+    const scaleNm = [1, 2, 5, 10, 20, 30, 50].reduce((best, n) =>
+      Math.abs(n * sc - 56) < Math.abs(best * sc - 56) ? n : best, 1);
+    reserve(10, H - 34, 24 + scaleNm * sc, H - 8);
+    fixes.forEach((f) => reserve(f.x - 7, f.y - 7, f.x + 7, f.y + 7));
+    // Place dense final-approach callouts first so they claim the clearest gaps.
+    [...fixes].sort((a, b) => b.idx - a.idx).forEach((f) => {
+      const candidates = [];
+      for (const gap of [10, 22, 36, 52]) {
+        for (const dy of [-f.h / 2, -f.h - 8, 8, -f.h - 24, 24]) {
+          candidates.push({ x: f.x + gap, y: f.y + dy });
+          candidates.push({ x: f.x - gap - f.w, y: f.y + dy });
+        }
+      }
+      for (const vGap of [14, 34]) {
+        for (const shift of [0, -22, 22, -44, 44]) {
+          candidates.push({ x: f.x - f.w / 2 + shift, y: f.y - f.h - vGap });
+          candidates.push({ x: f.x - f.w / 2 + shift, y: f.y + vGap });
+        }
+      }
+      let best = null;
+      for (const c of candidates) {
+        const rect = { x1: c.x, y1: c.y, x2: c.x + f.w, y2: c.y + f.h };
+        if (rect.x1 < 8 || rect.y1 < 8 || rect.x2 > W - 8 || rect.y2 > H - 8) continue;
+        if (placed.some((q) => overlaps(rect, q))) continue;
+        best = c;
+        break;
+      }
+      if (!best) best = { x: clamp(f.x + 10, 8, W - 8 - f.w), y: clamp(f.y - f.h - 8, 8, H - 8 - f.h) };
+      f.box = { x: best.x, y: best.y, x1: best.x, y1: best.y, x2: best.x + f.w, y2: best.y + f.h };
+      placed.push(f.box);
+    });
+    const routePts = pts.map((q) => `${sx(q.pos.x).toFixed(1)},${sy(q.pos.y).toFixed(1)}`).join(' ');
+    const legLines = pts.slice(1).map((q, i) => {
+      const a = pts[i], b = q;
+      const title = `${b.name}${b.courseMag != null ? ` · ${String(b.courseMag).padStart(3, '0')}°` : ''}${b.distNm != null ? ` · ${b.distNm.toFixed(1)} NM` : ''}`;
+      return `<line class="route-leg" x1="${sx(a.pos.x).toFixed(1)}" y1="${sy(a.pos.y).toFixed(1)}" x2="${sx(b.pos.x).toFixed(1)}" y2="${sy(b.pos.y).toFixed(1)}"><title>${title}</title></line>`;
+    }).join('');
+    const markers = fixes.map((f) => {
+      const q = f.q;
+      const title = `${f.name}${q.chartAltFt != null ? ` · ${f.floor}` : ''}`;
+      if (q.runway) return `<rect class="route-fix-symbol route-thr" x="${(f.x - 4).toFixed(1)}" y="${(f.y - 4).toFixed(1)}" width="8" height="8" rx="1.2"><title>${title}</title></rect>`;
+      const cls = q.vector ? 'route-fix-symbol route-sym-vector' : q.faf ? 'route-fix-symbol route-sym-faf' : q.step ? 'route-fix-symbol route-sym-step' : q.chartAltFt != null ? 'route-fix-symbol route-sym-restricted' : 'route-fix-symbol route-sym-fix';
+      return `<rect class="${cls}" x="${(f.x - 4).toFixed(1)}" y="${(f.y - 4).toFixed(1)}" width="8" height="8" transform="rotate(45 ${f.x.toFixed(1)} ${f.y.toFixed(1)})"><title>${title}</title></rect>`;
+    }).join('');
+    const leaders = fixes.map((f) => {
+      const nx = clamp(f.x, f.box.x1, f.box.x2), ny = clamp(f.y, f.box.y1, f.box.y2);
+      const d = Math.hypot(nx - f.x, ny - f.y);
+      return d > 5 ? `<line class="route-leader" x1="${f.x.toFixed(1)}" y1="${f.y.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"/>` : '';
+    }).join('');
+    const callouts = fixes.map((f) => {
+      const hasFloor = f.q.chartAltFt != null;
+      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-kind="${f.q.vector ? 'vector' : f.q.runway ? 'threshold' : f.q.step ? 'step' : f.q.faf ? 'faf' : f.idx === 0 ? 'entry' : 'fix'}">` +
+        `<rect class="route-fix-box" x="${f.box.x.toFixed(1)}" y="${f.box.y.toFixed(1)}" width="${f.w.toFixed(1)}" height="${f.h}"/>` +
+        `<text class="route-fix-name" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 11.3).toFixed(1)}">${f.lead}</text>` +
+        `<text class="route-fix-floor${hasFloor ? ' has-floor' : ' no-floor'}" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 22.1).toFixed(1)}">${f.floor}</text></g>`;
+    }).join('');
+    const thr = { x: sx(0), y: sy(0) }, rwyEnd = { x: sx(rwyEndPos.x), y: sy(rwyEndPos.y) };
+    const scaleX = 16, scaleY = H - 14, scaleW = scaleNm * sc;
+    const aria = `North-up route chart: ${fixes.map((f) => `${f.lead} ${f.floor}`).join(', ')}`;
+    return `<svg class="route-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${aria}">` +
+      `<rect width="${W}" height="${H}" fill="#06111b"/>` +
+      `<g class="route-grid"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/><line x1="${W / 2}" y1="0" x2="${W / 2}" y2="${H}"/></g>` +
+      `<polyline class="route-path-halo" points="${routePts}"/>` +
+      `<g class="route-legs">${legLines}</g>` +
+      `<polyline class="route-path" points="${routePts}"/>` +
+      `<line class="route-rwy" x1="${thr.x.toFixed(1)}" y1="${thr.y.toFixed(1)}" x2="${rwyEnd.x.toFixed(1)}" y2="${rwyEnd.y.toFixed(1)}"/>` +
+      `${markers}${leaders}${callouts}` +
+      `<text class="route-chart-axis" x="14" y="24">N ↑</text>` +
+      `<g class="route-scale"><line x1="${scaleX}" y1="${scaleY}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY}"/>` +
+      `<line x1="${scaleX}" y1="${scaleY - 3}" x2="${scaleX}" y2="${scaleY + 3}"/><line x1="${(scaleX + scaleW).toFixed(1)}" y1="${scaleY - 3}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY + 3}"/>` +
+      `<text x="${(scaleX + scaleW / 2).toFixed(1)}" y="${scaleY - 5}" text-anchor="middle">${scaleNm} NM</text></g>` +
+      `<text class="route-chart-note" x="${W - 12}" y="${H - 12}" text-anchor="end">CHART MINIMUMS · NORTH UP</text></svg>`;
+  }
+
   // SVG practice plate. Explicitly labelled not for navigation / not operational minima.
   function renderPlate(p) {
     const mapH = 310, profH = 190, PW = 640;
@@ -468,6 +583,6 @@
 
   global.EHEHApproaches = {
     VAR_DEG, RUNWAYS, VARIANTS, transitionsFor, variantList, normalizeVariant,
-    decisionAlt, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderPlate, FT_PER_NM
+    decisionAlt, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderRoutePreview, renderPlate, FT_PER_NM
   };
 })(window);

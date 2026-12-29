@@ -256,40 +256,71 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   if (!/EHOJI hold/.test(missedSample)) fail('Missed approach EHOJI text lost');
 
   // ---------------------------------------------------------------------
-  // 5. Live chooser route/altitude restrictions, vectors and short final.
+  // 5. Live chooser route chart with alt restrictions, vectors and short final.
   // ---------------------------------------------------------------------
+  const chartState = () => p.evaluate(() => {
+    const svg = document.querySelector('#approachLegs svg.route-chart');
+    const fixes = [...document.querySelectorAll('#approachLegs .route-fix')].map((g) => {
+      const r = g.querySelector('.route-fix-box').getBoundingClientRect();
+      return {
+        name: g.dataset.fix, role: g.dataset.role, floor: g.dataset.floor, kind: g.dataset.kind,
+        text: (g.textContent || '').replace(/\s+/g, ' ').trim(),
+        box: { x1: r.left, y1: r.top, x2: r.right, y2: r.bottom }
+      };
+    });
+    const overlaps = [];
+    for (let i = 0; i < fixes.length; i++) {
+      for (let j = i + 1; j < fixes.length; j++) {
+        const a = fixes[i].box, b = fixes[j].box;
+        if (!(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2)) overlaps.push(fixes[i].name + '/' + fixes[j].name);
+      }
+    }
+    const host = document.getElementById('approachLegs').getBoundingClientRect();
+    const outside = fixes.filter((f) => f.box.x1 < host.left - 1 || f.box.x2 > host.right + 1 || f.box.y1 < host.top - 1 || f.box.y2 > host.bottom + 1).map((f) => f.name);
+    const dlg = document.getElementById('approachDialog');
+    return {
+      hasSvg: !!svg, legs: document.querySelectorAll('#approachLegs .route-leg').length,
+      polyline: !!document.querySelector('#approachLegs .route-path'),
+      runway: !!document.querySelector('#approachLegs .route-rwy'),
+      fixes, overlaps, outside, scrollH: dlg.scrollHeight, clientH: dlg.clientHeight
+    };
+  });
+  const fixOf = (st, name) => st.fixes.find((f) => f.name === name) || {};
+
   await p.locator('#approachBtn').click();
   await p.waitForTimeout(60);
-  let legs = await p.evaluate(() => {
-    const dlg = document.getElementById('approachDialog');
-    const rows = [...document.querySelectorAll('#approachLegs tbody tr')].map(tr => [...tr.children].map(td => td.textContent.trim()));
-    return { rows, scrollH: dlg.scrollHeight, clientH: dlg.clientHeight };
-  });
-  const rowOf = (rows, name) => rows.find(r => r[0] === name) || [];
-  if (rowOf(legs.rows, 'IPTAS')[3] !== '≥ FL070' || rowOf(legs.rows, 'EH582')[3] !== '≥ FL060') fail('FL altitude floors missing in preview: ' + JSON.stringify(legs.rows));
-  if (rowOf(legs.rows, 'EH594')[3] !== '—' || rowOf(legs.rows, 'BESTI')[3] !== '≥ 4000 ft') fail('No-restriction/published floor wrong: ' + JSON.stringify(legs.rows));
-  if (rowOf(legs.rows, 'EH567')[4] !== 'FAF' || rowOf(legs.rows, 'EH584')[4] !== 'Step (DME 4.0)' || rowOf(legs.rows, 'RWY21')[4] !== 'THR / MAPt') fail('FAF/step/threshold labels wrong: ' + JSON.stringify(legs.rows));
-  if (legs.scrollH > legs.clientH + 2) fail(`Desktop chooser needs scrolling ${legs.scrollH}>${legs.clientH}`);
+  let chart = await chartState();
+  if (!chart.hasSvg || !chart.polyline || !chart.runway || chart.legs !== 7) fail('Route chart structure missing: ' + JSON.stringify(chart));
+  if (chart.fixes.length !== 8) fail('Route chart does not annotate every leg fix: ' + JSON.stringify(chart.fixes.map(f => f.name)));
+  if (fixOf(chart, 'IPTAS').floor !== '≥ FL070' || fixOf(chart, 'EH582').floor !== '≥ FL060') fail('FL altitude floors missing in chart: ' + JSON.stringify(chart.fixes));
+  if (fixOf(chart, 'EH594').floor !== '—' || fixOf(chart, 'BESTI').floor !== '≥ 4000 ft') fail('No-restriction/published floor wrong in chart: ' + JSON.stringify(chart.fixes));
+  if (fixOf(chart, 'EH567').role !== 'FAF' || fixOf(chart, 'EH584').role !== 'Step (DME 4.0)' || fixOf(chart, 'RWY21').role !== 'THR / MAPt') fail('FAF/step/threshold labels wrong in chart: ' + JSON.stringify(chart.fixes));
+  if (fixOf(chart, 'EH594').floor !== '—' || !/EH594/.test(fixOf(chart, 'EH594').text)) fail('Unrestricted fix not annotated as dash');
+  if (chart.overlaps.length) fail('Route chart callouts overlap: ' + chart.overlaps.join(', '));
+  if (chart.outside.length) fail('Route chart callouts outside chart: ' + chart.outside.join(', '));
+  if (chart.scrollH > chart.clientH + 2) fail(`Desktop chooser needs scrolling ${chart.scrollH}>${chart.clientH}`);
 
   await p.selectOption('#selRunway', '03');
   await p.selectOption('#selVariant', 'LOCX');
   await p.selectOption('#selTransition', 'IPTAS2D');
   await p.waitForTimeout(30);
-  legs = await p.evaluate(() => [...document.querySelectorAll('#approachLegs tbody tr')].map(tr => [...tr.children].map(td => td.textContent.trim())));
-  if (rowOf(legs, 'EH582')[3] !== '≥ FL060' || rowOf(legs, 'EH595')[3] !== '≥ 4000 ft' || rowOf(legs, 'RUSAL')[3] !== '—' || rowOf(legs, 'ERSUL')[3] !== '≥ 2000 ft') fail('Preview did not update on runway/variant/transition: ' + JSON.stringify(legs));
-  if (rowOf(legs, 'EH573')[4] !== 'FAF' || rowOf(legs, 'EH583')[4] !== 'Step (DME 4.0)') fail('RWY03 FAF/step labels wrong');
+  chart = await chartState();
+  if (fixOf(chart, 'EH582').floor !== '≥ FL060' || fixOf(chart, 'EH595').floor !== '≥ 4000 ft' || fixOf(chart, 'RUSAL').floor !== '—' || fixOf(chart, 'ERSUL').floor !== '≥ 2000 ft') fail('Route chart did not update on runway/variant/transition: ' + JSON.stringify(chart.fixes));
+  if (fixOf(chart, 'EH573').role !== 'FAF' || fixOf(chart, 'EH583').role !== 'Step (DME 4.0)' || fixOf(chart, 'EH583').floor !== '≥ 1340 ft') fail('RWY03 FAF/step labels wrong in chart');
+  if (chart.overlaps.length) fail('RWY03 route chart callouts overlap: ' + chart.overlaps.join(', '));
   await p.selectOption('#selStart', 'short');
   await p.waitForTimeout(20);
-  if (!/Short final start 2 NM/.test(await txt('#approachLegs .legs-start'))) fail('Preview did not update for short final');
-  if (!/no published restriction/.test(await txt('#approachLegs .legs-legend'))) fail('Preview legend missing');
+  if (!/Short final start 2 NM/.test(await txt('#approachLegs .legs-start'))) fail('Chart did not update for short final');
+  if (!/no published restriction/.test(await txt('#approachLegs .legs-legend'))) fail('Chart legend missing');
 
   await p.selectOption('#selRunway', '21');
   await p.selectOption('#selVariant', 'ILSY');
   await p.selectOption('#selTransition', 'VECTORS-21Y');
   await p.waitForTimeout(30);
-  legs = await p.evaluate(() => [...document.querySelectorAll('#approachLegs tbody tr')].map(tr => [...tr.children].map(td => td.textContent.trim())));
-  const vec = rowOf(legs, 'VECTORS');
-  if (vec[3] !== '—' || !/Vectors \(sim\)/.test(vec[4])) fail('Vector leg shown as published restriction: ' + JSON.stringify(vec));
+  chart = await chartState();
+  const vec = fixOf(chart, 'VECTORS');
+  if (vec.floor !== '—' || !/Vectors \(sim\)/.test(vec.role) || !/\(sim\)/.test(vec.text)) fail('Vector leg shown as published restriction: ' + JSON.stringify(vec));
+  if (chart.fixes.length !== 4 || chart.overlaps.length) fail('Vector chart malformed: ' + JSON.stringify(chart));
   const opts = await p.locator('#selTransition option').allTextContents();
   if (opts.some(s => /EHOJI/i.test(s))) fail('EHOJI still offered in chooser');
   if (await p.locator('#weatherPreview').isVisible() === false || await p.locator('#selStart').isVisible() === false) fail('Weather/start inaccessible in chooser');

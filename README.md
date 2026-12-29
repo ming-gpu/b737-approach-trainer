@@ -17,7 +17,7 @@ python3 -m http.server 4173
 
 ## Choose an Eindhoven approach
 
-Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. The live preview lists every leg fix with its published chart altitude minimum or `—` where no restriction is published (including the FAF, step and threshold; simulator vectors are not published restrictions). Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
+Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. The live preview draws a north-up MFD-style route chart. Every leg fix is labelled with its published chart altitude minimum or `—` where no restriction is published (including the FAF, step and threshold; simulator vectors are not published restrictions). Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
 
 [Approach chooser](docs/shots/12-eheh-chooser.png) · [Practice plate](docs/shots/13-eheh-plate.png)
 
@@ -148,7 +148,7 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 - `app.js` — state, energy model, AFDS/flare/rollout, display rendering, Web Audio sounds, checklist logic
 - `tests/approaches.cjs` — approach selection, weather, guidance, practice decisions and chart controls
 - `tests/random-approach.cjs` — seeded random approach selection, coherent starts, pause/reset, mobile layout and flight progression
-- `tests/flaps-arc-preview.cjs` — flap maneuver-speed bugs, altitude range arc, inverted speed-brake geometry/drag and live chooser leg restrictions
+- `tests/flaps-arc-preview.cjs` — flap maneuver-speed bugs, altitude range arc, inverted speed-brake geometry/drag and live chooser route chart/altitude restrictions
 - `tests/approach-replay.cjs` — deterministic weather and flight replays for every runway, guidance and transition combination
 - `tests/ifr.cjs` — instrument controls, ILS guidance, mode sequencing, minimums and live zoom
 - `tests/display-fidelity.cjs` — Playwright display/state regression checks

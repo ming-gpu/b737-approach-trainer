@@ -3466,19 +3466,8 @@
   function renderApproachLegsPreview(p) {
     const host = document.getElementById('approachLegs');
     if (!host) return;
-    const pts = EHEHApproaches.routePreview(p.runway, p.variant, p.transition);
-    const fmtFloor = (alt) => alt == null ? '—' : (alt >= 6000 ? `≥ FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `≥ ${alt} ft`);
-    const rows = pts.map((q, i) => {
-      let role = '';
-      if (q.vector) role = 'Vectors (sim)';
-      else if (q.runway) role = 'THR / MAPt';
-      else if (q.step) role = 'Step (DME 4.0)';
-      else if (q.faf) role = 'FAF';
-      else if (i === 0) role = 'IF / entry';
-      return `<tr><td>${q.name}</td><td>${q.courseMag != null ? String(q.courseMag).padStart(3, '0') + '°' : '—'}</td><td>${q.distNm != null ? q.distNm.toFixed(1) : '—'}</td><td>${fmtFloor(q.chartAltFt)}</td><td>${role}</td></tr>`;
-    }).join('');
-    host.innerHTML = `<div class="legs-head"><h3>Route &amp; chart altitude minimums</h3><span class="legs-legend"><b class="legs-start">${p.startMode === 'short' ? 'Short final start 2 NM' : 'Full procedure start'}</b> · ≥ published chart minimum · — no published restriction · vectors are simulator joins</span></div>` +
-      `<div class="legs-scroll"><table class="legs-table"><thead><tr><th>Fix</th><th>Inbound</th><th>NM</th><th>Chart minimum</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    host.innerHTML = `<div class="legs-head"><h3>Route &amp; chart altitude minimums</h3><span class="legs-legend"><b class="legs-start">${p.startMode === 'short' ? 'Short final start 2 NM' : 'Full procedure start'}</b> · North-up route chart · ≥ published chart minimum · — no published restriction · vectors are simulator joins</span></div>` +
+      `<div class="legs-chart-scroll">${EHEHApproaches.renderRoutePreview(p.runway, p.variant, p.transition)}</div>`;
   }
 
   function draftWeatherPreview(p) {
