@@ -18,6 +18,10 @@ for the browser; loop files were crossfaded to loop smoothly.
   (Freesound 423957), released under
   [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Source: https://freesound.org/people/pillwave/sounds/423957/
+- `wind.mp3` — adapted from **“Boeing 737 Lot ambiance .wav”** by **fassaria**
+  (Freesound 433005), released under
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Source: https://freesound.org/people/fassaria/sounds/433005/
 
 ## FlightGear 737-800YV (GPL-2.0)
 
@@ -29,7 +33,6 @@ Source: https://github.com/YV3399/737-800YV/tree/master/Sounds
 - `engine-low.mp3` — from `FL2070/cfm11a.wav` and `FL2070/cfm11b.wav`
 - `engine-high.mp3` — from `FL2070/cfm13a.wav` and `FL2070/cfm13b.wav`
 - `starter.mp3` — from `FL2070/abn1strt.wav`
-- `wind.mp3` — from `Wind.wav`
 - `rumble.mp3` — from `rumble.wav`
 - `flaps.mp3` — from `flaps.wav`
 - `gear-motor.mp3`, `gear-lock.wav` — from `gear.wav`
