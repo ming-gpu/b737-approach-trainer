@@ -358,14 +358,43 @@
   }
 
 
-  // Compact north-up route chart for the live approach chooser. Every leg fix
-  // is annotated with its published chart altitude minimum (or an em dash
-  // where none is published), with callouts placed clear of each other.
-  function renderRoutePreview(runwayId, variant, transId) {
+  // North-up route chart for the live approach chooser. Every leg fix is
+  // annotated with its published chart altitude minimum (or an em dash where
+  // none is published). Wide charts use callouts around the map; narrow charts
+  // place numbered markers above a two-column callout grid so phones never
+  // need horizontal scrolling.
+  function routeFixMeta(route, r) {
+    const floorLabel = (alt) => alt == null ? '—' : (alt >= 6000 ? `≥ FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `≥ ${alt} ft`);
+    return route.points.map((q, i) => {
+      let role = '', lead = '';
+      if (q.vector) { role = 'Vectors (sim)'; lead = 'VECTORS (sim)'; }
+      else if (q.runway) { role = 'THR / MAPt'; lead = `THR RWY ${r.id}`; }
+      else if (q.step) { role = 'Step (DME 4.0)'; lead = `STEP ${q.name}`; }
+      else if (q.faf) { role = 'FAF'; lead = `FAF ${q.name}`; }
+      else if (i === 0) { role = 'IF / entry'; lead = `IF ${q.name}`; }
+      else lead = q.name;
+      const floor = floorLabel(q.chartAltFt);
+      const kind = q.vector ? 'vector' : q.runway ? 'threshold' : q.step ? 'step' : q.faf ? 'faf' : i === 0 ? 'entry' : 'fix';
+      return { idx: i, name: q.name, role, lead, floor, hasFloor: q.chartAltFt != null, kind, q };
+    });
+  }
+
+  function renderRoutePreview(runwayId, variant, transId, options) {
+    options = options || {};
+    const requested = Number(options.width);
+    const width = Number.isFinite(requested) && requested > 0 ? requested : 760;
+    const layout = options.layout === 'compact' || options.layout === 'wide'
+      ? options.layout
+      : (width < 620 ? 'compact' : 'wide');
+    if (layout === 'compact') return renderCompactRoutePreview(runwayId, variant, transId, Math.max(220, Math.round(width)));
+    return renderWideRoutePreview(runwayId, variant, transId, Math.max(620, Math.round(width)));
+  }
+
+  function renderWideRoutePreview(runwayId, variant, transId, W) {
     const route = buildRoute(runwayId, variant, transId);
     const r = RUNWAYS[runwayId];
     const pts = route.points;
-    const W = 760, H = 270;
+    const H = 270;
     const padX = 46, padY = 42;
     const rwyLen = 2757 / 1852;
     const rwyA = rad(magToTrue(r.crs));
@@ -379,21 +408,12 @@
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
     const sx = (x) => W / 2 + (x - cx) * sc;
     const sy = (y) => H / 2 - (y - cy) * sc;
-    const floorLabel = (alt) => alt == null ? '—' : (alt >= 6000 ? `≥ FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `≥ ${alt} ft`);
-    const fixes = pts.map((q, i) => {
-      let role = '', lead = '';
-      if (q.vector) { role = 'Vectors (sim)'; lead = 'VECTORS (sim)'; }
-      else if (q.runway) { role = 'THR / MAPt'; lead = `THR RWY ${r.id}`; }
-      else if (q.step) { role = 'Step (DME 4.0)'; lead = `STEP ${q.name}`; }
-      else if (q.faf) { role = 'FAF'; lead = `FAF ${q.name}`; }
-      else if (i === 0) { role = 'IF / entry'; lead = `IF ${q.name}`; }
-      else lead = q.name;
-      const floor = floorLabel(q.chartAltFt);
-      return {
-        idx: i, name: q.name, role, lead, floor, q,
-        x: sx(q.pos.x), y: sy(q.pos.y),
-        w: Math.max(46, Math.max(lead.length, floor.length) * 5.9 + 12), h: 27
-      };
+    const fixes = routeFixMeta(route, r).map((f) => {
+      const x = sx(f.q.pos.x), y = sy(f.q.pos.y);
+      return Object.assign(f, {
+        x, y,
+        w: Math.max(46, Math.max(f.lead.length, f.floor.length) * 5.9 + 12), h: 29
+      });
     });
     const placed = [];
     const overlaps = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
@@ -402,6 +422,7 @@
     const scaleNm = [1, 2, 5, 10, 20, 30, 50].reduce((best, n) =>
       Math.abs(n * sc - 56) < Math.abs(best * sc - 56) ? n : best, 1);
     reserve(10, H - 34, 24 + scaleNm * sc, H - 8);
+    reserve(W - 158, H - 28, W - 4, H - 4);
     fixes.forEach((f) => reserve(f.x - 7, f.y - 7, f.x + 7, f.y + 7));
     // Place dense final-approach callouts first so they claim the clearest gaps.
     [...fixes].sort((a, b) => b.idx - a.idx).forEach((f) => {
@@ -412,7 +433,7 @@
           candidates.push({ x: f.x - gap - f.w, y: f.y + dy });
         }
       }
-      for (const vGap of [14, 34]) {
+      for (const vGap of [14, 34, 52]) {
         for (const shift of [0, -22, 22, -44, 44]) {
           candidates.push({ x: f.x - f.w / 2 + shift, y: f.y - f.h - vGap });
           candidates.push({ x: f.x - f.w / 2 + shift, y: f.y + vGap });
@@ -425,6 +446,20 @@
         if (placed.some((q) => overlaps(rect, q))) continue;
         best = c;
         break;
+      }
+      if (!best) {
+        // Systematic fallback: nearest free position to the marker.
+        let bestDist = Infinity;
+        for (let y = 8; y <= H - 8 - f.h; y += 4) {
+          for (let x = 8; x <= W - 8 - f.w; x += 4) {
+            const rect = { x1: x, y1: y, x2: x + f.w, y2: y + f.h };
+            if (placed.some((q) => overlaps(rect, q))) continue;
+            const dx = clamp(f.x, x, x + f.w) - f.x;
+            const dy = clamp(f.y, y, y + f.h) - f.y;
+            const d = dx * dx + dy * dy;
+            if (d < bestDist) { bestDist = d; best = { x, y }; }
+          }
+        }
       }
       if (!best) best = { x: clamp(f.x + 10, 8, W - 8 - f.w), y: clamp(f.y - f.h - 8, 8, H - 8 - f.h) };
       f.box = { x: best.x, y: best.y, x1: best.x, y1: best.y, x2: best.x + f.w, y2: best.y + f.h };
@@ -449,16 +484,16 @@
       return d > 5 ? `<line class="route-leader" x1="${f.x.toFixed(1)}" y1="${f.y.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"/>` : '';
     }).join('');
     const callouts = fixes.map((f) => {
-      const hasFloor = f.q.chartAltFt != null;
-      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-kind="${f.q.vector ? 'vector' : f.q.runway ? 'threshold' : f.q.step ? 'step' : f.q.faf ? 'faf' : f.idx === 0 ? 'entry' : 'fix'}">` +
+      const hasFloor = f.hasFloor;
+      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-kind="${f.kind}">` +
         `<rect class="route-fix-box" x="${f.box.x.toFixed(1)}" y="${f.box.y.toFixed(1)}" width="${f.w.toFixed(1)}" height="${f.h}"/>` +
-        `<text class="route-fix-name" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 11.3).toFixed(1)}">${f.lead}</text>` +
-        `<text class="route-fix-floor${hasFloor ? ' has-floor' : ' no-floor'}" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 22.1).toFixed(1)}">${f.floor}</text></g>`;
+        `<text class="route-fix-name" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 12).toFixed(1)}">${f.lead}</text>` +
+        `<text class="route-fix-floor${hasFloor ? ' has-floor' : ' no-floor'}" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 25).toFixed(1)}">${f.floor}</text></g>`;
     }).join('');
     const thr = { x: sx(0), y: sy(0) }, rwyEnd = { x: sx(rwyEndPos.x), y: sy(rwyEndPos.y) };
     const scaleX = 16, scaleY = H - 14, scaleW = scaleNm * sc;
     const aria = `North-up route chart: ${fixes.map((f) => `${f.lead} ${f.floor}`).join(', ')}`;
-    return `<svg class="route-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${aria}">` +
+    return `<svg class="route-chart route-chart-wide" data-layout="wide" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${aria}">` +
       `<rect width="${W}" height="${H}" fill="#06111b"/>` +
       `<g class="route-grid"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/><line x1="${W / 2}" y1="0" x2="${W / 2}" y2="${H}"/></g>` +
       `<polyline class="route-path-halo" points="${routePts}"/>` +
@@ -471,6 +506,126 @@
       `<line x1="${scaleX}" y1="${scaleY - 3}" x2="${scaleX}" y2="${scaleY + 3}"/><line x1="${(scaleX + scaleW).toFixed(1)}" y1="${scaleY - 3}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY + 3}"/>` +
       `<text x="${(scaleX + scaleW / 2).toFixed(1)}" y="${scaleY - 5}" text-anchor="middle">${scaleNm} NM</text></g>` +
       `<text class="route-chart-note" x="${W - 12}" y="${H - 12}" text-anchor="end">CHART MINIMUMS · NORTH UP</text></svg>`;
+  }
+
+  function renderCompactRoutePreview(runwayId, variant, transId, W) {
+    const route = buildRoute(runwayId, variant, transId);
+    const r = RUNWAYS[runwayId];
+    const pts = route.points;
+    const mapH = clamp(Math.round(W * 0.62), 178, 212);
+    const mapLeft = 12, mapRight = W - 12, mapTop = 28, mapBottom = mapH - 28;
+    const rwyLen = 2757 / 1852;
+    const rwyA = rad(magToTrue(r.crs));
+    const rwyEndPos = { x: Math.sin(rwyA) * rwyLen, y: Math.cos(rwyA) * rwyLen };
+    const xs = pts.map((q) => q.pos.x).concat([rwyEndPos.x]);
+    const ys = pts.map((q) => q.pos.y).concat([rwyEndPos.y]);
+    const minX = Math.min(...xs, 0), maxX = Math.max(...xs, 0);
+    const minY = Math.min(...ys, 0), maxY = Math.max(...ys, 0);
+    const spanX = Math.max(maxX - minX, 0.5), spanY = Math.max(maxY - minY, 0.5);
+    const sc = Math.min((mapRight - mapLeft) / spanX, (mapBottom - mapTop) / spanY);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const sx = (x) => (mapLeft + mapRight) / 2 + (x - cx) * sc;
+    const sy = (y) => (mapTop + mapBottom) / 2 - (y - cy) * sc;
+    const fixes = routeFixMeta(route, r).map((f) => Object.assign(f, { x: sx(f.q.pos.x), y: sy(f.q.pos.y) }));
+
+    const cols = 2, gridPad = 8, gap = 6, cardH = 50;
+    const colW = (W - gridPad * 2 - gap) / cols;
+    const rows = Math.ceil(fixes.length / cols);
+    const cardsTop = mapH + 2;
+    const H = cardsTop + rows * cardH + (rows - 1) * gap + gridPad;
+
+    const badgeSize = 14, badgeR = 7;
+    const overlap = (a, b) => !(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2);
+    const blocked = [
+      { x1: 4, y1: 4, x2: 42, y2: 24 },
+      { x1: 6, y1: mapH - 26, x2: W - 6, y2: mapH - 2 }
+    ];
+    fixes.forEach((f) => blocked.push({ x1: f.x - 6, y1: f.y - 6, x2: f.x + 6, y2: f.y + 6 }));
+    const placedBadges = [];
+    const badgeOffsets = [
+      [13, -13], [-13, -13], [13, 13], [-13, 13],
+      [0, -14], [0, 14], [14, 0], [-14, 0],
+      [18, -18], [-18, -18], [18, 18], [-18, 18],
+      [0, -20], [0, 20], [20, 0], [-20, 0],
+      [24, -24], [-24, -24], [24, 24], [-24, 24],
+      [0, -28], [0, 28], [28, 0], [-28, 0],
+      [32, -16], [-32, -16], [32, 16], [-32, 16]
+    ];
+    fixes.forEach((f) => {
+      let best = null;
+      for (const [dx, dy] of badgeOffsets) {
+        const x = f.x + dx - badgeR, y = f.y + dy - badgeR;
+        const rect = { x1: x, y1: y, x2: x + badgeSize, y2: y + badgeSize };
+        if (rect.x1 < 4 || rect.y1 < 24 || rect.x2 > W - 4 || rect.y2 > mapH - 4) continue;
+        if (blocked.some((q) => overlap(rect, q))) continue;
+        if (placedBadges.some((q) => overlap(rect, q))) continue;
+        best = { x, y, rect };
+        break;
+      }
+      if (!best) {
+        const x = clamp(f.x + 8, 4, W - 4 - badgeSize);
+        const y = clamp(f.y - badgeSize - 8, 24, mapH - 26 - badgeSize);
+        best = { x, y, rect: { x1: x, y1: y, x2: x + badgeSize, y2: y + badgeSize } };
+      }
+      f.badge = best;
+      placedBadges.push(best.rect);
+    });
+
+    const routePts = pts.map((q) => `${sx(q.pos.x).toFixed(1)},${sy(q.pos.y).toFixed(1)}`).join(' ');
+    const legLines = pts.slice(1).map((q, i) => {
+      const a = pts[i], b = q;
+      const title = `${b.name}${b.courseMag != null ? ` · ${String(b.courseMag).padStart(3, '0')}°` : ''}${b.distNm != null ? ` · ${b.distNm.toFixed(1)} NM` : ''}`;
+      return `<line class="route-leg" x1="${sx(a.pos.x).toFixed(1)}" y1="${sy(a.pos.y).toFixed(1)}" x2="${sx(b.pos.x).toFixed(1)}" y2="${sy(b.pos.y).toFixed(1)}"><title>${title}</title></line>`;
+    }).join('');
+    const markerLeaders = fixes.map((f) => {
+      const bx = f.badge.x + badgeR, by = f.badge.y + badgeR;
+      const d = Math.hypot(bx - f.x, by - f.y);
+      return d > 8 ? `<line class="route-marker-leader" x1="${f.x.toFixed(1)}" y1="${f.y.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}"/>` : '';
+    }).join('');
+    const markers = fixes.map((f, i) => {
+      const q = f.q;
+      const title = `${f.name}${q.chartAltFt != null ? ` · ${f.floor}` : ''}`;
+      let symbol;
+      if (q.runway) symbol = `<rect class="route-fix-symbol route-thr" x="${(f.x - 4).toFixed(1)}" y="${(f.y - 4).toFixed(1)}" width="8" height="8" rx="1.2"><title>${title}</title></rect>`;
+      else {
+        const cls = q.vector ? 'route-fix-symbol route-sym-vector' : q.faf ? 'route-fix-symbol route-sym-faf' : q.step ? 'route-fix-symbol route-sym-step' : q.chartAltFt != null ? 'route-fix-symbol route-sym-restricted' : 'route-fix-symbol route-sym-fix';
+        symbol = `<rect class="${cls}" x="${(f.x - 4).toFixed(1)}" y="${(f.y - 4).toFixed(1)}" width="8" height="8" transform="rotate(45 ${f.x.toFixed(1)} ${f.y.toFixed(1)})"><title>${title}</title></rect>`;
+      }
+      return `${symbol}<circle class="route-marker-num-bg" cx="${(f.badge.x + badgeR).toFixed(1)}" cy="${(f.badge.y + badgeR).toFixed(1)}" r="${badgeR}"/>` +
+        `<text class="route-marker-num" x="${(f.badge.x + badgeR).toFixed(1)}" y="${(f.badge.y + badgeR + 3.2).toFixed(1)}" text-anchor="middle">${i + 1}</text>`;
+    }).join('');
+    const callouts = fixes.map((f, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      const bx = gridPad + col * (colW + gap);
+      const by = cardsTop + row * (cardH + gap);
+      f.box = { x: bx, y: by, x1: bx, y1: by, x2: bx + colW, y2: by + cardH };
+      const hasFloor = f.hasFloor;
+      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-kind="${f.kind}" data-num="${i + 1}">` +
+        `<rect class="route-fix-box" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${colW.toFixed(1)}" height="${cardH}" rx="4"/>` +
+        `<circle class="route-fix-num-bg" cx="${(bx + 13).toFixed(1)}" cy="${(by + 14).toFixed(1)}" r="${badgeR}"/>` +
+        `<text class="route-fix-num" x="${(bx + 13).toFixed(1)}" y="${(by + 17.2).toFixed(1)}" text-anchor="middle">${i + 1}</text>` +
+        `<text class="route-fix-name" x="${(bx + 24).toFixed(1)}" y="${(by + 17.2).toFixed(1)}">${f.lead}</text>` +
+        `<text class="route-fix-role" x="${(bx + 7).toFixed(1)}" y="${(by + 30.5).toFixed(1)}">${f.role || 'Fix'}</text>` +
+        `<text class="route-fix-floor${hasFloor ? ' has-floor' : ' no-floor'}" x="${(bx + 7).toFixed(1)}" y="${(by + 44).toFixed(1)}">${f.floor}</text></g>`;
+    }).join('');
+    const thr = { x: sx(0), y: sy(0) }, rwyEnd = { x: sx(rwyEndPos.x), y: sy(rwyEndPos.y) };
+    const scaleNm = [1, 2, 5, 10, 20, 30, 50].reduce((best, n) =>
+      Math.abs(n * sc - Math.min(56, Math.max(28, W * 0.15))) < Math.abs(best * sc - Math.min(56, Math.max(28, W * 0.15))) ? n : best, 1);
+    const scaleX = 14, scaleY = mapH - 17, scaleW = scaleNm * sc;
+    const aria = `North-up route chart: ${fixes.map((f) => `${f.lead} ${f.floor}`).join(', ')}`;
+    return `<svg class="route-chart route-chart-compact" data-layout="compact" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${aria}">` +
+      `<rect width="${W}" height="${H}" fill="#06111b"/>` +
+      `<g class="route-grid"><line x1="0" y1="${((mapTop + mapBottom) / 2).toFixed(1)}" x2="${W}" y2="${((mapTop + mapBottom) / 2).toFixed(1)}"/><line x1="${W / 2}" y1="0" x2="${W / 2}" y2="${mapH}"/></g>` +
+      `<polyline class="route-path-halo" points="${routePts}"/>` +
+      `<g class="route-legs">${legLines}</g>` +
+      `<polyline class="route-path" points="${routePts}"/>` +
+      `<line class="route-rwy" x1="${thr.x.toFixed(1)}" y1="${thr.y.toFixed(1)}" x2="${rwyEnd.x.toFixed(1)}" y2="${rwyEnd.y.toFixed(1)}"/>` +
+      `${markerLeaders}${markers}${callouts}` +
+      `<text class="route-chart-axis" x="12" y="20">N ↑</text>` +
+      `<g class="route-scale"><line x1="${scaleX}" y1="${scaleY}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY}"/>` +
+      `<line x1="${scaleX}" y1="${scaleY - 3}" x2="${scaleX}" y2="${scaleY + 3}"/><line x1="${(scaleX + scaleW).toFixed(1)}" y1="${scaleY - 3}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY + 3}"/>` +
+      `<text x="${(scaleX + scaleW / 2).toFixed(1)}" y="${scaleY - 5}" text-anchor="middle">${scaleNm} NM</text></g>` +
+      `<text class="route-chart-note" x="${W - 8}" y="${mapH - 7}" text-anchor="end">CHART MINIMUMS · NORTH UP</text></svg>`;
   }
 
   // SVG practice plate. Explicitly labelled not for navigation / not operational minima.

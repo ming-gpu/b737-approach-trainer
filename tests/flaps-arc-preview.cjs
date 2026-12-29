@@ -260,31 +260,93 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   // ---------------------------------------------------------------------
   const chartState = () => p.evaluate(() => {
     const svg = document.querySelector('#approachLegs svg.route-chart');
+    const host = document.getElementById('approachLegs');
+    const scroller = host.querySelector('.legs-chart-scroll');
+    const dlg = document.getElementById('approachDialog');
+    const sr = svg ? svg.getBoundingClientRect() : null;
+    const hr = host.getBoundingClientRect();
+    const dr = dlg.getBoundingClientRect();
     const fixes = [...document.querySelectorAll('#approachLegs .route-fix')].map((g) => {
-      const r = g.querySelector('.route-fix-box').getBoundingClientRect();
+      const boxEl = g.querySelector('.route-fix-box');
+      const r = boxEl.getBoundingClientRect();
+      const cs = getComputedStyle(g);
+      const texts = [...g.querySelectorAll('text')].map((t) => {
+        const tr = t.getBoundingClientRect();
+        const tcs = getComputedStyle(t);
+        return {
+          cls: t.getAttribute('class') || '', text: (t.textContent || '').trim(),
+          fontSize: parseFloat(tcs.fontSize) || 0,
+          visible: tr.width > 0 && tr.height > 0 && tcs.display !== 'none' && tcs.visibility !== 'hidden' && Number(tcs.opacity) !== 0
+        };
+      });
+      const roleText = (g.querySelector('.route-fix-role')?.textContent || '').trim();
       return {
         name: g.dataset.fix, role: g.dataset.role, floor: g.dataset.floor, kind: g.dataset.kind,
         text: (g.textContent || '').replace(/\s+/g, ' ').trim(),
-        box: { x1: r.left, y1: r.top, x2: r.right, y2: r.bottom }
+        box: { x1: r.left, y1: r.top, x2: r.right, y2: r.bottom },
+        visible: r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) !== 0 && texts.every((t) => t.visible),
+        texts, roleText
       };
     });
     const overlaps = [];
     for (let i = 0; i < fixes.length; i++) {
       for (let j = i + 1; j < fixes.length; j++) {
         const a = fixes[i].box, b = fixes[j].box;
-        if (!(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2)) overlaps.push(fixes[i].name + '/' + fixes[j].name);
+        if (!(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2)) overlaps.push(fixes[i].name + '/' + fixes[j].name);
       }
     }
-    const host = document.getElementById('approachLegs').getBoundingClientRect();
-    const outside = fixes.filter((f) => f.box.x1 < host.left - 1 || f.box.x2 > host.right + 1 || f.box.y1 < host.top - 1 || f.box.y2 > host.bottom + 1).map((f) => f.name);
-    const dlg = document.getElementById('approachDialog');
+    const outside = [];
+    for (const f of fixes) {
+      const b = f.box;
+      if (b.x1 < sr.left - 1 || b.x2 > sr.right + 1 || b.y1 < sr.top - 1 || b.y2 > sr.bottom + 1 ||
+          b.x1 < hr.left - 1 || b.x2 > hr.right + 1 || b.y1 < hr.top - 1 || b.y2 > hr.bottom + 1 ||
+          b.x1 < dr.left - 1 || b.x2 > dr.right + 1) outside.push(f.name);
+    }
+    const fontOf = (cls) => Math.min(...fixes.flatMap((f) => f.texts.filter((t) => t.cls.split(' ')[0] === cls).map((t) => t.fontSize)));
+    const markers = [...document.querySelectorAll('#approachLegs .route-fix-symbol')];
+    const markerNums = [...document.querySelectorAll('#approachLegs .route-marker-num')].map((t) => t.textContent.trim());
+    const calloutNums = [...document.querySelectorAll('#approachLegs .route-fix-num')].map((t) => t.textContent.trim());
+    const badgeRects = [...document.querySelectorAll('#approachLegs .route-marker-num-bg')].map((e) => e.getBoundingClientRect());
+    let markerBadgeOverlaps = 0;
+    for (let i = 0; i < badgeRects.length; i++) {
+      for (let j = i + 1; j < badgeRects.length; j++) {
+        const a = badgeRects[i], b = badgeRects[j];
+        if (!(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)) markerBadgeOverlaps++;
+      }
+    }
     return {
-      hasSvg: !!svg, legs: document.querySelectorAll('#approachLegs .route-leg').length,
+      hasSvg: !!svg, layout: svg ? svg.dataset.layout : '', hostLayout: host.dataset.chartLayout || '',
+      legs: document.querySelectorAll('#approachLegs .route-leg').length,
       polyline: !!document.querySelector('#approachLegs .route-path'),
       runway: !!document.querySelector('#approachLegs .route-rwy'),
-      fixes, overlaps, outside, scrollH: dlg.scrollHeight, clientH: dlg.clientHeight
+      cues: !!(document.querySelector('#approachLegs .route-chart-axis') && document.querySelector('#approachLegs .route-scale') && document.querySelector('#approachLegs .route-chart-note')),
+      fixes, overlaps, outside, scrollH: dlg.scrollHeight, clientH: dlg.clientHeight,
+      hostScrollW: host.scrollWidth, hostClientW: host.clientWidth,
+      scrollerScrollW: scroller.scrollWidth, scrollerClientW: scroller.clientWidth,
+      dialogScrollW: dlg.scrollWidth, dialogClientW: dlg.clientWidth,
+      svgW: sr ? sr.width : 0, svgH: sr ? sr.height : 0, hostW: hr.width,
+      markerCount: markers.length, markerNums, calloutNums, markerBadgeOverlaps,
+      minNameFont: fontOf('route-fix-name'), minFloorFont: fontOf('route-fix-floor'), minRoleFont: fontOf('route-fix-role')
     };
   });
+  const assertChartOk = (st, label, layout) => {
+    if (!st.hasSvg || !st.polyline || !st.runway || !st.cues) fail(`${label}: chart structure/cues missing`);
+    if (st.layout !== layout || st.hostLayout !== layout) fail(`${label}: layout ${st.layout}/${st.hostLayout}, expected ${layout}`);
+    if (st.markerCount !== st.fixes.length) fail(`${label}: marker count ${st.markerCount} != fixes ${st.fixes.length}`);
+    if (!st.fixes.length || st.fixes.some((f) => !f.visible || !f.text || !f.floor)) fail(`${label}: fix not visible/annotated`);
+    if (st.overlaps.length) fail(`${label}: callouts overlap ${st.overlaps.join(', ')}`);
+    if (st.outside.length) fail(`${label}: callouts outside chart/dialog ${st.outside.join(', ')}`);
+    if (st.hostScrollW > st.hostClientW + 1 || st.scrollerScrollW > st.scrollerClientW + 1 || st.dialogScrollW > st.dialogClientW + 1) {
+      fail(`${label}: horizontal overflow host ${st.hostScrollW}/${st.hostClientW} scroll ${st.scrollerScrollW}/${st.scrollerClientW} dialog ${st.dialogScrollW}/${st.dialogClientW}`);
+    }
+    if (!(st.minNameFont >= 10) || !(st.minFloorFont >= 10)) fail(`${label}: callout font too small name=${st.minNameFont} floor=${st.minFloorFont}`);
+    if (layout === 'compact') {
+      if (!(st.minRoleFont >= 9.5)) fail(`${label}: compact role font too small ${st.minRoleFont}`);
+      if (st.markerBadgeOverlaps) fail(`${label}: marker number badges overlap (${st.markerBadgeOverlaps})`);
+      if (st.markerNums.length !== st.fixes.length || st.markerNums.join(',') !== st.calloutNums.join(',')) fail(`${label}: marker/callout numbers mismatch`);
+      if (st.fixes.some((f) => !f.roleText)) fail(`${label}: compact fix missing visible role`);
+    }
+  };
   const fixOf = (st, name) => st.fixes.find((f) => f.name === name) || {};
 
   await p.locator('#approachBtn').click();
@@ -324,6 +386,88 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   const opts = await p.locator('#selTransition option').allTextContents();
   if (opts.some(s => /EHOJI/i.test(s))) fail('EHOJI still offered in chooser');
   if (await p.locator('#weatherPreview').isVisible() === false || await p.locator('#selStart').isVisible() === false) fail('Weather/start inaccessible in chooser');
+
+  // ---------------------------------------------------------------------
+  // 6. Responsive route chart: desktop wide layout, phone compact grid,
+  // resize/orientation update while open, all 42 combinations.
+  // ---------------------------------------------------------------------
+  await p.selectOption('#selRunway', '21');
+  await p.selectOption('#selVariant', 'ILSY');
+  await p.selectOption('#selTransition', 'VECTORS-21Y');
+  chart = await chartState();
+  assertChartOk(chart, 'desktop vector', 'wide');
+  if (!chart.scrollH || chart.scrollH > chart.clientH + 2) fail(`Desktop chooser needs scrolling ${chart.scrollH}>${chart.clientH}`);
+
+  // Resize while open: must replace wide SVG with compact layout and back.
+  await p.setViewportSize({ width: 390, height: 844 });
+  if (!await waitFor(p, async () => (await p.locator('#approachLegs svg.route-chart').getAttribute('data-layout')) === 'compact', 3000)) {
+    fail('Chart did not switch to compact layout after resize while open');
+  }
+  chart = await chartState();
+  assertChartOk(chart, 'resize to 390 compact', 'compact');
+  if (chart.fixes.length !== 4 || fixOf(chart, 'VECTORS').floor !== '—') fail('Compact vector chart content changed: ' + JSON.stringify(chart.fixes));
+  await p.setViewportSize({ width: 1440, height: 900 });
+  if (!await waitFor(p, async () => (await p.locator('#approachLegs svg.route-chart').getAttribute('data-layout')) === 'wide', 3000)) {
+    fail('Chart did not switch back to wide layout after resize while open');
+  }
+  chart = await chartState();
+  assertChartOk(chart, 'resize back to desktop wide', 'wide');
+
+  // Phone viewports with the densest route (10 fixes, longest callout labels).
+  for (const [width, height] of [[320, 700], [360, 780], [390, 844], [430, 932]]) {
+    await p.setViewportSize({ width, height });
+    if (!await waitFor(p, async () => (await p.locator('#approachLegs svg.route-chart').getAttribute('data-layout')) === 'compact', 3000)) {
+      fail(`Chart did not switch to compact at ${width}x${height}`);
+    }
+    await p.selectOption('#selRunway', '03');
+    await p.selectOption('#selVariant', 'ILSX');
+    await p.selectOption('#selTransition', 'SOPVI2D');
+    chart = await chartState();
+    assertChartOk(chart, `${width}x${height} SOPVI2D`, 'compact');
+    if (chart.fixes.length !== 10) fail(`${width}x${height}: expected 10 fixes, got ${chart.fixes.length}`);
+    if (fixOf(chart, 'SOPVI').floor !== '—' || fixOf(chart, 'EH586').floor !== '≥ FL070' || fixOf(chart, 'EH583').role !== 'Step (DME 4.0)') {
+      fail(`${width}x${height}: compact route annotations wrong: ` + JSON.stringify(chart.fixes));
+    }
+    if (chart.svgW > chart.hostW + 1) fail(`${width}x${height}: SVG wider than host ${chart.svgW}>${chart.hostW}`);
+  }
+
+  // Independently exercise every manual runway/variant/transition combo in
+  // wide and compact layouts.
+  const combos = await p.evaluate(() => {
+    const api = window.EHEHApproaches;
+    const variants = ['ILSX', 'LOCX', 'ILSY', 'LOCY', 'RNP', 'LNAV'];
+    const out = [];
+    for (const runway of ['03', '21']) {
+      for (const variant of variants) {
+        for (const tr of api.transitionsFor(runway, variant)) {
+          out.push({ runway, variant, transition: tr.id, count: api.routePreview(runway, variant, tr.id).length });
+        }
+      }
+    }
+    return out;
+  });
+  if (combos.length !== 42) fail('Expected 42 combos for responsive chart sweep: ' + combos.length);
+  const setDraftCombo = (combo) => p.evaluate((c) => {
+    const rw = document.getElementById('selRunway');
+    rw.value = c.runway; rw.dispatchEvent(new Event('change', { bubbles: true }));
+    const va = document.getElementById('selVariant');
+    va.value = c.variant; va.dispatchEvent(new Event('change', { bubbles: true }));
+    const tr = document.getElementById('selTransition');
+    tr.value = c.transition; tr.dispatchEvent(new Event('change', { bubbles: true }));
+  }, combo);
+  for (const [width, height, layout] of [[1440, 900, 'wide'], [320, 700, 'compact']]) {
+    await p.setViewportSize({ width, height });
+    if (!await waitFor(p, async () => (await p.locator('#approachLegs svg.route-chart').getAttribute('data-layout')) === layout, 3000)) {
+      fail(`Chart not ${layout} for all-42 sweep at ${width}x${height}`);
+    }
+    for (const combo of combos) {
+      await setDraftCombo(combo);
+      const st = await chartState();
+      const label = `all42 ${layout} ${width}x${height} ${combo.runway}/${combo.variant}/${combo.transition}`;
+      assertChartOk(st, label, layout);
+      if (st.fixes.length !== combo.count) fail(`${label}: fix count ${st.fixes.length} != ${combo.count}`);
+    }
+  }
 
   if (errors.length) {
     console.error(errors.slice(0, 25).join('\n'));

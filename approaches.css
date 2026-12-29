@@ -27,8 +27,8 @@
 .legs-head h3 { margin: 0; font: 700 10.5px var(--cond); letter-spacing: .1em; text-transform: uppercase; color: #ffbd5e; white-space: nowrap; }
 .legs-legend { color: #8fa8bf; font-size: 9.5px; text-align: right; }
 .legs-start { color: #cbe9ff; font-weight: 700; }
-.legs-chart-scroll { overflow-x: auto; background: #06111b; overscroll-behavior: contain; }
-.route-chart { display: block; width: 100%; height: 280px; }
+.legs-chart-scroll { overflow-x: hidden; background: #06111b; overscroll-behavior: contain; }
+.route-chart { display: block; width: 100%; height: auto; }
 .route-grid line { stroke: #122534; stroke-width: 1; stroke-dasharray: 3 5; }
 .route-path-halo { fill: none; stroke: #07101a; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 .route-path { fill: none; stroke: #ff4dff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -52,6 +52,10 @@
 .route-scale line { stroke: #9fb3c8; stroke-width: 1; }
 .route-scale text { fill: #9fb3c8; font: 600 9px var(--ui); }
 .route-chart-note { fill: #58748d; font: 700 8px var(--cond); letter-spacing: .1em; }
+.route-fix-role { fill: #8fa8bf; font: 600 10px var(--cond); letter-spacing: .025em; }
+.route-fix-num-bg, .route-marker-num-bg { fill: #13283a; stroke: #5d7f9d; stroke-width: 1; }
+.route-fix-num, .route-marker-num { fill: #eaf4ff; font: 700 10px var(--ui); }
+.route-marker-leader { stroke: #607c96; stroke-width: 1; stroke-dasharray: 2 2; }
 
 .trainer-dialog {
   border: 0; padding: 0; background: transparent; color: #e8f0f8;
@@ -147,7 +151,6 @@
   .approach-legs { margin: 6px 0 8px; }
   .legs-head { flex-direction: column; gap: 2px; padding: 5px 8px; }
   .legs-legend { text-align: left; font-size: 8.6px; }
-  .route-chart { width: 680px; min-width: 680px; height: 242px; }
   .plate-head { flex-direction: column; }
   .plate-head-actions { align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
   .plate-live-frame { height: 55vh; }

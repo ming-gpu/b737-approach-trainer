@@ -3385,6 +3385,8 @@
      ------------------------------------------------------------------------ */
   let draftApproach = null;
   let dialogState = null;
+  let approachChartWidth = 0;
+  let approachChartRaf = 0;
 
   function renderApproachChrome() {
     if (!ACTIVE) return;
@@ -3466,8 +3468,25 @@
   function renderApproachLegsPreview(p) {
     const host = document.getElementById('approachLegs');
     if (!host) return;
+    const measured = Math.round(host.clientWidth);
+    const width = measured > 0 ? measured : Math.max(240, Math.min(1000, Math.round(window.innerWidth - 48)));
+    const layout = width < 620 ? 'compact' : 'wide';
+    host.dataset.chartLayout = layout;
+    approachChartWidth = width;
     host.innerHTML = `<div class="legs-head"><h3>Route &amp; chart altitude minimums</h3><span class="legs-legend"><b class="legs-start">${p.startMode === 'short' ? 'Short final start 2 NM' : 'Full procedure start'}</b> · North-up route chart · ≥ published chart minimum · — no published restriction · vectors are simulator joins</span></div>` +
-      `<div class="legs-chart-scroll">${EHEHApproaches.renderRoutePreview(p.runway, p.variant, p.transition)}</div>`;
+      `<div class="legs-chart-scroll">${EHEHApproaches.renderRoutePreview(p.runway, p.variant, p.transition, { width, layout })}</div>`;
+  }
+
+  function syncApproachChartLayout() {
+    const dlg = document.getElementById('approachDialog');
+    if (!dlg || !dlg.open || !draftApproach) return;
+    const host = document.getElementById('approachLegs');
+    if (!host) return;
+    const width = Math.round(host.clientWidth);
+    if (!width) return;
+    const layout = width < 620 ? 'compact' : 'wide';
+    if (width === approachChartWidth && host.dataset.chartLayout === layout) return;
+    renderApproachLegsPreview(draftApproach);
   }
 
   function draftWeatherPreview(p) {
@@ -3520,8 +3539,8 @@
     if (va) va.value = draftApproach.variant;
     if (st) st.value = draftApproach.startMode;
     populateTransitions(draftApproach.transition);
-    draftWeatherPreview(draftApproach);
     openTrainerDialog(dlg);
+    draftWeatherPreview(draftApproach);
   }
 
   function rerollDraftWeather() {
@@ -3574,6 +3593,19 @@
     const appDlg = document.getElementById('approachDialog');
     const plateDlg = document.getElementById('plateDialog');
     [appDlg, plateDlg].forEach(setupDialog);
+    const scheduleApproachChartSync = () => {
+      if (approachChartRaf) return;
+      approachChartRaf = requestAnimationFrame(() => {
+        approachChartRaf = 0;
+        syncApproachChartLayout();
+      });
+    };
+    window.addEventListener('resize', scheduleApproachChartSync);
+    window.addEventListener('orientationchange', scheduleApproachChartSync);
+    const approachLegsHost = document.getElementById('approachLegs');
+    if (approachLegsHost && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(scheduleApproachChartSync).observe(approachLegsHost);
+    }
     const btn = document.getElementById('approachBtn');
     if (btn) btn.addEventListener('click', openApproachDialog);
     const plateBtn = document.getElementById('plateBtn');
