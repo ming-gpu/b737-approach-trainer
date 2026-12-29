@@ -490,7 +490,7 @@
   let zoomedDisplay = null;
 
   /* ------------------------------------------------------------------------
-     Sound engine: 737 audio files with WebAudio synth fallback
+     Sound engine: decoded Web Audio graph over HTTP(S), HTML Audio fallback
      ------------------------------------------------------------------------ */
   const SOUND_BASE = 'assets/sounds/';
   const SOUND_LOOPS = {
@@ -502,342 +502,987 @@
     flaps: 'flaps.mp3',
     reverser: 'reverser.mp3'
   };
-  const SOUND_SAMPLES = {
-    click: { file: 'click.wav', volume: 0.45, pool: 4 },
-    toggle: { file: 'toggle.wav', volume: 0.5, pool: 3 },
-    lever: { file: 'lever.wav', volume: 0.55, pool: 3 },
-    starter: { file: 'starter.mp3', volume: 0.5, pool: 2 },
-    gearLock: { file: 'gear-lock.wav', volume: 0.55, pool: 3 },
-    chimeItem: { file: 'chime-item.mp3', volume: 0.5, pool: 2 },
-    chimeComplete: { file: 'chime-complete.mp3', volume: 0.55, pool: 2 },
-    warning: { file: 'warning.wav', volume: 0.42, pool: 3 },
-    apDisconnect: { file: 'ap-disconnect.mp3', volume: 0.5, pool: 2 },
-    altAlert: { file: 'alt-alert.mp3', volume: 0.55, pool: 2 },
-    minimums: { file: 'minimums.mp3', volume: 0.65, pool: 2 },
-    touchdown: { file: 'touchdown.mp3', volume: 0.55, pool: 2 }
+  // Match perceived levels, not peaks. The gear lock is 13 LU louder than
+  // the spoken minimums clip before mixing. Leave room for concurrent cues.
+  const SOUND_GAINS = {
+    ambience: 0.19, engineLow: 0.21, engineHigh: 0.23, wind: 0.06, rumble: 0.31,
+    flaps: 0.20, reverser: 0.32, gearMotor: 0.20,
+    click: 0.52, toggle: 0.36, lever: 0.32, starter: 0.12, gearLock: 0.12,
+    flapStop: 0.06, chimeItem: 0.13, chimeComplete: 0.13, warning: 0.14,
+    apDisconnect: 0.21, altAlert: 0.23, minimums: 0.78, touchdown: 0.32
   };
+  const SOUND_SAMPLES = {
+    click: { file: 'click.wav', limit: 5 },
+    toggle: { file: 'toggle.wav', limit: 4 },
+    lever: { file: 'lever.wav', limit: 4 },
+    starter: { file: 'starter.mp3', limit: 2 },
+    gearLock: { file: 'gear-lock.wav', limit: 3 },
+    flapStop: { file: 'lever.wav', limit: 2 },
+    chimeItem: { file: 'chime-item.mp3', limit: 2 },
+    chimeComplete: { file: 'chime-complete.mp3', limit: 2 },
+    warning: { file: 'warning.wav', limit: 2 },
+    apDisconnect: { file: 'ap-disconnect.mp3', limit: 2 },
+    altAlert: { file: 'alt-alert.mp3', limit: 2 },
+    minimums: { file: 'minimums.mp3', limit: 2 },
+    touchdown: { file: 'touchdown.mp3', limit: 2 }
+  };
+  const SOUND_LOOP_FILES = {};
+  Object.keys(SOUND_LOOPS).forEach((name) => { SOUND_LOOP_FILES[SOUND_LOOPS[name]] = name; });
+  const SOUND_FILES = Array.from(new Set(Object.values(SOUND_LOOPS).concat(
+    Object.values(SOUND_SAMPLES).map((def) => def.file), ['gear-motor.mp3']
+  )));
+  const SOUND_COOLDOWNS = {
+    chimeItem: 200, chimeComplete: 800, warning: 300, apDisconnect: 400,
+    altAlert: 1200, minimums: 1000, touchdown: 500, starter: 500
+  };
+  const soundNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
   const sound = {
-    ctx: null, master: null, muted: false,
-    audioStarted: false,
-    loops: null,
-    gearMotor: null,
-    _loopVol: null,
-    _pools: null,
-    _poolIdx: null,
-    _preloaded: false,
-    _audioReady: false,
-    _gearMotorVol: 0,
-    _prevGearTransit: false,
-    _gearTransitLatched: false,
-    _lastAltAlert: -1e9,
-    ensure() {
-      let hasCtx = false;
+    ctx: null, bus: null, sfx: null,
+    muted: false, audioStarted: false, _paused: false, _visible: true,
+    _mode: 'html', _preloaded: false, _ctxFailed: false,
+    _AudioCtor: null, _resumePending: false, _resumeAt: 0, _resumeRetryAt: 0,
+    _suspendPending: false, _ctxGen: 0, _resumeOnShow: false,
+    _raw: null, _buffers: null, _decoding: null, _loopNodes: null,
+    _loopVol: null, _loopRate: null, _loopGainSet: null, _loopRateSet: null,
+    _voices: null, _synth: null, _gearVoice: null, _gearMotorVol: 0,
+    _gearMotorEnded: false,
+    _htmlReady: false, _htmlLoops: null, _htmlGear: null, _htmlPools: null, _htmlIdx: null,
+    _htmlLoopRetryAt: 0, _htmlGearRetryAt: 0, _sfxOn: false,
+    _lastPlay: null,
+
+    _ensureContext() {
+      if (this.ctx && this.ctx.state !== 'closed') return this.ctx;
       if (this.ctx) {
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-        hasCtx = true;
-      } else {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) {
-          try {
-            this.ctx = new AC();
-            this.master = this.ctx.createGain();
-            this.master.gain.value = 0.55;
-            this.master.connect(this.ctx.destination);
-            if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-            hasCtx = true;
-          } catch (err) { this.ctx = null; this.master = null; }
+        this._gearVoice = null;
+        this._resumePending = this._suspendPending = false;
+        this._ctxGen++;
+      }
+      if (this._ctxFailed || !this._AudioCtor) return null;
+      try {
+        const ctx = new this._AudioCtor();
+        const bus = ctx.createGain();
+        bus.gain.value = 1;
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -14;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 2.5;
+        compressor.attack.value = 0.01;
+        compressor.release.value = 0.25;
+        const master = ctx.createGain();
+        master.gain.value = 0.9;
+        const sfx = ctx.createGain();
+        sfx.gain.value = 0;
+        bus.connect(compressor);
+        compressor.connect(master);
+        master.connect(ctx.destination);
+        sfx.connect(bus);
+        this.ctx = ctx;
+        this.bus = bus;
+        this.sfx = sfx;
+        this._loopNodes = {};
+        this._voices = [];
+        this._synth = new Set();
+        this._loopGainSet = {};
+        this._loopRateSet = {};
+        this._sfxOn = false;
+        return ctx;
+      } catch (err) {
+        this.ctx = null; this.bus = null; this.sfx = null;
+        this._ctxFailed = true;
+        return null;
+      }
+    },
+
+    _setSfx(on) {
+      if (!this.sfx || !this.ctx) return;
+      if (this._sfxOn === on) return;
+      this._sfxOn = on;
+      const t = this.ctx.currentTime;
+      try {
+        this.sfx.gain.cancelScheduledValues(t);
+        if (on) this.sfx.gain.setTargetAtTime(1, t, 0.008);
+        else this.sfx.gain.setValueAtTime(0, t);
+      } catch (err) {}
+    },
+
+    _resumeContext(force) {
+      const ctx = this.ctx;
+      if (!ctx || ctx.state === 'closed' || !this._visible || this.muted) return;
+      const now = soundNow();
+      if (ctx.state === 'running' && !this._suspendPending) {
+        this._resumePending = false;
+        return;
+      }
+      if (!force && (now < this._resumeRetryAt || (this._resumePending && now - this._resumeAt < 1200))) return;
+      const gen = ++this._ctxGen;
+      this._resumePending = true;
+      this._resumeAt = now;
+      this._suspendPending = false;
+      let p = null;
+      try { p = ctx.resume(); } catch (err) {
+        this._resumePending = false;
+        this._resumeRetryAt = now + 1500;
+        return;
+      }
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (this._ctxGen !== gen) return;
+          this._resumePending = false;
+          if (!this._visible || this.muted) this._suspendContext();
+        }, () => {
+          if (this._ctxGen !== gen) return;
+          this._resumePending = false;
+          this._resumeRetryAt = soundNow() + 1500;
+        });
+      } else this._resumePending = false;
+    },
+
+    _suspendContext() {
+      const ctx = this.ctx;
+      if (!ctx || ctx.state === 'closed') return;
+      const gen = ++this._ctxGen;
+      this._resumePending = false;
+      this._suspendPending = true;
+      let p = null;
+      try { p = ctx.suspend(); } catch (err) { this._suspendPending = false; return; }
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (this._ctxGen !== gen) return;
+          this._suspendPending = false;
+          if (this._visible && !this.muted) this._resumeContext();
+        }, () => {
+          if (this._ctxGen === gen) this._suspendPending = false;
+        });
+      } else this._suspendPending = false;
+    },
+
+    ensure(fromGesture) {
+      const ctx = this._ensureContext();
+      if (ctx) {
+        if (this._visible && !this.muted) this._resumeContext(!!fromGesture);
+        if (this._mode === 'webaudio') this._ensureBuffers();
+      } else if (this._mode === 'webaudio' && this._ctxFailed) {
+        this._mode = 'html';
+        this._initHtml();
+      }
+      if (!this.muted && this._visible) {
+        if (!this._paused) {
+          this.audioStarted = true;
+          if (this._mode === 'webaudio') this._startWebLoops(); else this._startLoops(fromGesture);
+          this._setSfx(true);
+        } else {
+          this._setSfx(false);
         }
       }
-      if (!this.muted && this._audioReady) {
-        this.audioStarted = true;
-        this._startLoops();
-      }
-      return hasCtx;
+      return !!ctx;
     },
-    _makeAudio(file, loop) {
-      if (typeof Audio === 'undefined') return null;
+
+    _startWebLoops() {
+      if (this._mode !== 'webaudio' || !this._loopNodes) return;
+      Object.keys(SOUND_LOOPS).forEach((name) => this._ensureLoopNode(name));
+    },
+
+    _ensureLoopNode(name) {
+      if (this._mode !== 'webaudio' || !this.ctx || !this.bus || !this._loopNodes || this._loopNodes[name]) return;
+      const buf = this._buffers && this._buffers[SOUND_LOOPS[name]];
+      if (!buf) return;
+      try {
+        const source = this.ctx.createBufferSource();
+        source.buffer = buf;
+        source.loop = true;
+        source.loopStart = 0;
+        source.loopEnd = buf.duration;
+        const gain = this.ctx.createGain();
+        // A slow decode can complete after the flight mix has already risen.
+        gain.gain.value = 0;
+        source.playbackRate.value = this._loopRate[name];
+        source.connect(gain);
+        gain.connect(this.bus);
+        source.start(0);
+        this._loopNodes[name] = { source, gain };
+        this._loopGainSet[name] = 0;
+        this._loopRateSet[name] = this._loopRate[name];
+      } catch (err) {}
+    },
+
+    _fetchRaw(file) {
+      if (this._mode !== 'webaudio' || !this._raw) return;
+      let entry = this._raw[file];
+      if (!entry) entry = this._raw[file] = { state: 'idle', data: null, attempts: 0, retryAt: 0 };
+      if (entry.state === 'loading' || entry.state === 'ready' || entry.attempts >= 3) return;
+      entry.state = 'loading';
+      entry.attempts += 1;
+      let p = null;
+      try { p = fetch(SOUND_BASE + file); } catch (err) {
+        entry.state = 'failed';
+        entry.retryAt = soundNow() + Math.min(8000, 1500 * Math.pow(2, entry.attempts));
+        return;
+      }
+      p.then((res) => {
+        if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
+        return res.arrayBuffer();
+      }).then((data) => {
+        entry.state = 'ready';
+        entry.data = data;
+        if (this.ctx) this._decodeFile(file);
+      }, () => {
+        entry.state = 'failed';
+        entry.data = null;
+        entry.retryAt = soundNow() + Math.min(8000, 1500 * Math.pow(2, entry.attempts));
+      });
+    },
+
+    _decodeFile(file) {
+      if (this._mode !== 'webaudio' || !this.ctx || !this._buffers || this._buffers[file] || this._decoding[file]) return;
+      const entry = this._raw && this._raw[file];
+      if (!entry || entry.state !== 'ready' || !entry.data) return;
+      this._decoding[file] = true;
+      let p = null;
+      try { p = this.ctx.decodeAudioData(entry.data.slice(0)); } catch (err) { p = null; }
+      if (!p || typeof p.then !== 'function') {
+        this._decoding[file] = false;
+        entry.state = 'failed';
+        entry.data = null;
+        entry.attempts = 3;
+        return;
+      }
+      p.then((buf) => {
+        this._decoding[file] = false;
+        if (!buf || !this.ctx) return;
+        this._buffers[file] = buf;
+        entry.data = null;
+        const loopName = SOUND_LOOP_FILES[file];
+        if (loopName) this._ensureLoopNode(loopName);
+      }, () => {
+        this._decoding[file] = false;
+        entry.state = 'failed';
+        entry.data = null;
+        entry.attempts = 3;
+      });
+    },
+
+    _ensureBuffers() {
+      if (this._mode !== 'webaudio' || !this.ctx || !this._raw) return;
+      const now = soundNow();
+      SOUND_FILES.forEach((file) => {
+        if (this._buffers[file] || this._decoding[file]) return;
+        const entry = this._raw[file];
+        if (entry && entry.state === 'ready') { this._decodeFile(file); return; }
+        if (!entry || entry.state === 'idle') { this._fetchRaw(file); return; }
+        if (entry.state === 'failed' && entry.attempts < 3 && now >= entry.retryAt) this._fetchRaw(file);
+      });
+    },
+
+    _initHtml() {
+      if (this._htmlReady) return;
+      this._htmlReady = true;
+      if (typeof Audio === 'undefined') return;
+      this._htmlLoops = {};
+      this._htmlPools = {};
+      this._htmlIdx = {};
+      Object.keys(SOUND_LOOPS).forEach((name) => {
+        const a = this._makeHtmlAudio(SOUND_LOOPS[name], true);
+        if (!a) return;
+        a.volume = 0;
+        this._htmlLoops[name] = a;
+      });
+      this._htmlGear = this._makeHtmlAudio('gear-motor.mp3', false);
+      if (this._htmlGear) {
+        this._htmlGear.volume = 0;
+        this._htmlGear.addEventListener('ended', () => { this._gearMotorEnded = true; });
+      }
+      Object.keys(SOUND_SAMPLES).forEach((name) => {
+        const def = SOUND_SAMPLES[name];
+        const pool = [];
+        for (let i = 0; i < (def.limit || 3); i++) {
+          const a = this._makeHtmlAudio(def.file, false);
+          if (!a) continue;
+          a.volume = 0;
+          pool.push(a);
+        }
+        if (pool.length) this._htmlPools[name] = pool;
+        this._htmlIdx[name] = 0;
+      });
+    },
+
+    _makeHtmlAudio(file, loop) {
       try {
         const a = new Audio();
         a.preload = 'auto';
         a.loop = !!loop;
+        this._htmlPitch(a);
         a.src = SOUND_BASE + file;
+        a.addEventListener('error', () => {}, { once: true });
         if (typeof a.load === 'function') a.load();
         return a;
       } catch (err) { return null; }
     },
-    _playEl(a) {
-      if (!a || this.muted) return false;
+
+    _htmlPitch(a) {
       try {
+        a.preservesPitch = false;
+        a.webkitPreservesPitch = false;
+        a.mozPreservesPitch = false;
+      } catch (err) {}
+    },
+
+    _startLoops(force) {
+      if (!this._htmlLoops || !this.audioStarted || this.muted || !this._visible || this._paused) return;
+      const now = soundNow();
+      if (!force && now < this._htmlLoopRetryAt) return;
+      let blocked = false;
+      Object.keys(this._htmlLoops).forEach((name) => {
+        const a = this._htmlLoops[name];
+        if (!a || !a.paused) return;
+        let p = null;
+        try { p = a.play(); } catch (err) { blocked = true; return; }
+        if (p && typeof p.then === 'function') {
+          p.then(() => { this._htmlLoopRetryAt = 0; }, () => {
+            blocked = true;
+            this._htmlLoopRetryAt = soundNow() + 1500;
+          });
+        }
+      });
+      if (blocked) this._htmlLoopRetryAt = now + 1500;
+    },
+
+    preload() {
+      if (this._preloaded) return;
+      this._preloaded = true;
+      this._visible = !(typeof document !== 'undefined' && document.hidden);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          const visible = !document.hidden;
+          if (visible === this._visible) return;
+          if (!visible) {
+            this._resumeOnShow = this.audioStarted && !this.muted;
+            this._visible = false;
+            this._quietAll(true);
+          } else {
+            this._visible = true;
+            this.audioStarted = false;
+            const restore = this._resumeOnShow && !this.muted;
+            this._resumeOnShow = false;
+            if (restore) {
+              this.audioStarted = true;
+              if (this._mode === 'webaudio') this._startWebLoops(); else this._startLoops(true);
+              this._setSfx(!this._paused);
+              this._resumeContext();
+            }
+          }
+        });
+      }
+      this._lastPlay = {};
+      this._loopVol = {};
+      this._loopRate = {};
+      Object.keys(SOUND_LOOPS).forEach((name) => {
+        this._loopVol[name] = 0;
+        this._loopRate[name] = 1;
+      });
+      this._AudioCtor = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
+      const canFetch = typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
+      if (canFetch && this._AudioCtor) {
+        this._mode = 'webaudio';
+        this._raw = {};
+        this._buffers = {};
+        this._decoding = {};
+        this._loopNodes = {};
+        this._voices = [];
+        this._synth = new Set();
+        this._loopGainSet = {};
+        this._loopRateSet = {};
+        SOUND_FILES.forEach((file) => this._fetchRaw(file));
+      } else {
+        this._mode = 'html';
+        this._initHtml();
+      }
+    },
+
+    _playBuffer(file, gain, rate, limit, tag) {
+      if (!this.ctx || !this.bus || !this._buffers) return false;
+      const buf = this._buffers[file];
+      if (!buf) return false;
+      const same = this._voices.filter((v) => v.tag === tag);
+      if (same.length >= limit) this._stopVoice(same[0]);
+      if (this._voices.length >= 24) this._stopVoice(this._voices[0]);
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = rate;
+        const g = this.ctx.createGain();
+        const now = this.ctx.currentTime;
+        const dur = Math.max(0.02, buf.duration / rate);
+        const attack = Math.min(0.004, dur / 4);
+        const release = Math.min(0.012, dur / 4);
+        const level = Math.max(0.0001, gain);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(level, now + attack);
+        g.gain.setValueAtTime(level, now + Math.max(attack, dur - release));
+        g.gain.linearRampToValueAtTime(0.0001, now + dur);
+        src.connect(g);
+        g.connect(this.bus);
+        const voice = { src, gain: g, tag, stopped: false };
+        this._voices.push(voice);
+        src.onended = () => {
+          this._removeVoice(voice);
+          try { g.disconnect(); } catch (err) {}
+        };
+        try { src.start(now); } catch (err) {
+          this._removeVoice(voice);
+          try { g.disconnect(); } catch (e) {}
+          return false;
+        }
+        return true;
+      } catch (err) { return false; }
+    },
+
+    _removeVoice(v) {
+      const i = this._voices ? this._voices.indexOf(v) : -1;
+      if (i >= 0) this._voices.splice(i, 1);
+    },
+
+    _stopVoice(v, immediate) {
+      if (!v || v.stopped) return;
+      v.stopped = true;
+      this._removeVoice(v);
+      const now = this.ctx ? this.ctx.currentTime : 0;
+      try {
+        if (v.gain) {
+          v.gain.gain.cancelScheduledValues(now);
+          if (immediate) v.gain.gain.setValueAtTime(0, now);
+          else v.gain.gain.setTargetAtTime(0.0001, now, 0.008);
+        }
+        v.src.stop(immediate ? now : now + 0.03);
+        if (immediate) v.src.disconnect();
+      } catch (err) {}
+    },
+
+    _stopVoices(exceptTag, immediate) {
+      if (!this._voices) return;
+      this._voices.slice().forEach((v) => {
+        if (!exceptTag || v.tag !== exceptTag) this._stopVoice(v, immediate);
+      });
+    },
+
+    _trackSynth(src) {
+      if (!this._synth) this._synth = new Set();
+      this._synth.add(src);
+      src.onended = () => { if (this._synth) this._synth.delete(src); };
+    },
+
+    _killSynth() {
+      if (!this._synth) return;
+      this._synth.forEach((src) => {
+        src.onended = null;
+        try { src.stop(0); } catch (err) {}
+        try { src.disconnect(); } catch (err) {}
+      });
+      this._synth.clear();
+    },
+
+    _playHtmlSample(name, gain, rate) {
+      const pool = this._htmlPools && this._htmlPools[name];
+      if (!pool || !pool.length) return false;
+      const start = this._htmlIdx[name] || 0;
+      let a = null;
+      for (let i = 0; i < pool.length; i++) {
+        const c = pool[(start + i) % pool.length];
+        if (c && c.paused) {
+          a = c;
+          this._htmlIdx[name] = (start + i + 1) % pool.length;
+          break;
+        }
+      }
+      if (!a) {
+        a = pool[start % pool.length];
+        this._htmlIdx[name] = (start + 1) % pool.length;
+      }
+      if (!a) return false;
+      this._htmlPitch(a);
+      try {
+        if (!a.paused) a.pause();
+        if (a.currentTime !== 0) a.currentTime = 0;
+        a.volume = clamp(gain, 0, 1);
+        a.playbackRate = rate;
         const p = a.play();
         if (p && typeof p.catch === 'function') p.catch(() => {});
         return true;
       } catch (err) { return false; }
     },
-    preload() {
-      if (this._preloaded) return;
-      this._preloaded = true;
-      if (typeof Audio === 'undefined') return;
-      this._audioReady = true;
-      this.loops = {};
-      this._loopVol = {};
-      Object.keys(SOUND_LOOPS).forEach((name) => {
-        const a = this._makeAudio(SOUND_LOOPS[name], true);
-        if (!a) return;
-        a.volume = 0;
-        this.loops[name] = a;
-        this._loopVol[name] = 0;
-      });
-      this.gearMotor = this._makeAudio('gear-motor.mp3', false);
-      if (this.gearMotor) this.gearMotor.volume = 0;
-      this._pools = {};
-      this._poolIdx = {};
-      Object.keys(SOUND_SAMPLES).forEach((name) => {
-        const def = SOUND_SAMPLES[name];
-        const pool = [];
-        for (let i = 0; i < def.pool; i++) {
-          const a = this._makeAudio(def.file, false);
-          if (!a) continue;
-          a.volume = def.volume;
-          pool.push(a);
-        }
-        if (pool.length) this._pools[name] = pool;
-        this._poolIdx[name] = 0;
-      });
-    },
-    _startLoops() {
-      if (!this._audioReady || !this.loops || this.muted || !this.audioStarted) return;
-      Object.keys(this.loops).forEach((name) => {
-        const a = this.loops[name];
-        if (a && a.paused) this._playEl(a);
-      });
-    },
-    playSample(name) {
-      if (this.muted) return false;
-      this.ensure();
+
+    playSample(name, opts) {
+      if (this.muted || this._paused || !this._visible) return false;
       const def = SOUND_SAMPLES[name];
-      const pool = this._pools && this._pools[name];
-      if (!def || !pool || !pool.length) return false;
-      const idx = (this._poolIdx[name] || 0) % pool.length;
-      this._poolIdx[name] = (idx + 1) % pool.length;
-      const a = pool[idx];
-      try { a.pause(); a.currentTime = 0; } catch (err) {}
-      try { a.volume = def.volume; } catch (err) {}
-      return this._playEl(a);
+      if (!def) return false;
+      const now = soundNow();
+      if (!this._lastPlay) this._lastPlay = {};
+      const last = this._lastPlay[name];
+      const minGap = Math.max(30, SOUND_COOLDOWNS[name] || 0);
+      if (last != null && now - last < minGap) return true;
+      this._lastPlay[name] = now;
+      this.ensure();
+      const gain = clamp(Number(opts && opts.gain != null ? opts.gain : SOUND_GAINS[name]) || 0, 0, 1);
+      const rate = clamp(Number(opts && opts.rate) || 1, 0.5, 2);
+      if (gain <= 0) return false;
+      if (this._mode === 'webaudio') {
+        const played = this._playBuffer(def.file, gain, rate, def.limit || 3, name);
+        if (!played) this._ensureBuffers();
+        return played;
+      }
+      return this._playHtmlSample(name, gain, rate);
     },
-    silence() {
-      this.audioStarted = false;
-      if (this.loops) {
-        Object.keys(this.loops).forEach((name) => {
-          const a = this.loops[name];
-          if (!a) return;
-          try { a.volume = 0; a.pause(); a.currentTime = 0; } catch (err) {}
+
+    _stopHtmlSamples() {
+      if (!this._htmlPools) return;
+      Object.keys(this._htmlPools).forEach((name) => {
+        this._htmlPools[name].forEach((a) => {
+          try {
+            if (!a.paused) a.pause();
+            if (a.currentTime !== 0) a.currentTime = 0;
+            if (a.volume !== 0) a.volume = 0;
+          } catch (err) {}
+        });
+      });
+    },
+
+    _zeroLoops() {
+      if (this.ctx && this._loopNodes) {
+        const now = this.ctx.currentTime;
+        Object.keys(this._loopNodes).forEach((name) => {
+          const node = this._loopNodes[name];
+          try {
+            node.gain.gain.cancelScheduledValues(now);
+            node.gain.gain.setValueAtTime(0, now);
+          } catch (err) {}
           this._loopVol[name] = 0;
+          this._loopGainSet[name] = 0;
         });
       }
-      if (this.gearMotor) {
-        try { this.gearMotor.volume = 0; this.gearMotor.pause(); this.gearMotor.currentTime = 0; } catch (err) {}
-      }
-      this._gearMotorVol = 0;
-      if (this._pools) {
-        Object.keys(this._pools).forEach((name) => {
-          this._pools[name].forEach((a) => {
-            try { a.volume = 0; a.pause(); a.currentTime = 0; } catch (err) {}
-          });
+      if (this._loopVol) Object.keys(this._loopVol).forEach((name) => { this._loopVol[name] = 0; });
+      if (this._htmlLoops) {
+        Object.keys(this._htmlLoops).forEach((name) => {
+          const a = this._htmlLoops[name];
+          if (!a) return;
+          try {
+            if (!a.paused) a.pause();
+            if (a.currentTime !== 0) a.currentTime = 0;
+            if (a.volume !== 0) a.volume = 0;
+          } catch (err) {}
         });
       }
-      this._prevGearTransit = false;
-      this._gearTransitLatched = false;
     },
+
+    _silenceAll(suspend) {
+      this._killSynth();
+      this._setSfx(false);
+      this._stopVoices(null, true);
+      this._stopGearVoice(true);
+      this._gearMotorVol = 0;
+      this._zeroLoops();
+      const g = this._htmlGear;
+      if (g) {
+        try {
+          if (!g.paused) g.pause();
+          if (g.currentTime !== 0) g.currentTime = 0;
+          if (g.volume !== 0) g.volume = 0;
+        } catch (err) {}
+      }
+      this._stopHtmlSamples();
+      if (suspend) this._suspendContext();
+    },
+
+    setPaused(next) {
+      const paused = !!next;
+      if (this._paused === paused) return;
+      this._paused = paused;
+      if (paused) {
+        this._silenceAll(false);
+      } else if (this.audioStarted && !this.muted && this._visible) {
+        if (this._mode === 'webaudio') this._startWebLoops(); else this._startLoops(true);
+        this._setSfx(true);
+        this._resumeContext();
+      }
+    },
+
+    _quietAll(suspend) {
+      this.audioStarted = false;
+      this._silenceAll(suspend);
+    },
+
+    silence() {
+      this._quietAll(false);
+    },
+
+    _startGearVoice() {
+      if (this._gearVoice || this._mode !== 'webaudio' || !this.ctx || !this.bus || !this._buffers) return false;
+      const buf = this._buffers['gear-motor.mp3'];
+      if (!buf) return false;
+      try {
+        const source = this.ctx.createBufferSource();
+        source.buffer = buf;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(gain);
+        gain.connect(this.bus);
+        const v = { source, gain };
+        source.onended = () => {
+          if (this._gearVoice === v) {
+            this._gearVoice = null;
+            this._gearMotorEnded = true;
+          }
+          try { gain.disconnect(); } catch (err) {}
+        };
+        source.start();
+        this._gearVoice = v;
+        this._gearMotorVol = 0;
+        return true;
+      } catch (err) { return false; }
+    },
+
+    _stopGearVoice(immediate) {
+      this._gearMotorEnded = false;
+      if (!this._gearVoice) return;
+      const v = this._gearVoice;
+      this._gearVoice = null;
+      const now = this.ctx ? this.ctx.currentTime : 0;
+      try {
+        v.gain.gain.cancelScheduledValues(now);
+        if (immediate) v.gain.gain.setValueAtTime(0, now);
+        else v.gain.gain.setTargetAtTime(0, now, 0.01);
+        v.source.stop(immediate ? now : now + 0.04);
+        if (immediate) v.source.disconnect();
+      } catch (err) {}
+    },
+
     _restartGearMotor() {
-      const a = this.gearMotor;
-      if (!a || this.muted) return;
-      try { a.pause(); a.currentTime = 0; } catch (err) {}
-      try { a.volume = 0; } catch (err) {}
+      if (this.muted) return;
+      if (this._mode === 'webaudio') {
+        this._stopGearVoice(false);
+        this._gearMotorEnded = false;
+        this._startGearVoice();
+        this._gearMotorVol = 0;
+        return;
+      }
+      const a = this._htmlGear;
+      if (!a) return;
+      this._gearMotorEnded = false;
+      this._htmlPitch(a);
+      try {
+        if (!a.paused) a.pause();
+        if (a.currentTime !== 0) a.currentTime = 0;
+        a.volume = 0;
+        a.playbackRate = 1;
+      } catch (err) {}
       this._gearMotorVol = 0;
-      this._playEl(a);
+      if (this._visible && this.audioStarted && !this._paused) {
+        try {
+          const p = a.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => { this._htmlGearRetryAt = soundNow() + 1500; });
+          }
+        } catch (err) { this._htmlGearRetryAt = soundNow() + 1500; }
+      }
     },
+
     update(dtSeconds, info) {
-      if (!this._audioReady) return;
+      if (!this._preloaded) return;
       const dt = Math.max(0, Math.min(0.25, Number(dtSeconds) || 0));
       const sim = info && info.sim ? info.sim : null;
       const paused = !!(info && info.paused);
+      if (paused !== this._paused) this.setPaused(paused);
       const flapMoving = !!(info && info.flapMoving);
       const gearTransit = !!(info && info.gearTransit);
       const flaps = clamp(Number(info && info.flaps) || 0, 0, 40);
       const gearNorm = clamp(Number(info && info.gear) || 0, 0, 1);
       const speedbrake = !!(info && info.speedbrake);
       const flapNorm = clamp(flaps / 40, 0, 1);
-      const active = this.audioStarted && !this.muted && !paused;
+      const active = this.audioStarted && !this.muted && !paused && this._visible;
       const ias = sim ? Math.max(0, Number(sim.ias) || 0) : 0;
       const n1 = sim ? Math.max(0, Number(sim.n1) || 0) : 0;
       const gs = sim ? Math.max(0, Number(sim.groundSpeed) || 0) : 0;
       const onGround = !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
-      const lowWeight = clamp((62 - n1) / 20, 0, 1);
-      const highWeight = clamp((n1 - 44) / 20, 0, 1);
+      const n1Mix = clamp((n1 - 42) / 22, 0, 1);
+      const lowWeight = Math.cos(n1Mix * Math.PI / 2);
+      const highWeight = Math.sin(n1Mix * Math.PI / 2);
       const rev = sim ? clamp(Number(sim.reverser) || 0, 0, 1) : 0;
-      const windBase = clamp((ias - 90) / 170, 0, 1) * 0.28;
+      const revN1 = clamp((n1 - 24) / 52, 0, 1);
+      const windBase = SOUND_GAINS.wind * clamp(ias / 60, 0, 1) + 0.20 * clamp((ias - 60) / 200, 0, 1);
       const windConfig = 1 + 0.14 * gearNorm + 0.22 * flapNorm + 0.30 * (speedbrake ? 1 : 0);
-      const windRate = clamp(0.92 + ias / 1500 + 0.03 * flapNorm + 0.05 * (speedbrake ? 1 : 0) - 0.02 * gearNorm, 0.88, 1.08);
+      const engineRate = clamp(0.82 + ((n1 - 30) / 70) * 0.38, 0.82, 1.2);
       const targets = {
-        ambience: active ? 0.34 + 0.08 * clamp(ias / 300, 0, 1) : 0,
-        engineLow: active && sim ? lowWeight * 0.30 : 0,
-        engineHigh: active && sim ? highWeight * 0.32 : 0,
-        wind: active ? clamp(windBase * windConfig, 0, 0.42) : 0,
-        rumble: active && onGround ? clamp(gs / 120, 0, 1) * 0.48 : 0,
-        flaps: active && flapMoving ? 0.38 : 0,
-        reverser: active && sim && sim.phase !== 'air' ? 0.50 * rev * (0.35 + 0.65 * clamp(gs / 120, 0, 1)) : 0
+        ambience: active ? SOUND_GAINS.ambience : 0,
+        engineLow: active && sim ? lowWeight * SOUND_GAINS.engineLow : 0,
+        engineHigh: active && sim ? highWeight * SOUND_GAINS.engineHigh : 0,
+        wind: active ? Math.min(windBase * windConfig, 0.32) : 0,
+        rumble: active && onGround ? clamp(gs / 120, 0, 1) * SOUND_GAINS.rumble : 0,
+        flaps: active && flapMoving ? SOUND_GAINS.flaps : 0,
+        reverser: active && sim && sim.phase !== 'air'
+          ? SOUND_GAINS.reverser * rev * (0.35 + 0.65 * clamp(gs / 120, 0, 1)) * (0.55 + 0.45 * revN1) : 0
       };
-      if (this.loops) {
-        const k = 1 - Math.exp(-dt / (active ? 0.28 : 0.06));
-        Object.keys(targets).forEach((name) => {
-          const a = this.loops[name];
+      const rates = {
+        ambience: 1,
+        engineLow: engineRate,
+        engineHigh: engineRate,
+        wind: clamp(0.92 + ias / 1500 + 0.03 * flapNorm + 0.05 * (speedbrake ? 1 : 0) - 0.02 * gearNorm, 0.88, 1.08),
+        rumble: clamp(0.78 + 0.42 * clamp(gs / 150, 0, 1), 0.78, 1.2),
+        flaps: 1,
+        reverser: clamp(0.90 + 0.10 * rev + 0.10 * revN1, 0.88, 1.08)
+      };
+      const k = 1 - Math.exp(-dt / (active ? 0.28 : 0.06));
+      const kr = 1 - Math.exp(-dt / 0.35);
+      const now = this.ctx ? this.ctx.currentTime : 0;
+      const forceZero = !active;
+      Object.keys(targets).forEach((name) => {
+        const target = targets[name];
+        const cur = this._loopVol[name] || 0;
+        const raw = forceZero ? 0 : cur + (target - cur) * k;
+        const next = target < 0.0005 && raw < 0.0005 ? 0 : raw;
+        const curRate = this._loopRate[name] || 1;
+        const nextRate = curRate + (rates[name] - curRate) * kr;
+        this._loopVol[name] = next;
+        this._loopRate[name] = nextRate;
+        if (this._mode === 'webaudio') {
+          const node = this._loopNodes && this._loopNodes[name];
+          if (!node) return;
+          if (next === 0) {
+            if ((this._loopGainSet[name] || 0) !== 0) {
+              try {
+                node.gain.gain.cancelScheduledValues(now);
+                node.gain.gain.setValueAtTime(0, now);
+              } catch (err) {}
+              this._loopGainSet[name] = 0;
+            }
+          } else if (Math.abs((this._loopGainSet[name] || 0) - next) > 0.0008) {
+            try { node.gain.gain.setTargetAtTime(next, now, 0.02); } catch (err) {}
+            this._loopGainSet[name] = next;
+          }
+          if (Math.abs((this._loopRateSet[name] || 1) - nextRate) > 0.004) {
+            try { node.source.playbackRate.setTargetAtTime(nextRate, now, 0.04); } catch (err) {}
+            this._loopRateSet[name] = nextRate;
+          }
+        } else {
+          const a = this._htmlLoops && this._htmlLoops[name];
           if (!a) return;
-          const cur = this._loopVol[name] || 0;
-          const next = cur + (targets[name] - cur) * k;
-          this._loopVol[name] = next;
-          if (Math.abs(a.volume - next) > 0.002) {
+          if (next === 0) {
+            if (a.volume !== 0) { try { a.volume = 0; } catch (err) {} }
+          } else if (Math.abs(a.volume - next) > 0.002) {
             try { a.volume = clamp(next, 0, 1); } catch (err) {}
           }
-        });
-        if (sim) {
-          const engineRate = Math.max(0.5, clamp(0.82 + ((n1 - 30) / 70) * 0.38, 0.82, 1.2));
-          const reverserRate = clamp(0.90 + 0.10 * rev + 0.04 * clamp((n1 - 24) / 52, 0, 1), 0.88, 1.05);
-          const rates = {
-            ambience: 1, engineLow: engineRate, engineHigh: engineRate, wind: windRate, rumble: 1, flaps: 1,
-            reverser: reverserRate
-          };
-          Object.keys(rates).forEach((name) => {
-            const a = this.loops[name];
-            const rate = Math.max(0.5, rates[name]);
-            if (a && Math.abs(a.playbackRate - rate) > 0.005) {
-              try { a.playbackRate = rate; } catch (err) {}
-            }
-          });
+          if (Math.abs(a.playbackRate - nextRate) > 0.005) {
+            try { this._htmlPitch(a); a.playbackRate = nextRate; } catch (err) {}
+          }
         }
-      }
-      if (this.gearMotor) {
-        if (active && gearTransit) {
-          const gm = this.gearMotor;
-          const needStart = (!this._prevGearTransit && !this._gearTransitLatched) || gm.paused;
-          if (needStart) this._restartGearMotor();
+      });
+      this._setSfx(active);
+      const gearActive = active && gearTransit;
+      if (this._mode === 'webaudio') {
+        if (gearActive && !this._gearVoice && !this._gearMotorEnded &&
+            this._buffers && this._buffers['gear-motor.mp3']) {
+          this._startGearVoice();
         }
-        const cur = this._gearMotorVol || 0;
-        const target = active && gearTransit ? 0.52 : 0;
-        const k = 1 - Math.exp(-dt / (active ? 0.18 : 0.06));
-        const next = cur + (target - cur) * k;
-        this._gearMotorVol = next;
-        if (Math.abs(this.gearMotor.volume - next) > 0.002) {
-          try { this.gearMotor.volume = clamp(next, 0, 1); } catch (err) {}
+        if (!gearActive) {
+          this._gearMotorVol = 0;
+          if (this._gearVoice) this._stopGearVoice(!active);
+        } else {
+          const cur = this._gearMotorVol || 0;
+          const next = cur + (SOUND_GAINS.gearMotor - cur) * (1 - Math.exp(-dt / 0.18));
+          this._gearMotorVol = next;
+          if (this._gearVoice) {
+            try { this._gearVoice.gain.gain.setTargetAtTime(next, now, 0.02); } catch (err) {}
+          }
         }
-        if (!active || !gearTransit) {
-          if (next < 0.004) {
-            this._gearMotorVol = 0;
+      } else {
+        const a = this._htmlGear;
+        if (a) {
+          const cur = this._gearMotorVol || 0;
+          const target = gearActive ? SOUND_GAINS.gearMotor : 0;
+          const raw = forceZero ? 0 : cur + (target - cur) * (1 - Math.exp(-dt / 0.18));
+          const next = raw < 0.0005 ? 0 : raw;
+          this._gearMotorVol = next;
+          if (next === 0) {
+            if (a.volume !== 0) { try { a.volume = 0; } catch (err) {} }
             try {
-              if (!this.gearMotor.paused) this.gearMotor.pause();
-              if (this.gearMotor.currentTime !== 0) this.gearMotor.currentTime = 0;
+              if (!a.paused) a.pause();
+              if (a.currentTime !== 0) a.currentTime = 0;
             } catch (err) {}
+          } else {
+            if (Math.abs(a.volume - next) > 0.002) {
+              try { a.volume = clamp(next, 0, 1); } catch (err) {}
+            }
+            if (gearActive && a.paused && !this._gearMotorEnded) {
+              const tnow = soundNow();
+              if (tnow >= this._htmlGearRetryAt) {
+                try {
+                  const p = a.play();
+                  if (p && typeof p.catch === 'function') {
+                    p.catch(() => { this._htmlGearRetryAt = soundNow() + 1500; });
+                  }
+                } catch (err) { this._htmlGearRetryAt = tnow + 1500; }
+              }
+            }
           }
         }
       }
-      this._gearTransitLatched = false;
-      this._prevGearTransit = gearTransit;
     },
+
     tone(freq, dur, type = 'sine', gain = 0.08, delay = 0, slideTo = null) {
-      if (this.muted || !this.ensure()) return;
+      if (this.muted || this._paused || !this._visible) return;
+      if (!this.ensure() || !this.ctx) return;
       const ctx = this.ctx;
-      const t0 = ctx.currentTime + delay;
+      const t0 = ctx.currentTime + Math.max(0, delay);
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
+      const level = Math.max(0.0001, gain);
+      const attack = Math.min(0.008, Math.max(0.002, dur / 4));
       osc.type = type;
       osc.frequency.setValueAtTime(freq, t0);
-      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t0 + dur);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(gain, t0 + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      osc.connect(g); g.connect(this.master);
-      osc.start(t0); osc.stop(t0 + dur + 0.03);
+      g.gain.linearRampToValueAtTime(level, t0 + attack);
+      g.gain.setValueAtTime(level, t0 + Math.max(attack + 0.004, dur - 0.01));
+      g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      g.connect(this.sfx || this.bus);
+      this._trackSynth(osc);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
     },
+
     noise(dur, gain = 0.05, delay = 0, freq = 1800) {
-      if (this.muted || !this.ensure()) return;
+      if (this.muted || this._paused || !this._visible) return;
+      if (!this.ensure() || !this.ctx) return;
       const ctx = this.ctx;
-      const t0 = ctx.currentTime + delay;
-      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const t0 = ctx.currentTime + Math.max(0, delay);
+      const total = Math.max(0.01, dur);
+      const len = Math.max(1, Math.floor(ctx.sampleRate * total));
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource(); src.buffer = buf;
-      const filt = ctx.createBiquadFilter(); filt.type = 'bandpass'; filt.frequency.value = freq; filt.Q.value = 0.8;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = freq;
+      filt.Q.value = 0.8;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(gain, t0);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      src.connect(filt); filt.connect(g); g.connect(this.master);
+      const level = Math.max(0.0001, gain);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(level, t0 + Math.min(0.005, total / 4));
+      g.gain.linearRampToValueAtTime(0.0001, t0 + total);
+      src.connect(filt);
+      filt.connect(g);
+      g.connect(this.sfx || this.bus);
+      this._trackSynth(src);
       src.start(t0);
     },
+
     click() {
       if (this.muted) return;
-      if (!this.playSample('click')) { this.noise(0.025, 0.045, 0, 2600); this.tone(1250, 0.025, 'square', 0.022); }
+      if (!this.playSample('click')) {
+        this.noise(0.025, 0.035, 0, 2600);
+        this.tone(1250, 0.025, 'square', 0.016);
+      }
     },
     toggle() {
       if (this.muted) return;
-      if (!this.playSample('toggle')) { this.tone(520, 0.04, 'triangle', 0.06, 0, 320); this.noise(0.035, 0.05, 0, 1600); }
+      if (!this.playSample('toggle')) {
+        this.tone(520, 0.04, 'triangle', 0.04, 0, 320);
+        this.noise(0.035, 0.04, 0, 1600);
+      }
     },
     lever() {
       if (this.muted) return;
-      if (!this.playSample('lever')) { this.tone(170, 0.07, 'triangle', 0.09, 0, 95); this.noise(0.05, 0.06, 0, 900); }
+      if (!this.playSample('lever')) {
+        this.tone(170, 0.07, 'triangle', 0.06, 0, 95);
+        this.noise(0.05, 0.045, 0, 900);
+      }
     },
     starter() {
       if (this.muted) return;
-      if (!this.playSample('starter')) { this.noise(0.5, 0.07, 0, 320); this.tone(58, 0.48, 'sawtooth', 0.055, 0, 98); }
+      if (!this.playSample('starter')) {
+        this.noise(0.5, 0.05, 0, 320);
+        this.tone(58, 0.48, 'sawtooth', 0.04, 0, 98);
+      }
     },
     clunk() {
       if (this.muted) return;
-      if (!this.playSample('gearLock')) { this.tone(86, 0.17, 'sine', 0.2, 0, 48); this.noise(0.09, 0.11, 0, 380); }
+      if (!this.playSample('gearLock')) {
+        this.tone(86, 0.17, 'sine', 0.11, 0, 48);
+        this.noise(0.09, 0.05, 0, 380);
+      }
+    },
+    flapStop() {
+      if (this.muted) return;
+      if (!this.playSample('flapStop')) this.tone(120, 0.05, 'triangle', 0.035, 0, 80);
     },
     gearStart() {
       if (this.muted) return;
       this.ensure();
       this._restartGearMotor();
-      this._gearTransitLatched = true;
     },
     itemDone() {
       if (this.muted) return;
-      if (!this.playSample('chimeItem')) { this.tone(880, 0.11, 'sine', 0.075); this.tone(1318.5, 0.16, 'sine', 0.075, 0.09); }
+      if (!this.playSample('chimeItem')) {
+        this.tone(880, 0.11, 'sine', 0.06);
+        this.tone(1318.5, 0.16, 'sine', 0.06, 0.09);
+      }
     },
     chime() {
       if (this.muted) return;
       if (!this.playSample('chimeComplete')) {
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.095, i * 0.13));
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.07, i * 0.13));
       }
     },
     warn() {
       if (this.muted) return;
-      if (!this.playSample('warning')) { this.tone(190, 0.16, 'sawtooth', 0.07); this.tone(150, 0.18, 'sawtooth', 0.07, 0.18); }
+      if (!this.playSample('warning')) {
+        this.tone(190, 0.16, 'sawtooth', 0.045);
+        this.tone(150, 0.18, 'sawtooth', 0.045, 0.18);
+      }
+    },
+    invalid() {
+      if (this.muted) return;
+      if (!this.playSample('toggle', { gain: 0.16, rate: 0.88 })) {
+        this.tone(196, 0.06, 'triangle', 0.028);
+        this.tone(155, 0.08, 'triangle', 0.022, 0.065);
+      }
     },
     apDisconnect() {
       if (this.muted) return;
-      this.playSample('apDisconnect');
+      if (!this.playSample('apDisconnect')) {
+        this.tone(660, 0.12, 'square', 0.045);
+        this.tone(440, 0.18, 'square', 0.045, 0.13);
+      }
     },
     altAlert() {
       if (this.muted) return;
-      const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-      if (now - this._lastAltAlert < 1200) return;
-      this._lastAltAlert = now;
-      this.playSample('altAlert');
+      if (!this.playSample('altAlert')) {
+        this.tone(950, 0.1, 'sine', 0.05);
+        this.tone(950, 0.1, 'sine', 0.05, 0.16);
+      }
     },
     minimums() {
       if (this.muted) return;
-      this.playSample('minimums');
+      if (!this.playSample('minimums')) this.tone(760, 0.22, 'sine', 0.07);
     },
-    touchdown() {
+    touchdown(sinkFpm) {
       if (this.muted) return;
-      this.playSample('touchdown');
+      const fpm = Number.isFinite(sinkFpm) ? Math.abs(sinkFpm) : 180;
+      const severity = clamp((fpm - 60) / 480, 0, 1);
+      const gain = SOUND_GAINS.touchdown * (0.45 + 0.55 * severity);
+      const rate = 0.94 + 0.12 * severity;
+      if (!this.playSample('touchdown', { gain, rate })) {
+        const level = 0.12 * (0.45 + 0.55 * severity);
+        this.tone(82, 0.16, 'sine', level, 0, 48);
+        this.noise(0.09, level * 0.7, 0, 320);
+      }
     },
     identStation() {
       const morse = { E: '.', H: '....', O: '---', Z: '--..' };
       const dot = 0.075, dash = 0.225, intra = 0.075, gap = 0.21, lead = 0.04;
       let t = lead;
-      const canPlay = !this.muted && this.ensure();
+      const canPlay = !this.muted && !this._paused && this._visible && this.ensure() && !!this.ctx;
       const ctx = this.ctx;
       for (const ch of activeIdent()) {
         const code = morse[ch];
@@ -845,14 +1490,19 @@
           const d = sym === '.' ? dot : dash;
           if (canPlay) {
             const t0 = ctx.currentTime + t;
-            const osc = ctx.createOscillator(); const g = ctx.createGain();
-            osc.type = 'sine'; osc.frequency.setValueAtTime(720, t0);
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(720, t0);
             g.gain.setValueAtTime(0.0001, t0);
-            g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.008);
+            g.gain.linearRampToValueAtTime(0.12, t0 + 0.008);
             g.gain.setValueAtTime(0.12, t0 + d - 0.01);
-            g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-            osc.connect(g); g.connect(this.master);
-            osc.start(t0); osc.stop(t0 + d + 0.02);
+            g.gain.linearRampToValueAtTime(0.0001, t0 + d);
+            osc.connect(g);
+            g.connect(this.sfx || this.bus);
+            this._trackSynth(osc);
+            osc.start(t0);
+            osc.stop(t0 + d + 0.02);
           }
           t += d + intra;
         }
@@ -2338,12 +2988,11 @@
     // Armed spoilers deploy automatically on touchdown; a pilot-selected FLT detent is already out.
     sim.spoilersDeployed = state.speedbrake === 'ARMED' || state.speedbrake === 'FLT';
     clearModesAfterTouchdown();
+    sound.touchdown(tdVs);
     if (reason) {
       sound.warn();
       toast(`<b>Landing not successful</b> — ${reason}${reason === 'NO FLARE' ? ' (single channel / autoflare not engaged)' : ''}.`, 'warn', 4800);
     } else {
-      sound.touchdown();
-      sound.chime();
       toast(`<b>Touchdown</b> — ${Math.round(remainingFt)} ft runway remaining.`, 'ok', 3000);
     }
   }
@@ -2826,7 +3475,7 @@
 
   function setNdMode(mode) {
     if (mode !== 'MAP' && mode !== 'APP') return;
-    if (mode === 'APP' && ACTIVE && ACTIVE.isRnp) { sound.warn(); toast('<b>APP</b> — RNP uses the MAP display; no ILS APP format.', 'warn', 2600); return; }
+    if (mode === 'APP' && ACTIVE && ACTIVE.isRnp) { sound.invalid(); toast('<b>APP</b> — RNP uses the MAP display; no ILS APP format.', 'warn', 2600); return; }
     if (state.efis.ndMode === mode) return;
     state.efis.ndMode = mode;
     sound.click();
@@ -3474,7 +4123,7 @@
     }
     if (!CHECKS[id](state)) {
       guided.focusId = id;
-      sound.warn();
+      sound.invalid();
       toast(`<b>${item.title}</b> is not ready — ${FIX_TEXT[id]}.`, 'warn');
       renderAll();
       return false;
@@ -3556,6 +4205,7 @@
 
   function setPaused(next) {
     if (paused === next) return;
+    sound.setPaused(next);
     if (next) {
       paused = true;
       pauseTimer();
@@ -4471,13 +5121,13 @@
 
     if (key === 'vs') {
       if (md.gsCaptured) {
-        sound.warn();
+        sound.invalid();
         toast('<b>V/S</b> — inhibited after glideslope capture.', 'warn', 2400);
         return;
       }
       const holdingSelected = md.pitchMode === 'ALT HOLD' && md.altHoldMCP != null && md.altHoldMCP === m.alt;
       if (holdingSelected && !md.vsArmed) {
-        sound.warn();
+        sound.invalid();
         toast('<b>V/S</b> — inhibited while ALT HOLD is active at the selected altitude. Select a new MCP altitude first.', 'warn', 3200);
         return;
       }
@@ -4532,7 +5182,7 @@
     if (AB_POSITIONS.indexOf(pos) === -1) return;
     if (pos === 'RTO') {
       // RTO is a takeoff-mode selection; in flight the selector cannot arm RTO.
-      sound.warn();
+      sound.invalid();
       toast('<b>Autobrake RTO</b> — RTO is for takeoff only. In flight the selector will not arm RTO; select 1, 2, 3 or MAX.', 'warn', 3200);
       dom.abKnob.classList.remove('spring');
       void dom.abKnob.offsetWidth;
@@ -4567,7 +5217,7 @@
       return;
     }
     if (isApproachLocked() && ['hdgSel', 'lnav', 'vorloc', 'vsMode', 'lvlchg', 'altHld', 'vnav', 'cws', 'cwsB'].includes(key)) {
-      sound.warn();
+      sound.invalid();
       toast('<b>APP locked</b> — LOC and G/S captured. Retune NAV or disconnect A/P and switch FD off to change modes.', 'warn', 3600);
       return;
     }
@@ -4593,13 +5243,13 @@
 
     switch (key) {
       case 'n1': {
-        if (!m.at) { sound.warn(); toast('<b>N1</b> — A/T ARM switch is OFF.', 'warn', 2200); return; }
+        if (!m.at) { sound.invalid(); toast('<b>N1</b> — A/T ARM switch is OFF.', 'warn', 2200); return; }
         if (md.atMode === 'N1') {
           md.atMode = 'ARM';
         } else {
           const compatible = md.pitchMode === 'MCP SPD' || md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
           if (!compatible) {
-            sound.warn();
+            sound.invalid();
             toast(`<b>N1</b> — not compatible with ${md.pitchMode || 'the current pitch mode'}. A/T remains in ${md.atMode || 'ARM'}.`, 'warn', 2800);
             return;
           }
@@ -4608,9 +5258,9 @@
         break;
       }
       case 'speed': {
-        if (!m.at) { sound.warn(); toast('<b>SPEED</b> — A/T ARM switch is OFF.', 'warn', 2200); return; }
+        if (!m.at) { sound.invalid(); toast('<b>SPEED</b> — A/T ARM switch is OFF.', 'warn', 2200); return; }
         if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') {
-          sound.warn();
+          sound.invalid();
           toast('<b>SPEED</b> — MCP speed mode is not compatible with VNAV. Deselect VNAV first.', 'warn', 2800);
           return;
         }
@@ -4622,7 +5272,7 @@
         if (active) {
           fallbackPitch();
         } else {
-          if (md.gsCaptured) { sound.warn(); toast('<b>VNAV</b> — terminated by glideslope capture.', 'warn', 2400); return; }
+          if (md.gsCaptured) { sound.invalid(); toast('<b>VNAV</b> — terminated by glideslope capture.', 'warn', 2400); return; }
           md.pitchMode = 'VNAV PTH';
           md.altHoldAlt = null;
           md.vsArmed = false;
@@ -4632,7 +5282,7 @@
         break;
       }
       case 'lvlchg': {
-        if (md.gsCaptured) { sound.warn(); toast('<b>LVL CHG</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
+        if (md.gsCaptured) { sound.invalid(); toast('<b>LVL CHG</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
         if (md.pitchMode === 'MCP SPD') {
           fallbackPitch();
         } else {
@@ -4652,13 +5302,13 @@
         break;
       }
       case 'vsMode': {
-        if (md.pitchMode === 'G/S') { sound.warn(); toast('<b>V/S</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
+        if (md.pitchMode === 'G/S') { sound.invalid(); toast('<b>V/S</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
         if (md.pitchMode === 'V/S') {
           fallbackPitch();
         } else {
           const holdingSelected = md.pitchMode === 'ALT HOLD' && md.altHoldMCP != null && md.altHoldMCP === m.alt && !md.vsArmed;
           if (holdingSelected) {
-            sound.warn();
+            sound.invalid();
             toast('<b>V/S</b> — inhibited while ALT HOLD is active at the selected altitude. Select a new MCP altitude first.', 'warn', 3200);
             return;
           }
@@ -4677,7 +5327,7 @@
           if (!holdingSelected) fallbackPitch();
           else { sound.click(); renderMCP(); renderDisplays(); return; }
         } else {
-          if (md.gsCaptured) { sound.warn(); toast('<b>ALT HLD</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
+          if (md.gsCaptured) { sound.invalid(); toast('<b>ALT HLD</b> — inhibited after glideslope capture.', 'warn', 2400); return; }
           const atSelected = Math.abs(sim.alt - selectedAltTrue()) <= 50;
           md.altHoldAlt = atSelected ? selectedAltTrue() : Math.round(sim.alt / 10) * 10;
           md.altHoldMCP = atSelected ? m.alt : null;
@@ -4705,7 +5355,7 @@
             return;
           }
           if (!sim.missed && distanceToActiveLeg() > 3) {
-            sound.warn();
+            sound.invalid();
             toast('<b>LNAV</b> — engagement criteria not met: more than 3 NM from the active route.', 'warn', 2800);
             return;
           }
@@ -4715,9 +5365,9 @@
         break;
       }
       case 'vorloc': {
-        if (ACTIVE.isRnp) { sound.warn(); toast('<b>VOR LOC</b> — RNP uses GNSS LNAV, not the ILS receiver.', 'warn', 2800); return; }
+        if (ACTIVE.isRnp) { sound.invalid(); toast('<b>VOR LOC</b> — RNP uses GNSS LNAV, not the ILS receiver.', 'warn', 2800); return; }
         if (!ilsTuned) {
-          sound.warn();
+          sound.invalid();
           toast(`<b>VOR LOC</b> — tune NAV1 to ${activeFreq()} and set CRS ${activeCrs()} first.`, 'warn', 2800);
           return;
         }
@@ -4737,10 +5387,10 @@
         break;
       }
       case 'app': {
-        if (ACTIVE.isRnp) { sound.warn(); toast('<b>APP</b> — RNP uses LNAV/VNAV; no ILS APP capture.', 'warn', 2800); return; }
-        if (!ACTIVE.hasGs) { sound.warn(); toast('<b>APP</b> — LOC approach: use VOR/LOC and V/S, no glideslope or autoland.', 'warn', 3200); return; }
+        if (ACTIVE.isRnp) { sound.invalid(); toast('<b>APP</b> — RNP uses LNAV/VNAV; no ILS APP capture.', 'warn', 2800); return; }
+        if (!ACTIVE.hasGs) { sound.invalid(); toast('<b>APP</b> — LOC approach: use VOR/LOC and V/S, no glideslope or autoland.', 'warn', 3200); return; }
         if (!ilsTuned) {
-          sound.warn();
+          sound.invalid();
           toast(`<b>APP</b> — tune NAV1 to ${activeFreq()} and set CRS ${activeCrs()} first.`, 'warn', 2800);
           return;
         }
@@ -4764,11 +5414,11 @@
       }
       case 'cmdA': {
         if (!md.cmdA && sim.onGround) {
-          sound.warn(); toast('<b>Autopilot</b> — CMD engagement inhibited on ground.', 'warn', 2400);
+          sound.invalid(); toast('<b>Autopilot</b> — CMD engagement inhibited on ground.', 'warn', 2400);
           return;
         }
         if (!md.cmdA && md.cmdB && sim.phase === 'air' && runwayRa() < 800) {
-          sound.warn(); toast('<b>Second CMD</b> — engagement inhibited below 800 ft RA.', 'warn', 2600);
+          sound.invalid(); toast('<b>Second CMD</b> — engagement inhibited below 800 ft RA.', 'warn', 2600);
           return;
         }
         if (md.cmdA) {
@@ -4786,11 +5436,11 @@
       }
       case 'cmdB': {
         if (!md.cmdB && sim.onGround) {
-          sound.warn(); toast('<b>Autopilot</b> — CMD engagement inhibited on ground.', 'warn', 2400);
+          sound.invalid(); toast('<b>Autopilot</b> — CMD engagement inhibited on ground.', 'warn', 2400);
           return;
         }
         if (!md.cmdB && md.cmdA && sim.phase === 'air' && runwayRa() < 800) {
-          sound.warn(); toast('<b>Second CMD</b> — engagement inhibited below 800 ft RA.', 'warn', 2600);
+          sound.invalid(); toast('<b>Second CMD</b> — engagement inhibited below 800 ft RA.', 'warn', 2600);
           return;
         }
         if (md.cmdB) {
@@ -4813,7 +5463,7 @@
           md.cws = false; md.cwsSide = null;
         } else {
           if (sim.onGround) {
-            sound.warn(); toast('<b>CWS</b> — engagement inhibited on ground.', 'warn', 2400);
+            sound.invalid(); toast('<b>CWS</b> — engagement inhibited on ground.', 'warn', 2400);
             return;
           }
           md.cmdA = false; md.cmdB = false;
@@ -4864,7 +5514,7 @@
   function setGear(target) {
     if (target !== 'up' && target !== 'down') return;
     if (target === 'up' && sim.onGround) {
-      sound.warn();
+      sound.invalid();
       toast('<b>Landing gear</b> — retraction inhibited on ground.', 'warn', 2400);
       return;
     }
@@ -4915,7 +5565,7 @@
     const settled = Math.abs(state.flapPos - target) < 1e-6;
     if (settled) {
       state.flapPos = target;
-      sound.clunk();
+      sound.flapStop();
       handleChange();
     } else {
       renderFlapIndication();
@@ -5356,11 +6006,10 @@
   function bindChrome() {
     const unlockSound = (e) => {
       if (e.target && e.target.closest && e.target.closest('#soundBtn')) return;
-      sound.ensure();
-      window.removeEventListener('pointerdown', unlockSound, true);
-      window.removeEventListener('keydown', unlockSound, true);
+      sound.ensure(true);
     };
     window.addEventListener('pointerdown', unlockSound, true);
+    window.addEventListener('pointerup', unlockSound, true);
     window.addEventListener('keydown', unlockSound, true);
     $$('.display-bezel[data-zoom]').forEach((el) => {
       el.setAttribute('aria-expanded', 'false');
@@ -5425,7 +6074,7 @@
       if (sound.muted) {
         sound.silence();
       } else {
-        sound.ensure();
+        sound.ensure(true);
         sound.click();
       }
     });

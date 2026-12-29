@@ -145,17 +145,17 @@ The fixed dock keeps **LAND**, **TO/GA**, feedback and checklist access within r
 
 ## Sound
 
-The trainer plays real 737 recordings under a soft, airspeed-, N1- and
-configuration-responsive mix: cabin ambience, two CFM56 engine layers, a looped
-737 airflow recording whose gain and pitch rise with landing gear, flaps and speed
-brake, ground-roll rumble, flap and gear motor sounds, reverse-thrust roar, 737 switch/lever clicks,
-engine start, touchdown weight-on-wheels, cabin chimes, fire bell caution,
-altitude alert, minimums callout and A/P disconnect.
-Clicks, chimes and callouts use short HTML Audio pools; continuous layers crossfade
-in the animation loop. The sound button mutes everything, and the Web Audio
-synthesized sounds remain as fallbacks. All files are bundled locally in
-`assets/sounds/` for offline use; attribution and licences are in
-[`assets/sounds/CREDITS.md`](assets/sounds/CREDITS.md).
+Click, tap or press a key to start sound. The trainer uses bundled 737 recordings,
+including CFM56 engine audio as an approximation for the MAX. Engine pitch and
+volume follow N1. Airflow changes with airspeed, gear, flaps and speed brakes.
+Touchdown intensity follows sink rate. Wheel rumble and reverse thrust change
+throughout rollout. Quieter switches, motors and checklist chimes leave room
+for alerts and the spoken minimums callout.
+
+The hosted trainer mixes the recordings in Web Audio. Opening `index.html`
+directly uses native HTML audio for offline playback. Mute, pause or hide
+the tab to silence the trainer. See the
+[recording credits and licences](assets/sounds/CREDITS.md).
 
 ## Files
 
@@ -174,6 +174,7 @@ synthesized sounds remain as fallbacks. All files are bundled locally in
 - `tests/display-fidelity.cjs` — Playwright display/state regression checks
 - `tests/energy-layout.cjs` — compact console, pause and energy regression checks
 - `tests/short-final.cjs` — deterministic short-final, pause, stop, reset, single-channel and unsafe-touchdown checks
+- `tests/audio.cjs` — audio unlock, mix, mute, pause, visibility and file/hosted playback checks
 - `tests/weather-visibility.cjs` — visibility/cloud-base rendering progression and randomized weather bounds
 - `docs/ENERGY_MODEL.md` — drag/thrust calibration equations, coefficients and FCOM/FCTM sources
 - `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots
@@ -191,6 +192,7 @@ node tests/ifr.cjs
 node tests/display-fidelity.cjs
 node tests/energy-layout.cjs
 node tests/short-final.cjs
+node tests/audio.cjs
 node tests/weather-visibility.cjs
 node tests/ground-chart.cjs
 node tests/procedures.cjs

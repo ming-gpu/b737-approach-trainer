@@ -1,6 +1,7 @@
 # Cockpit sound credits
 
-The trainer's sound engine plays the files in this folder through `HTMLAudioElement`.
+The trainer uses a shared Web Audio graph when hosted and native HTML audio when
+opened directly as a `file://` URL.
 All files were trimmed, level-normalised and re-encoded to 44.1 kHz MP3 or 16-bit WAV
 for the browser; loop files were crossfaded to loop smoothly.
 
