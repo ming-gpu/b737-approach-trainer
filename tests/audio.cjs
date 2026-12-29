@@ -71,7 +71,7 @@ async function check(browser, url, local) {
   const wait = fn => page.waitForFunction(fn, null, { timeout: 12000 });
   await wait(audible);
   if (!local) {
-    await wait(() => meter.decoded === 20);
+    await wait(() => meter.decoded === 19);
     const levels = await page.evaluate(async () => {
       const samples = [];
       for (let i = 0; i < 50; i++) {

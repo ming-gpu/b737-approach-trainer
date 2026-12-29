@@ -255,7 +255,7 @@
       id: 'start', control: 'start', label: 'ENGINE START SWITCHES', expect: 'Verify CONT · both',
       title: 'Engine start switches', focusExpect: 'Both switches in CONT',
       instruction: 'Verify both engine start switches are in CONT. Click either switch — or this checklist row — to confirm.',
-      hint: 'Both switch levers should sit against CONT. A correct highlighted control is verified without changing it.',
+      hint: 'Both switch levers should sit against CONT. A correct control is verified without changing it.',
       done: 'Engine start switches verified in CONT.'
     },
     {
@@ -508,7 +508,7 @@
     ambience: 0.19, engineLow: 0.21, engineHigh: 0.23, wind: 0.06, rumble: 0.31,
     flaps: 0.20, reverser: 0.32, gearMotor: 0.20,
     click: 0.52, toggle: 0.36, lever: 0.32, starter: 0.12, gearLock: 0.12,
-    flapStop: 0.06, chimeItem: 0.13, chimeComplete: 0.13, warning: 0.14,
+    flapStop: 0.06, chimeComplete: 0.13, warning: 0.14,
     apDisconnect: 0.21, altAlert: 0.23, minimums: 0.78, touchdown: 0.32
   };
   const SOUND_SAMPLES = {
@@ -518,7 +518,6 @@
     starter: { file: 'starter.mp3', limit: 2 },
     gearLock: { file: 'gear-lock.wav', limit: 3 },
     flapStop: { file: 'lever.wav', limit: 2 },
-    chimeItem: { file: 'chime-item.mp3', limit: 2 },
     chimeComplete: { file: 'chime-complete.mp3', limit: 2 },
     warning: { file: 'warning.wav', limit: 2 },
     apDisconnect: { file: 'ap-disconnect.mp3', limit: 2 },
@@ -532,7 +531,7 @@
     Object.values(SOUND_SAMPLES).map((def) => def.file), ['gear-motor.mp3']
   )));
   const SOUND_COOLDOWNS = {
-    chimeItem: 200, chimeComplete: 800, warning: 300, apDisconnect: 400,
+    chimeComplete: 800, warning: 300, apDisconnect: 400,
     altAlert: 1200, minimums: 1000, touchdown: 500, starter: 500
   };
   const soundNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
@@ -1420,13 +1419,6 @@
       if (this.muted) return;
       this.ensure();
       this._restartGearMotor();
-    },
-    itemDone() {
-      if (this.muted) return;
-      if (!this.playSample('chimeItem')) {
-        this.tone(880, 0.11, 'sine', 0.06);
-        this.tone(1318.5, 0.16, 'sine', 0.06, 0.09);
-      }
     },
     chime() {
       if (this.muted) return;
@@ -3827,7 +3819,7 @@
       dom.phaseSteps.innerHTML = `<div class="step done"><b>✓</b>Approach</div><div class="step ${guided.finished ? 'done' : 'active'}"><b>${guided.finished ? '✓' : '2'}</b>Landing</div>`;
       dom.sideEyebrow.textContent = 'PHASE 2 OF 2 · VERIFY';
       dom.sideTitle.textContent = 'Landing checklist';
-      dom.sideSub.textContent = 'Four critical items to verify before landing. Click a correct highlighted control — or its checklist row — to confirm it.';
+      dom.sideSub.textContent = 'Four critical items to verify before landing. Click a correct control — or its checklist row — to confirm it.';
       dom.progressCount.textContent = `${verCount} / 4`;
       dom.progressLabel.textContent = 'verified';
       dom.progressFill.style.width = `${(verCount / 4) * 100}%`;
@@ -3842,23 +3834,7 @@
     renderFreeCard();
     renderFocusCard();
     renderChecklist();
-    renderCoach();
     renderSideFoot();
-  }
-
-  function renderCoach() {
-    $$('[data-control]').forEach((el) => el.classList.remove('coach-target'));
-    if (guided.mode !== 'guided' || guided.finished) return;
-    let id = null;
-    if (guided.phase === 'approach') {
-      if (!approachAllDone()) id = guided.focusId;
-    } else if (!landingAllVerified()) {
-      id = guided.focusId;
-    }
-    if (!id) return;
-    const item = guided.phase === 'landing' ? LANDING_MAP[id] : APPROACH_MAP[id];
-    if (!item) return;
-    $$(`[data-control="${item.control}"]`).forEach((target) => target.classList.add('coach-target'));
   }
 
   function renderSideFoot() {
@@ -4070,7 +4046,7 @@
         else if (!ok && guided.done[id]) { guided.done[id] = false; }
       });
       if (newly.length) {
-        if (approachAllDone()) sound.chime(); else sound.itemDone();
+        if (approachAllDone()) sound.chime();
         newly.forEach((id) => toast(`<b>${APPROACH_MAP[id].title}</b> — ${APPROACH_MAP[id].done}`, 'ok'));
       }
       if (guided.done[guided.focusId]) {
@@ -4130,7 +4106,6 @@
     }
     guided.verified[id] = true;
     guided.verifiedSig[id] = LANDING_SIG[id](state);
-    sound.itemDone();
     toast(`<b>${item.title}</b> — ${item.done}`, 'ok');
     const next = landingNextId();
     if (next) guided.focusId = next;
@@ -4151,7 +4126,7 @@
     clearToasts();
     setDrawer(false);
     sound.toggle();
-    toast('<b>Landing checklist</b> — verify the four critical items. Click each highlighted control once.', 'info', 3800);
+    toast('<b>Landing checklist</b> — verify the four critical items. Click each correct control once.', 'info', 3800);
     renderAll();
   }
 
