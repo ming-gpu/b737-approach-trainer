@@ -26,59 +26,86 @@
   /* ------------------------------------------------------------------------
      Scenario constants
      ------------------------------------------------------------------------ */
-  // Scenario: Eindhoven (EHEH) IPTAS 2F arrival, ILS X RWY 21 — LOC 109.750 EHO, final track 212° MAG.
-  // Chart reference: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21), DME required (EHO CH34Y).
-  // The STAR QNH switch fix is EH594. The trainer starts there, with STD still set,
-  // on the 064° leg to BESTI (3.4 NM ahead, MNM 4000 ft AMSL), 5100 ft AMSL at 210 KIAS.
-  const TARGET_QNH = 1008;
-  const ILS_FREQ = '109.75';
-  const ILS_IDENT = 'EHO';
-  const ILS_CRS = 212;
-  const FAF_DME = 6.1; // EH567, 2000 ft AMSL at 6.1 DME EHO
-  const START_HDG = 64;
-  const START_IAS = 210;
-  const START_ALT = 5100;
-  const START_DME = 9.9;
-  const START_VS = -1200;
-  const START_MCP_ALT = 4000;
-  const VAR_DEG = 3; // chart magnetic variation, 3°E (2025)
-  const WIND_DIR = 250;
-  const WIND_SPD = 12;
-  const BESTI_DIST = 3.4; // EH594 to BESTI on 064° MAG
-  const BESTI_DME = 11.28; // approximate EHO DME at BESTI from chart geometry
-  const BESTI_GS = 238; // 210 KIAS in the descent, with wind 250°/12 nearly aft on 064°
+  // Scenario runtime: selected EHEH procedure, weather, route and runway geometry.
+  // The first-open default remains the original ILS X RWY 21 / IPTAS 2F lesson.
+  const TARGET_QNH = 1008; // legacy fixed lesson only; runtime uses targetQnh()
+  const VAR_DEG = 3;
+  const LEGACY_WEATHER = {
+    qnh: 1008, windDir: 250, windSpd: 12, ceilingFt: 600, visibilityM: 3200,
+    headwindKt: 9, crosswindKt: 7, visKm: '3.2',
+    label: 'QNH 1008 hPa · wind 250°/12 kt MAG · ceiling 600 ft AGL · vis 3.2 km'
+  };
+  let ACTIVE = null;
+  let domReady = false;
+  let ROUTE_POINTS = [];
+  let RUNWAY = null;
+  let EHO_REF = null;
+  const targetQnh = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.qnh : TARGET_QNH);
+  const activeCrs = () => (ACTIVE ? ACTIVE.crs : 212);
+  const activeFreq = () => (ACTIVE ? ACTIVE.freq : '109.75');
+  const activeIdent = () => (ACTIVE ? ACTIVE.ident : 'EHO');
+  const activeWindDir = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.windDir : 250);
+  const activeWindSpd = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.windSpd : 12);
+
+  function rebuildRouteDom() {
+    if (!domReady || !dom.ndRoutePoints) return;
+    const routePts = ROUTE_POINTS.map((wp) => {
+      const lbl = wp.label || { dx: 8, dy: 2.5, anchor: 'start' };
+      const sym = wp.runway || /^RWY/.test(wp.id)
+        ? `<path d="M-4.4 -2.5 H4.4 M-4.4 2.5 H4.4 M-1.5 -2.5 V2.5 M1.5 -2.5 V2.5" fill="none" stroke="#ff4dff" stroke-width="1.0"/>`
+        : `<path d="M0 -4 L1.2 -1.2 L4 0 L1.2 1.2 L0 4 L-1.2 1.2 L-4 0 L-1.2 -1.2Z" fill="#ff4dff" stroke="#ff4dff" stroke-width=".55"/>`;
+      return `<g class="nd-wp" data-wp="${wp.id}">${sym}<text class="nd-wp-label" x="${lbl.dx}" y="${lbl.dy}" text-anchor="${lbl.anchor}" fill="#ff4dff" font-size="7.2" font-weight="700" stroke="#000000" stroke-width="1.25" paint-order="stroke">${wp.name}</text></g>`;
+    }).join('');
+    dom.ndRoutePoints.innerHTML = routePts;
+    dom.wpGroups = {};
+    $$('.nd-wp', dom.ndRoutePoints).forEach((g) => { dom.wpGroups[g.dataset.wp] = g; });
+  }
+
+  function installScenario(p) {
+    ACTIVE = p;
+    ROUTE_POINTS = p.routePoints;
+    const thr = p.runwayTHR;
+    RUNWAY = Runway.createGeometry({
+      thr,
+      inboundTrueDeg: p.crs + VAR_DEG,
+      varDeg: VAR_DEG,
+      thrElevFt: p.thrElevFt,
+      endElevFt: p.endElevFt,
+      ldaM: p.ldaM,
+      widthM: p.widthM,
+      displacedM: p.displacedM,
+      rdhFt: p.rdhFt,
+      gsDeg: p.gsDeg,
+      ehoDmeAtThrNm: p.dmeAtThrNm,
+      locHalfAngleDeg: p.locHalfAngleDeg,
+      locHalfWidthFt: p.locHalfWidthFt
+    });
+    EHO_REF = RUNWAY.fromRunway(p.dmeAtThrNm, 0);
+    rebuildRouteDom();
+    if (typeof refreshApproachText === 'function') refreshApproachText();
+  }
+
   const FLAP_VALUES = [0, 1, 2, 5, 10, 15, 25, 30, 40];
   const FLAP_LABELS = ['UP', '1', '2', '5', '10', '15', '25', '30', '40'];
-  // Energy model calibration (737-8 LEAP-1B27, 80% of the 82,190 kg MTOW).
-  // Weight: FCOM L.10 limits (MTOW 82,190 kg); 80% = 65,752 kg.
-  // Drag polars and thrust scale are fitted to FCOM PI.10.59 (sea-level terminal
-  // area), PI.10.64 (5,000 ft terminal area) and PI.10.74 (final approach, 3 deg
-  // glideslope, gear down), all for the 737-8/LEAP-1B27 package.
   const AIRCRAFT_WEIGHT_KG = 65752;
   const G0 = 9.80665;
   const SEA_LEVEL_RHO = 1.225;
   const WING_AREA_M2 = 130;
-  const THRUST_COEFF_K = 171205; // total N at 100% N1, sea-level equivalent
+  const THRUST_COEFF_K = 171205;
   const THRUST_N1_EXP = 2.1510;
   const THRUST_RHO_EXP = 1.1452;
   const GEAR_CD0_DELTA = 0.0126;
   const GEAR_INDUCED_DELTA = 0.0047;
-  const SPEEDBRAKE_CD0_DELTA = 0.0115; // flight detent, calibrated to FCTM 4.20 descent rates
-  const FLIGHT_IDLE_N1 = 30; // calibrated to FCTM 4.20 clean idle descent rates
-  const APPROACH_IDLE_N1 = 45; // high-idle schedule selected with flaps 15 or greater
+  const SPEEDBRAKE_CD0_DELTA = 0.0115;
+  const FLIGHT_IDLE_N1 = 30;
+  const APPROACH_IDLE_N1 = 45;
   const FLAP_POLAR = [
-    { cd0: 0.0306, induced: 0.0348 }, // UP
-    { cd0: 0.0419, induced: 0.0312 }, // 1
-    { cd0: 0.0458, induced: 0.0295 }, // 2 (interpolated 1/5)
-    { cd0: 0.0497, induced: 0.0277 }, // 5
-    { cd0: 0.0530, induced: 0.0288 }, // 10
-    { cd0: 0.0614, induced: 0.0261 }, // 15
-    { cd0: 0.0736, induced: 0.0235 }, // 25
-    { cd0: 0.0893, induced: 0.0236 }, // 30 (gear-up base)
-    { cd0: 0.1076, induced: 0.0284 }  // 40 (gear-up base)
+    { cd0: 0.0306, induced: 0.0348 }, { cd0: 0.0419, induced: 0.0312 },
+    { cd0: 0.0458, induced: 0.0295 }, { cd0: 0.0497, induced: 0.0277 },
+    { cd0: 0.0530, induced: 0.0288 }, { cd0: 0.0614, induced: 0.0261 },
+    { cd0: 0.0736, induced: 0.0235 }, { cd0: 0.0893, induced: 0.0236 },
+    { cd0: 0.1076, induced: 0.0284 }
   ];
-  // Normal hydraulic flap transit with engine pumps: UP<->1 is 11-14 s
-  // (737 maintenance manual operational check) and full UP<->40 is about 25 s.
   const FLAP_STEP_SECONDS = [11, 1, 2, 2, 2, 3, 2, 2];
   const FLAP_TRAVEL_STOPS = FLAP_STEP_SECONDS.reduce((acc, sec) => {
     acc.push(acc[acc.length - 1] + sec);
@@ -91,19 +118,17 @@
   const XPDR_POSITIONS = ['STBY', 'ALT', 'TA', 'TA/RA'];
   const QNH_MIN = 980;
   const QNH_MAX = 1045;
-
-  // Navigation display map: 10 NM range, heading-up, airplane symbol fixed at the map centre.
+  const GROUND_IDLE_N1 = 24;
   const ND_CX = 123;
   const ND_CY = 226;
-  const ND_SCALE = 11.2; // px per NM (10 NM range)
-
+  const ND_RADIUS_PX = 112;
+  const ND_SCALE = ND_RADIUS_PX / 10;
+  const ND_RANGE_VALUES = [5, 10, 20, 40, 80, 160, 320, 640];
   const flapsLabel = (v) => (v === 0 ? 'UP' : String(v));
   const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'OFF' ? 'OFF' : 'FLIGHT DETENT');
   const vrefFor = (flaps) => (flaps >= 40 ? 141 : 146);
-
   const flapIndexForValue = (v) => Math.max(0, FLAP_VALUES.indexOf(Number(v)));
   const flapTravelFor = (v) => FLAP_TRAVEL_STOPS[flapIndexForValue(v)];
-
   function flapIndexForTravel(travel) {
     const t = clamp(travel, 0, FLAP_TRAVEL_TOTAL);
     for (let i = 0; i < FLAP_TRAVEL_STOPS.length - 1; i++) {
@@ -112,66 +137,25 @@
     }
     return FLAP_VALUES.length - 1;
   }
-
   function flapSettled(s = state) {
     return Math.abs(s.flapPos - flapTravelFor(s.flaps)) < 1e-4;
   }
-
-  // Digital flap indication steps through detents as the surfaces pass them.
   function flapDisplayIndex(s = state) {
     const actual = flapIndexForTravel(s.flapPos);
     const rising = flapTravelFor(s.flaps) >= s.flapPos;
     return rising ? Math.floor(actual + 1e-6) : Math.ceil(actual - 1e-6);
   }
-
   function flapDisplayValue(s = state) {
     return FLAP_VALUES[clamp(flapDisplayIndex(s), 0, FLAP_VALUES.length - 1)];
   }
-
-  // Full IPTAS 2F arrival / ILS X RWY 21 routing, in NM east/north relative to EH594.
-  // Courses are magnetic as published; VAR_DEG converts them to true geometry.
-  function routeStep(from, magneticCourse, distNm) {
-    const rad = ((magneticCourse + VAR_DEG) * Math.PI) / 180;
-    return { x: from.x + Math.sin(rad) * distNm, y: from.y + Math.cos(rad) * distNm };
-  }
-
-  const ROUTE_POINTS = (() => {
-    const eh594 = { x: 0, y: 0 };
-    const eh582 = routeStep(eh594, 269, 5.3); // reciprocal of EH582 -> EH594 089°
-    const iptas = routeStep(eh582, 283, 3.6); // reciprocal of IPTAS -> EH582 103°
-    const besti = routeStep(eh594, 64, 3.4);
-    const giliv = routeStep(besti, 122, 5.0);
-    const eh567 = routeStep(giliv, 212, 4.1);
-    const eh584 = routeStep(eh567, 212, 2.1);
-    const rwy21 = routeStep(eh584, 212, 3.8);
-    return [
-      { id: 'IPTAS', name: 'IPTAS', alt: 'FL070', altFt: 7000, pos: iptas, label: { dx: -7, dy: 2.5, anchor: 'end' } },
-      { id: 'EH582', name: 'EH582', alt: 'FL060', altFt: 6000, pos: eh582, label: { dx: -7, dy: 2.5, anchor: 'end' } },
-      { id: 'EH594', name: 'EH594', altFt: 5100, pos: eh594, label: { dx: 8, dy: -2, anchor: 'start' } },
-      { id: 'BESTI', name: 'BESTI', alt: '4000', altFt: 4000, pos: besti, label: { dx: 8, dy: 2.5, anchor: 'start' } },
-      { id: 'GILIV', name: 'GILIV', alt: '2000', altFt: 2000, pos: giliv, label: { dx: 8, dy: -2, anchor: 'start' } },
-      { id: 'EH567', name: 'EH567', altFt: 2000, pos: eh567, label: { dx: 8, dy: 2.5, anchor: 'start' } },
-      { id: 'EH584', name: 'EH584', altFt: 1346, pos: eh584, label: { dx: -7, dy: -2.5, anchor: 'end' } },
-      { id: 'RWY21', name: 'RWY21', altFt: 74, pos: rwy21, label: { dx: -7, dy: 2.5, anchor: 'end' } }
-    ];
-  })();
-
-  // EHO DME reference calibrated to the start value (distance from EH594 = 9.9 NM).
-  const EHO_REF = (() => {
-    const rwy = ROUTE_POINTS[ROUTE_POINTS.length - 1].pos;
-    const d = Math.hypot(rwy.x, rwy.y) || 1;
-    return { x: rwy.x * (START_DME / d), y: rwy.y * (START_DME / d) };
-  })();
-  const RUNWAY_ELEV = 74;
-  const START_WP_INDEX = 3; // BESTI is the first active waypoint from EH594
 
   /* ------------------------------------------------------------------------
      Checklist checks (single source of truth)
      ------------------------------------------------------------------------ */
   const CHECKS = {
-    baro: (s) => s.baro.capt === TARGET_QNH && s.baro.fo === TARGET_QNH,
-    nav: (s) => s.nav.active === ILS_FREQ && s.nav.crs === ILS_CRS,
-    autobrake: (s) => s.autobrake === '3',
+    baro: (s) => s.baro.capt === targetQnh() && s.baro.fo === targetQnh(),
+    nav: (s) => ACTIVE.isRnp ? true : (s.nav.active === activeFreq() && s.nav.crs === activeCrs()),
+    autobrake: (s) => s.autobrake === '3' && !s.brakeDisarmed,
     gear: (s) => s.gear.position === 'down' && s.gear.handle === 'down',
     flaps: (s) => (s.flaps === 30 || s.flaps === 40) && flapSettled(s),
     speedbrake: (s) => s.speedbrake === 'ARMED',
@@ -195,8 +179,8 @@
     {
       id: 'baro', control: 'baro', label: 'ALTIMETERS', expect: 'QNH 1008',
       title: 'Altimeters', focusExpect: 'QNH 1008 hPa · CAPT and linked F/O',
-      instruction: 'Both altimeters start at STD. At EH594 switch to QNH: set 1008 hPa on the BARO knob next to CRS. The F/O altimeter follows the Captain. Drag the knob down, scroll, or focus it and use the arrow keys. Clicking pushes STD.',
-      hint: 'Drag the BARO knob down five steps, scroll down while hovering over it, or press the down arrow five times. If the readout says STD, rotate the knob to leave standard pressure and set QNH 1008; F/O is linked.',
+      instruction: 'Both altimeters start at STD. At EH594 switch to QNH: set 1008 hPa on the BARO knob next to CRS. The F/O altimeter follows the Captain. Rotate or drag the knob to the required setting, or focus it and use the arrow keys. Clicking pushes STD.',
+      hint: 'Rotate or drag the BARO knob up or down, scroll over it, or focus it and use the arrow keys until it reads QNH 1008. If the readout says STD, leave standard pressure and turn toward 1008; F/O is linked.',
       done: 'Altimeters set to QNH 1008.'
     },
     {
@@ -210,7 +194,7 @@
       id: 'autobrake', control: 'autobrake', label: 'AUTOBRAKE', expect: '3',
       title: 'Autobrake', focusExpect: 'Selector at 3 · AUTO BRAKE armed',
       instruction: 'Turn the autobrake selector to 3. Click the dial knob, click the 3 label, or drag and scroll on the knob.',
-      hint: 'From OFF, click the knob three times, or click the 3 label beside the dial. The green AUTO BRAKE lamp confirms it is armed.',
+      hint: 'From OFF, click the knob three times or click the 3 label. Check that AUTO BRAKE DISARM stays dark.',
       done: 'Autobrake 3 selected and armed.'
     },
     {
@@ -292,6 +276,42 @@
   const APPROACH_MAP = Object.fromEntries(APPROACH_ITEMS.map((it) => [it.id, it]));
   const LANDING_MAP = Object.fromEntries(LANDING_ITEMS.map((it) => [it.id, it]));
 
+  function refreshApproachText() {
+    if (!ACTIVE) return;
+    const q = targetQnh();
+    const fix = ACTIVE.legacyQnhSwitch || 'the start fix';
+    const a = APPROACH_MAP.baro, n = APPROACH_MAP.nav;
+    if (a) {
+      a.expect = `QNH ${q}`;
+      a.focusExpect = `QNH ${q} hPa · CAPT and linked F/O`;
+      if (ACTIVE.random && !ACTIVE.baroStd) {
+        a.instruction = `QNH ${q} hPa is already set for this simulator random start. Verify both altimeters read QNH ${q}; F/O is linked. If STD is shown, rotate or drag the BARO knob to the required setting.`;
+        a.hint = `QNH ${q} hPa is already set. Check CAPT and linked F/O read QNH ${q} and leave it for the approach.`;
+      } else {
+        a.instruction = ACTIVE.legacyQnhSwitch
+          ? `Both altimeters start at STD. At ${fix} switch to QNH: set ${q} hPa on the BARO knob next to CRS. The F/O altimeter follows the Captain. Rotate or drag the knob to the required setting, or focus it and use the arrow keys. Clicking pushes STD.`
+          : `Both altimeters start at STD. This transition has no QNH-switch fix: set ${q} hPa before starting the approach. Rotate or drag the BARO knob to the required setting, or focus it and use the arrow keys. Clicking pushes STD.`;
+        a.hint = `Rotate or drag the BARO knob up or down, scroll over it, or focus it and use the arrow keys until it reads QNH ${q}. If the readout says STD, leave standard pressure and turn toward ${q}; F/O is linked.`;
+      }
+      a.done = `Altimeters set to QNH ${q}.`;
+    }
+    if (n) {
+      if (ACTIVE.isRnp) {
+        n.expect = 'GNSS · LNAV available';
+        n.focusExpect = 'GNSS guidance · no ILS receiver';
+        n.instruction = 'This is an RNP GNSS approach. No ILS frequency or course is required; use LNAV and the published vertical mode.';
+        n.hint = 'No NAV transfer is needed. LNAV and VNAV PTH (or V/S for LNAV only) provide guidance.';
+        n.done = 'RNP GNSS guidance verified.';
+      } else {
+        n.expect = `${ACTIVE.kindLabel} ${ACTIVE.freq} · CRS ${String(ACTIVE.crs).padStart(3, '0')}`;
+        n.focusExpect = `Active ${ACTIVE.freq} · CRS ${String(ACTIVE.crs).padStart(3, '0')}`;
+        n.instruction = `Transfer ${ACTIVE.freq} to the active NAV receiver and rotate CRS to ${String(ACTIVE.crs).padStart(3, '0')} for ${ACTIVE.title}.`;
+        n.hint = ACTIVE.legacy ? `Press XFER first: it swaps active 113.60 with standby ${ACTIVE.freq}. Then rotate CRS to ${ACTIVE.crs}.` : `Set standby to ${ACTIVE.freq}, press XFER, then rotate CRS to ${ACTIVE.crs}.`;
+        n.done = `NAV receivers tuned: ${ACTIVE.kindLabel} ${ACTIVE.freq}, CRS ${ACTIVE.crs}.`;
+      }
+    }
+  }
+
   const FIX_TEXT = {
     start: 'both engine start switches must be in CONT',
     speedbrake: 'the speed brake lever must be in ARMED',
@@ -303,10 +323,12 @@
      State
      ------------------------------------------------------------------------ */
   function freshState() {
+    const st = ACTIVE.start || { hdg: 64, mcpAlt: 4000, vs: -1200 };
     return {
-      baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: TARGET_QNH, prevFo: TARGET_QNH },
-      nav: { active: '113.60', standby: '109.75', crs: 80 },
+      baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: targetQnh(), prevFo: targetQnh() },
+      nav: { active: '113.60', standby: ACTIVE.hasLoc ? activeFreq() : '109.75', crs: 80 },
       autobrake: 'OFF',
+      brakeDisarmed: false,
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
       flaps: 5,
       flapPos: flapTravelFor(5),
@@ -314,8 +336,13 @@
       start: { eng1: 'FLT', eng2: 'FLT' },
       lights: { left: false, right: false },
       transponder: 'TA/RA',
+      fd: { capt: true },
+      efis: {
+        minsMode: 'RADIO', minsActive: false, minsRadio: 200, minsBaro: 1000, minsAck: false, minsAlert: false,
+        range: 10, ndMode: 'MAP'
+      },
       mcp: {
-        spd: START_IAS, hdg: START_HDG, alt: START_MCP_ALT, vs: START_VS, at: true,
+        spd: 210, hdg: st.hdg, alt: st.mcpAlt, vs: st.vs, at: true,
         modes: {
           atMode: 'MCP SPD',
           rollMode: 'HDG SEL',
@@ -325,45 +352,59 @@
           cmdA: true, cmdB: false, cws: false,
           app: false, vorloc: false,
           locCaptured: false, gsCaptured: false,
-          altHoldAlt: null, altHoldMCP: null, vnavAltMCP: null, vsArmed: false, cwsSide: null
+          altHoldAlt: null, altHoldMCP: null, vnavAltMCP: null, vsArmed: false, cwsSide: null,
+          flareArmed: false, flareEngaged: false, flareEntryVs: 0
         }
       }
     };
   }
 
+  installScenario(EHEHApproaches.buildScenario({
+    runway: '21', variant: 'ILSX', transition: 'IPTAS2F', startMode: 'full', legacy: true, weather: LEGACY_WEATHER
+  }));
   let state = freshState();
   let guided = null; // replaced by resetRun()
   let paused = false;
 
   const sim = {
     t: 0,
-    x: 0, y: 0, // NM east / north of EH594
-    alt: START_ALT, ias: START_IAS, iasRate: 0,
-    hdg: START_HDG, roll: 0, pitch: 0.9,
-    vs: START_VS, gs: 238, tas: 226, track: START_HDG,
+    x: 0, y: 0, // NM east / north of runway threshold
+    alt: 5100, ias: 210, iasRate: 0,
+    hdg: 64, roll: 0, pitch: 0.9,
+    vs: -1200, gs: 238, tas: 226, track: 64,
     n1: 42.6, manualN1: 42.6,
-    fmcSpeed: 210, activeWp: START_WP_INDEX,
-    nextDist: BESTI_DIST, dme: START_DME,
+    fmcSpeed: 210, activeWp: 0,
+    nextDist: 0, dme: 0,
     locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
-    vnavPathAlt: START_ALT, vnavSlope: 0, vnavDots: 0,
+    vnavPathAlt: 5100, vnavSlope: 0, vnavDots: 0,
     prevWpDist: null, wpApproaching: false,
-    cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0,
+    cmdVs: -1200, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0,
     altAlert: 'none', modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
     modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
-    lastFrame: 0, lastDisplay: 0
+    phase: 'air', onGround: false, touchdown: null, overrun: false,
+    groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
+    atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
+    decisionShown: false, vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
   };
 
   function resetSim() {
+    const st = ACTIVE.start || { x: 0, y: 0, altFt: 5100, ias: 210, hdg: 64, vs: -1200, mcpAlt: 4000, wp: 0, dist: 3.4 };
+    const startDme = ACTIVE.isRnp ? Math.hypot(st.x, st.y) : Math.hypot(st.x - EHO_REF.x, st.y - EHO_REF.y);
+    const startTas = ACTIVE.legacy ? 226 : st.ias * (1 + st.altFt * 0.0000151);
+    const startGs = ACTIVE.legacy ? 238 : windGroundForTrack(st.hdg, startTas).gs;
     Object.assign(sim, {
-      t: 0, x: 0, y: 0, alt: START_ALT, ias: START_IAS, iasRate: 0,
-      hdg: START_HDG, roll: 0, pitch: 0.9, vs: START_VS, gs: 238, tas: 226, track: START_HDG,
-      n1: 42.6, manualN1: 42.6, fmcSpeed: 210, activeWp: START_WP_INDEX,
-      nextDist: BESTI_DIST, dme: START_DME, locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
-      vnavPathAlt: START_ALT, vnavSlope: 0, vnavDots: 0, prevWpDist: null, wpApproaching: false,
-      cmdVs: START_VS, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
+      t: 0, x: st.x, y: st.y, alt: st.altFt, ias: st.ias, iasRate: 0,
+      hdg: st.hdg, roll: 0, pitch: 0.9, vs: st.vs, gs: startGs, tas: startTas, track: st.hdg,
+      n1: 42.6, manualN1: 42.6, fmcSpeed: 210, activeWp: st.wp,
+      nextDist: st.dist, dme: startDme, locDots: 0, locRate: 0, prevLocDots: 0, locLat: 0, locAng: 0, gsDots: 0, ilsAlong: 0,
+      vnavPathAlt: st.altFt, vnavSlope: 0, vnavDots: 0, prevWpDist: null, wpApproaching: false,
+      cmdVs: st.vs, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
       modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
       modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
-      lastFrame: 0, lastDisplay: 0
+      phase: 'air', onGround: false, touchdown: null, overrun: false,
+      groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
+      atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
+      decisionShown: false, vnavAltHintUntil: 0, lastFrame: 0, lastDisplay: 0
     });
   }
 
@@ -407,11 +448,22 @@
     'toastStack', 'captionText', 'drawerToggle', 'drawerClose', 'drawerScrim', 'sidePanel',
     'phaseSteps', 'sideEyebrow', 'sideTitle', 'progressCount', 'progressLabel', 'sideSub',
     'briefChips', 'progressFill', 'sideBody', 'focusCard', 'freeCard', 'checklistList',
-    'sideNote', 'sideFoot', 'hudDme', 'hudDmeValue', 'completeModal', 'modalClose', 'completeTitle',
+    'sideNote', 'sideFoot', 'hudDme', 'hudDmeLabel', 'hudDmeUnit', 'hudDmeValue', 'completeModal', 'modalClose', 'completeTitle',
     'completeFlapText', 'statTime', 'statItems', 'statHints', 'statConfig',
-    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn', 'pauseBtn', 'pauseText'
+    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn', 'pauseBtn', 'pauseText',
+    'shortFinalBtn', 'scenarioStart', 'outsideCanvas', 'flightPanel', 'fpPhase', 'fpMode', 'fpRa', 'fpGs', 'fpRemaining', 'fpStats', 'landingRestart', 'fpToggle',
+    'n1Cmd1', 'n1Cmd2', 'fdBtn', 'mcpAtText', 'eisThrustRef', 'displayZoom', 'displayZoomHint',
+    'minsReadout', 'minsKnob', 'minsRadioBtn', 'minsBaroBtn', 'rangeReadout', 'rangeKnob', 'ndMapBtn', 'ndAppBtn',
+    'pfdOverspeed', 'pfdIasBox', 'pfdMins', 'pfdMinsMarker',
+    'ndApp', 'ndAppLocDots', 'ndAppCourse', 'ndAppLocBar', 'ndAppGsDots', 'ndAppGsPtr', 'ndAppIdent', 'ndAppDme',
+    'ndRingInnerLabel', 'ndRingOuterLabel', 'ndRoseCircle', 'ndTrackPtr', 'ndOwnship',
+    'pitchLadderHorizon', 'annSpeedBrake', 'ndRangeBox', 'ndRangeStatic', 'ndFmcLabel', 'ndDmeLabel', 'ndCornerDme', 'ndCornerRx', 'ndAppLubber', 'ndAltArc'
   ];
   const dom = Object.fromEntries(domIds.map((id) => [id, document.getElementById(id)]));
+  domReady = true;
+  let outsideView = null;
+  let flightPanelOpen = false;
+  let zoomedDisplay = null;
 
   /* ------------------------------------------------------------------------
      WebAudio sound engine
@@ -493,12 +545,12 @@
     },
     warn() { this.tone(190, 0.16, 'sawtooth', 0.07); this.tone(150, 0.18, 'sawtooth', 0.07, 0.18); },
     identStation() {
-      const morse = { E: '.', H: '....', O: '---' };
+      const morse = { E: '.', H: '....', O: '---', Z: '--..' };
       const dot = 0.075, dash = 0.225, intra = 0.075, gap = 0.21, lead = 0.04;
       let t = lead;
       const canPlay = !this.muted && this.ensure();
       const ctx = this.ctx;
-      for (const ch of ILS_IDENT) {
+      for (const ch of activeIdent()) {
         const code = morse[ch];
         for (const sym of code) {
           const d = sym === '.' ? dot : dash;
@@ -534,6 +586,15 @@
   ];
   const ENG_GAUGE_MAX = { eng1: 100, eng2: 100, egt1: 1000, egt2: 1000, n2_1: 100, n2_2: 100 };
 
+  function n1BugPath(cx, cy, r, pct) {
+    const a = clamp(pct, 0, 100) / 100 * Math.PI;
+    const ux = Math.cos(a), uy = Math.sin(a), tx = -uy, ty = ux;
+    const tipx = cx + ux * (r + 1), tipy = cy + uy * (r + 1);
+    const bx = cx + ux * (r + 7), by = cy + uy * (r + 7);
+    const w1x = bx + tx * 4, w1y = by + ty * 4, w2x = bx - tx * 4, w2y = by - ty * 4;
+    return `M ${w1x.toFixed(1)} ${w1y.toFixed(1)} L ${tipx.toFixed(1)} ${tipy.toFixed(1)} L ${w2x.toFixed(1)} ${w2y.toFixed(1)}`;
+  }
+
   function gaugeHtml(g) {
     const { cx, cy, r } = g;
     let ticks = '';
@@ -545,29 +606,25 @@
       const x2 = (cx + r * c).toFixed(1), y2 = (cy + r * s).toFixed(1);
       ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#f2f2f2" stroke-width="${i % 5 === 0 ? 1.4 : 0.95}"/>`;
       if (g.n1 && i % 2 === 0) {
-        const lr = r - 10.5;
+        const lr = r - 9.5;
         const lx = cx + lr * c, ly = cy + lr * s + 2.4;
-        labels += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="#f2f2f2" font-size="7" font-weight="700" text-anchor="middle">${i}</text>`;
+        labels += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="#eef5fb" font-size="7.2" font-weight="700" text-anchor="middle">${i}</text>`;
       }
     }
-    // Green N1 command bug at 90 % (reference EIS green chevron).
+    // Green N1 reference bug; its position is updated live in renderDU.
     let bug = '';
     if (g.n1) {
-      const a = (162 * Math.PI) / 180;
-      const ux = Math.cos(a), uy = Math.sin(a), tx = -uy, ty = ux;
-      const tipx = cx + ux * (r + 1), tipy = cy + uy * (r + 1);
-      const bx = cx + ux * (r + 7), by = cy + uy * (r + 7);
-      const w1x = bx + tx * 4, w1y = by + ty * 4, w2x = bx - tx * 4, w2y = by - ty * 4;
-      bug = `<path d="M ${w1x.toFixed(1)} ${w1y.toFixed(1)} L ${tipx.toFixed(1)} ${tipy.toFixed(1)} L ${w2x.toFixed(1)} ${w2y.toFixed(1)}" fill="none" stroke="#50ff46" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+      bug = `<path id="${g.prefix}Bug" d="${n1BugPath(cx, cy, r, 90)}" fill="none" stroke="#50ff46" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
     // Red maximum ticks at the left end of every scale.
     const red1a = (172 * Math.PI) / 180, red2a = (178 * Math.PI) / 180;
     const red = `<line x1="${(cx + (r + 1) * Math.cos(red1a)).toFixed(1)}" y1="${(cy + (r + 1) * Math.sin(red1a)).toFixed(1)}" x2="${(cx + (r + 5) * Math.cos(red1a)).toFixed(1)}" y2="${(cy + (r + 5) * Math.sin(red1a)).toFixed(1)}" stroke="#ff4b3e" stroke-width="1.6" stroke-linecap="round"/>
       <line x1="${(cx + (r + 1) * Math.cos(red2a)).toFixed(1)}" y1="${(cy + (r + 1) * Math.sin(red2a)).toFixed(1)}" x2="${(cx + (r + 5) * Math.cos(red2a)).toFixed(1)}" y2="${(cy + (r + 5) * Math.sin(red2a)).toFixed(1)}" stroke="#ff4b3e" stroke-width="1.6" stroke-linecap="round"/>`;
-    return `<path id="${g.prefix}Sector" d="" fill="#8c7f93" opacity=".55"/>
-      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy}" fill="none" stroke="#f2f2f2" stroke-width="1.7" stroke-linecap="round"/>
+    return `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy}" fill="none" stroke="#2a3b49" stroke-width="5.5" opacity=".85"/>
+      <path id="${g.prefix}Sector" d="" fill="#89a7bd" opacity=".62"/>
+      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy}" fill="none" stroke="#e8f1f8" stroke-width="1.35" stroke-linecap="round"/>
       ${ticks}${labels}${bug}${red}
-      <line id="${g.prefix}Ptr" x1="${cx}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="#f7fafc" stroke-width="1.6" stroke-linecap="round"/>`;
+      <line id="${g.prefix}Ptr" x1="${cx}" y1="${cy}" x2="${cx + r}" y2="${cy}" stroke="#f7fafc" stroke-width="1.9" stroke-linecap="round"/>`;
   }
 
   function initStaticUi() {
@@ -582,7 +639,7 @@
         ladder += `<path d="M ${(-5 - 8).toFixed(1)} ${y.toFixed(1)} H -5 M 5 ${y.toFixed(1)} H ${(5 + 8).toFixed(1)}" stroke-width=".85" opacity=".6"/>`;
         continue;
       }
-      const len = absP === 10 || absP === 20 ? 32 : absP === 30 ? 22 : 20;
+      const len = absP === 10 ? 32 : absP === 20 || absP === 30 ? 22 : 20;
       const gap = 7;
       ladder += `<path d="M ${-gap - len} ${y.toFixed(1)} H ${-gap} M ${gap} ${y.toFixed(1)} H ${gap + len}"/>`;
       if (absP === 10 || absP === 20) {
@@ -671,21 +728,22 @@
     ENG_GAUGES.forEach((g) => {
       dom[g.prefix + 'Sector'] = document.getElementById(g.prefix + 'Sector');
       dom[g.prefix + 'Ptr'] = document.getElementById(g.prefix + 'Ptr');
+      if (g.n1) dom[g.prefix + 'Bug'] = document.getElementById(g.prefix + 'Bug');
     });
     dom.eng1N1 = document.getElementById('eng1N1');
     dom.eng2N1 = document.getElementById('eng2N1');
 
-    // EIS flap position dial (9 detents over 315 degrees, UP at left).
-    const fcx = 184, fcy = 320, fr = 26;
+    // EIS flap position dial (9 detents over 315 degrees, UP at left), moved below FF box.
+    const fcx = 184, fcy = 323, fr = 24;
     let gate = '';
     for (let i = 0; i < FLAP_VALUES.length; i++) {
       const a = ((180 + (i * 315) / (FLAP_VALUES.length - 1)) * Math.PI) / 180;
       const c = Math.cos(a), s = Math.sin(a);
       gate += `<line x1="${(fcx + (fr - 3) * c).toFixed(1)}" y1="${(fcy + (fr - 3) * s).toFixed(1)}" x2="${(fcx + fr * c).toFixed(1)}" y2="${(fcy + fr * s).toFixed(1)}" stroke="#f2f2f2" stroke-width="${i === 0 || i === 8 ? 1.6 : 1.1}"/>`;
       const lr = fr - 7.6;
-      gate += `<text x="${(fcx + lr * c).toFixed(1)}" y="${(fcy + lr * s + 1.8).toFixed(1)}" fill="#38d9f5" font-size="4.9" font-weight="700" text-anchor="middle">${FLAP_LABELS[i]}</text>`;
+      gate += `<text x="${(fcx + lr * c).toFixed(1)}" y="${(fcy + lr * s + 1.8).toFixed(1)}" fill="#7de8fb" font-size="5.7" font-weight="700" text-anchor="middle">${FLAP_LABELS[i]}</text>`;
     }
-    gate += '<g id="duFlapPtr" transform="rotate(-90 184 320)"><polygon points="184,306 180.3,314.5 187.7,314.5" fill="#f2f2f2" stroke="#020406" stroke-width=".6"/></g>';
+    gate += '<g id="duFlapPtr" transform="rotate(-90 184 323)"><polygon points="184,310 181.5,315 186.5,315" fill="#f2f2f2" stroke="#020406" stroke-width=".6"/></g>';
     dom.duFlapGate.innerHTML = gate;
     dom.duFlapPtr = document.getElementById('duFlapPtr');
 
@@ -727,6 +785,49 @@
     return (Math.asin(clamp(vsFpm / denom, -0.9, 0.9)) * 180) / Math.PI;
   }
 
+  function indicatedAltFt() {
+    const baro = state.baro.captStd ? 1013 : state.baro.capt;
+    return sim.alt + (baro - targetQnh()) * 30;
+  }
+
+  function ilsSignalValid() {
+    return !!(ACTIVE && ACTIVE.hasLoc && state.nav.active === activeFreq());
+  }
+
+  function ilsApproachConfigured() {
+    return ilsSignalValid() && state.nav.crs === activeCrs();
+  }
+
+  function selectedMinimum() {
+    const e = state.efis;
+    return e.minsMode === 'RADIO' ? e.minsRadio : e.minsBaro;
+  }
+
+  function currentMinimumValue() {
+    const e = state.efis;
+    return e.minsMode === 'RADIO' ? Math.max(0, runwayRa()) : indicatedAltFt();
+  }
+
+  function updateMinsState() {
+    const e = state.efis;
+    if (!e.minsActive || sim.phase !== 'air') {
+      e.minsAlert = false;
+      if (sim.phase !== 'air') e.minsAck = false;
+      return;
+    }
+    const below = currentMinimumValue() < selectedMinimum();
+    if (!below && e.minsAck && currentMinimumValue() > selectedMinimum() + 20) e.minsAck = false;
+    e.minsAlert = below && !e.minsAck;
+  }
+
+  function roundRaDisplay(raFt) {
+    const ra = Math.max(0, raFt);
+    if (ra < 10) return Math.round(ra);
+    if (ra < 100) return Math.round(ra / 5) * 5;
+    if (ra < 500) return Math.round(ra / 10) * 10;
+    return Math.round(ra / 20) * 20;
+  }
+
   const FLAP_MAX_SPEED = { 0: 340, 1: 250, 2: 250, 5: 250, 10: 210, 15: 200, 25: 190, 30: 175, 40: 166 };
   const MIN_MANEUVER_SPEED = [211, 191, 181, 171, 171, 161, 151, 146, 141];
 
@@ -737,7 +838,9 @@
     const selectedSpeed = vnavActive ? sim.fmcSpeed : m.spd;
 
     // Moving artificial horizon (upper 278 px only; lower region is black).
-    dom.pfdHorizon.setAttribute('transform', `translate(140 138) rotate(${(-sim.roll).toFixed(2)}) translate(0 ${(sim.pitch * 3.6).toFixed(1)})`);
+    const horizonTransform = `translate(140 138) rotate(${(-sim.roll).toFixed(2)}) translate(0 ${(sim.pitch * 3.6).toFixed(1)})`;
+    dom.pfdHorizon.setAttribute('transform', horizonTransform);
+    if (dom.pitchLadderHorizon) dom.pitchLadderHorizon.setAttribute('transform', horizonTransform);
     dom.pfdBankPointer.setAttribute('transform', `rotate(${sim.roll.toFixed(2)} 140 138)`);
     if (dom.pfdSlipSkid) dom.pfdSlipSkid.setAttribute('transform', 'translate(0 0)');
 
@@ -746,8 +849,8 @@
     const cmdPitch = gammaFor(sim.cmdVs, sim.gs) + aoa;
     const pitchErr = cmdPitch - sim.pitch;
     const rollErr = sim.cmdBank - sim.roll;
-    const showPitchFd = !md.cws && md.pitchMode && md.pitchMode !== 'CWS P';
-    const showRollFd = !md.cws && md.rollMode && md.rollMode !== 'CWS R';
+    const showPitchFd = state.fd.capt && !md.cws && md.pitchMode && md.pitchMode !== 'CWS P';
+    const showRollFd = state.fd.capt && !md.cws && md.rollMode && md.rollMode !== 'CWS R';
     dom.fdPitchBar.style.display = showPitchFd ? '' : 'none';
     dom.fdRollBar.style.display = showRollFd ? '' : 'none';
     dom.fdPitchBar.setAttribute('transform', `translate(0 ${(138 - clamp(pitchErr * 3.6 * 1.7, -64, 64)).toFixed(1)})`);
@@ -780,17 +883,29 @@
       const h = Math.min(4, yMax - y);
       limits += `<rect x="55.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ff3030'}"/>`;
     }
-    const shakerSpeed = Math.max(80, minSpeed - 15);
-    const yShaker = clamp(138 - (shakerSpeed - ias) * SPD_PX, 34, 264);
-    for (let y = yMin, k = 0; y < yShaker - 0.5; y += 4.5, k++) {
-      const h = Math.min(4.5, yShaker - y);
-      limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ffb629'}"/>`;
+    if (sim.phase === 'air') {
+      const shakerSpeed = Math.max(80, minSpeed - 15);
+      const yShaker = clamp(138 - (shakerSpeed - ias) * SPD_PX, 34, 264);
+      for (let y = yMin, k = 0; y < yShaker - 0.5; y += 4.5, k++) {
+        const h = Math.min(4.5, yShaker - y);
+        limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ffb629'}"/>`;
+      }
+      for (let y = yShaker, k = 0; y < 263.5; y += 4, k++) {
+        const h = Math.min(4, 264 - y);
+        limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ff3030'}"/>`;
+      }
     }
-    for (let y = yShaker, k = 0; y < 263.5; y += 4, k++) {
-      const h = Math.min(4, 264 - y);
-      limits += `<rect x="22.2" y="${y.toFixed(1)}" width="4.6" height="${h.toFixed(1)}" fill="${k % 2 ? '#000000' : '#ff3030'}"/>`;
-    }
+    // Green flap-maneuver speed mark and white/amber/red limit bands kept off the labels.
+    limits += `<line x1="62" x2="66" y1="${yMin.toFixed(1)}" y2="${yMin.toFixed(1)}" stroke="#50ff46" stroke-width="1.35"/>` +
+      `<path d="M62 ${(yMin - 3).toFixed(1)} l4 3 -4 3z" fill="#50ff46"/>`;
     if (dom.pfdSpeedLimits) dom.pfdSpeedLimits.innerHTML = limits;
+    const overspeed = ias > maxSpeed + 0.5;
+    if (dom.pfdIasBox) dom.pfdIasBox.setAttribute('stroke', overspeed ? '#ff3030' : '#f2f2f2');
+    if (dom.pfdIas) dom.pfdIas.setAttribute('fill', overspeed ? '#ff5a4c' : '#f2f2f2');
+    if (dom.pfdOverspeed) {
+      dom.pfdOverspeed.style.display = overspeed ? '' : 'none';
+      dom.pfdOverspeed.setAttribute('fill', Math.floor(sim.t * 4) % 2 === 0 ? '#ff5a4c' : '#ffd27a');
+    }
 
     const trendKt = clamp(sim.iasRate * 10, -45, 45);
     if (Math.abs(trendKt) >= 1.2) {
@@ -810,8 +925,7 @@
     // Altitude tape. Displayed altitude follows the selected pressure setting;
     // labels every 200 ft with 20 ft minor graduations, numeric readout in 20 ft steps.
     const ALT_PX = 0.38;
-    const baroSelected = state.baro.captStd ? 1013 : state.baro.capt;
-    const indAlt = alt + (baroSelected - TARGET_QNH) * 30;
+    const indAlt = indicatedAltFt();
     let altTicks = '';
     const altStart = Math.floor((indAlt - 340) / 20) * 20;
     for (let v = altStart; v <= indAlt + 340; v += 20) {
@@ -830,6 +944,29 @@
     dom.pfdAlt.setAttribute('font-size', altText.length > 4 ? '13.4' : '15.5');
     dom.pfdSelAlt.textContent = String(m.alt);
     dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `${state.baro.capt} hPa`;
+    const efis = state.efis;
+    if (dom.pfdMins) {
+      if (efis.minsActive) {
+        const label = efis.minsMode === 'RADIO' ? 'RADIO' : 'BARO';
+        dom.pfdMins.style.display = '';
+        dom.pfdMins.textContent = `${label} ${selectedMinimum()}`;
+        dom.pfdMins.setAttribute('fill', efis.minsAlert ? '#ffb648' : '#50ff46');
+      } else {
+        dom.pfdMins.style.display = 'none';
+        dom.pfdMins.textContent = '';
+      }
+    }
+    if (dom.pfdMinsMarker) {
+      if (efis.minsActive && efis.minsMode === 'BARO') {
+        const minY = 138 - (efis.minsBaro - indAlt) * ALT_PX;
+        dom.pfdMinsMarker.style.display = '';
+        dom.pfdMinsMarker.setAttribute('transform', `translate(0 ${minY.toFixed(1)})`);
+        dom.pfdMinsMarker.querySelector('line').setAttribute('stroke', efis.minsAlert ? '#ffb648' : '#50ff46');
+        dom.pfdMinsMarker.querySelector('path').setAttribute('fill', efis.minsAlert ? '#ffb648' : '#50ff46');
+      } else {
+        dom.pfdMinsMarker.style.display = 'none';
+      }
+    }
     const alert = sim.altAlert;
     const flash = Math.floor(sim.t * 4) % 2 === 0;
     dom.pfdSelAltBox.setAttribute('stroke', alert === 'acquire' ? '#f2f2f2' : 'none');
@@ -846,40 +983,47 @@
     const showVsBug = md.pitchMode === 'V/S' || md.pitchArmed === 'V/S' || md.vsArmed;
     dom.pfdVsBug.style.display = showVsBug ? '' : 'none';
     if (showVsBug) {
-      dom.pfdVsBug.setAttribute('transform', `translate(0 ${(clamp(vsToY(m.vs), 38, 260) - 138).toFixed(1)})`);
+      dom.pfdVsBug.setAttribute('transform', `translate(0 ${clamp(vsToY(m.vs), 38, 260).toFixed(1)})`);
     }
 
     // Secondary readouts: GS/TAS in lower compass area, QNH, REF speed, conditional RA.
     dom.pfdGs.textContent = `GS ${Math.round(sim.gs)}`;
     if (dom.pfdTas) dom.pfdTas.textContent = `TAS ${Math.round(sim.tas)}`;
-    const ra = alt - RUNWAY_ELEV;
+    const ra = RUNWAY.raFt(alt, sim.x, sim.y);
     if (ra > 2500) {
       dom.pfdRa.style.display = 'none';
       dom.pfdRa.textContent = '';
     } else {
       dom.pfdRa.style.display = '';
-      dom.pfdRa.textContent = `RA ${Math.max(0, roundTo(ra, 10))}`;
+      dom.pfdRa.textContent = `RA ${roundRaDisplay(ra)}`;
+    }
+    if (dom.annSpeedBrake) {
+      const annOn = state.speedbrake === 'ARMED' && !sim.spoilersDeployed && sim.phase === 'air';
+      dom.annSpeedBrake.classList.toggle('on', annOn);
+      dom.annSpeedBrake.classList.toggle('off', !annOn);
     }
     dom.pfdCrs.textContent = `CRS ${pad(state.nav.crs, 3)}`;
     dom.pfdVref.textContent = `REF ${vrefFor(flapVal)}`;
     const soundSpeed = 38.967 * Math.sqrt(273.15 - 2);
     const mach = sim.tas / soundSpeed;
     if (dom.pfdMach) dom.pfdMach.textContent = mach >= 0.4 ? mach.toFixed(2).replace(/^0/, '') : '';
-    const pfdIlsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
-    dom.pfdProc.textContent = pfdIlsTuned ? 'ILS X' : 'IPTAS 2F';
-    dom.pfdProc.style.display = pfdIlsTuned ? '' : 'none';
-    dom.pfdCrs.style.display = pfdIlsTuned ? '' : 'none';
+    const pfdIlsSignal = ilsSignalValid();
+    dom.pfdProc.textContent = pfdIlsSignal ? ACTIVE.short : (ACTIVE.isRnp ? ACTIVE.title : ACTIVE.transitionName);
+    dom.pfdProc.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
+    dom.pfdCrs.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
     if (dom.pfdIlsId) {
-      dom.pfdIlsId.style.display = pfdIlsTuned ? '' : 'none';
-      if (pfdIlsTuned) dom.pfdIlsId.textContent = `${ILS_IDENT} ${state.nav.active}`;
+      dom.pfdIlsId.style.display = pfdIlsSignal ? '' : 'none';
+      if (pfdIlsSignal) dom.pfdIlsId.textContent = `${activeIdent()} ${state.nav.active}`;
     }
     if (dom.pfdDme) {
-      dom.pfdDme.style.display = pfdIlsTuned ? '' : 'none';
-      if (pfdIlsTuned) dom.pfdDme.textContent = `DME ${sim.dme.toFixed(1)}`;
+      dom.pfdDme.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
+      if (pfdIlsSignal) dom.pfdDme.textContent = `DME ${sim.dme.toFixed(1)}`;
+      else if (ACTIVE.isRnp) dom.pfdDme.textContent = `THR ${Math.hypot(sim.x, sim.y).toFixed(1)}`;
     }
 
-    // ILS and VNAV deviation scales and diamond pointers.
-    const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    // ILS and VNAV deviation scales and diamond pointers. Raw LOC/GS are shown
+    // whenever the ILS frequency is tuned, independent of the selected MCP course.
+    const ilsTuned = pfdIlsSignal;
     const vnavDriving = (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') && !md.gsCaptured;
     const setPtrStyle = (path, full) => {
       if (!path) return;
@@ -891,12 +1035,12 @@
     dom.pfdVnavScale.style.display = (vnavDriving && !ilsTuned) ? '' : 'none';
     dom.pfdVnavDev.style.display = vnavDriving ? '' : 'none';
     dom.pfdLocPtr.style.display = ilsTuned ? '' : 'none';
-    dom.pfdGsPtr.style.display = (ilsTuned && !vnavDriving) ? '' : 'none';
+    dom.pfdGsPtr.style.display = (ilsTuned && ACTIVE.hasGs && !vnavDriving && sim.phase === 'air') ? '' : 'none';
     if (ilsTuned) {
       const loc = clamp(sim.locDots, -3, 3);
       dom.pfdLocPtr.setAttribute('transform', `translate(${(loc * 14).toFixed(1)} 0)`);
       setPtrStyle(dom.pfdLocPtr.querySelector('path'), Math.abs(sim.locDots) <= 2.5);
-      if (!vnavDriving) {
+      if (!vnavDriving && ACTIVE.hasGs) {
         const gs = clamp(sim.gsDots, -2.5, 2.5);
         dom.pfdGsPtr.setAttribute('transform', `translate(0 ${(gs * 16).toFixed(1)})`);
         setPtrStyle(dom.pfdGsPtr.querySelector('path'), Math.abs(sim.gsDots) <= 2.5);
@@ -923,31 +1067,119 @@
 
   function renderND() {
     const n = state.nav, md = state.mcp.modes;
-    const trk = sim.track;
+    const trk = sim.track, hdg = sim.hdg;
     const tas = Math.round(sim.tas);
     const gs = Math.round(sim.gs);
-    const trueTrkRad = ((trk + VAR_DEG) * Math.PI) / 180;
-    const sinT = Math.sin(trueTrkRad), cosT = Math.cos(trueTrkRad);
-    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-trk).toFixed(2)} ${ND_CX} ${ND_CY})`);
-    const courseVisible = n.active === ILS_FREQ && n.crs === ILS_CRS;
+    const efis = state.efis;
+    const appMode = efis.ndMode === 'APP';
+    const range = efis.range;
+    const ndScale = ND_RADIUS_PX / range;
+    const signal = ilsSignalValid();
+    const refHdg = appMode ? hdg : trk;
+    const refRad = ((refHdg + VAR_DEG) * Math.PI) / 180;
+    const sinT = Math.sin(refRad), cosT = Math.cos(refRad);
+    dom.ndRoseTicks.setAttribute('transform', `rotate(${(-refHdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
+
+    // Dynamic range rings and labels (inner ring = half range, outer ring = full range).
+    if (dom.ndRings && dom.ndRings.children.length >= 2) {
+      dom.ndRings.children[0].setAttribute('r', (ndScale * range / 2).toFixed(1));
+      dom.ndRings.children[1].setAttribute('r', (ndScale * range).toFixed(1));
+    }
+    if (dom.ndRingInnerLabel) dom.ndRingInnerLabel.textContent = String(range / 2);
+    if (dom.ndRingOuterLabel) dom.ndRingOuterLabel.textContent = String(range);
+    for (const el of [dom.ndRings, dom.ndRingInnerLabel, dom.ndRingOuterLabel]) {
+      if (el) el.style.display = appMode ? 'none' : '';
+    }
+
+    const courseVisible = !appMode && signal;
     dom.ndCourse.style.display = courseVisible ? '' : 'none';
     dom.ndCourse.setAttribute('transform', `rotate(${(n.crs - trk).toFixed(2)} ${ND_CX} ${ND_CY})`);
     if (dom.ndHdgBug) {
       dom.ndHdgBug.setAttribute('transform', `rotate(${(state.mcp.hdg - trk).toFixed(2)} ${ND_CX} ${ND_CY})`);
-      dom.ndHdgBug.style.display = '';
+      dom.ndHdgBug.style.display = appMode ? 'none' : '';
     }
-    dom.ndFreq.textContent = n.active;
-    dom.ndCrs.textContent = `${pad(n.crs, 3)}°`;
-    dom.ndDme.textContent = sim.dme.toFixed(1);
+    if (dom.ndTrackPtr) dom.ndTrackPtr.style.display = appMode ? 'none' : '';
+    if (dom.ndOwnship) dom.ndOwnship.style.display = appMode ? 'none' : '';
+    dom.ndApp.style.display = appMode ? '' : 'none';
+    dom.ndRoute.style.display = appMode ? 'none' : '';
+
+    dom.ndCrs.textContent = `${pad(ACTIVE.isRnp ? activeCrs() : n.crs, 3)}°`;
+    if (dom.ndDmeLabel) dom.ndDmeLabel.textContent = ACTIVE.isRnp ? 'THR ' : 'DME ';
     dom.ndGs.textContent = `GS ${gs}`;
     dom.ndTas.textContent = `TAS ${tas}`;
-    dom.ndProc.textContent = courseVisible ? 'ILS X' : 'IPTAS 2F';
-    dom.ndMode.textContent = 'MAP';
-    if (dom.ndRxLabel) dom.ndRxLabel.textContent = n.active === ILS_FREQ ? 'ILS 1' : 'VOR 1';
-    dom.ndHdgTop.innerHTML = `TRK ${pad(mod(Math.round(trk), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`;
-    dom.ndWind.textContent = `${WIND_DIR}°/${WIND_SPD}`;
-    const windRel = mod(WIND_DIR - trk, 360);
-    if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windRel - 45).toFixed(1)} 56 23)`);
+    dom.ndMode.textContent = appMode ? 'APP' : 'MAP';
+    if (dom.ndRxLabel) dom.ndRxLabel.textContent = signal ? activeIdent() : (ACTIVE.isRnp ? 'GNSS' : (n.active === activeFreq() ? 'ILS' : 'VOR 1'));
+    dom.ndFreq.textContent = signal ? n.active : (ACTIVE.isRnp ? '' : (appMode ? '---' : n.active));
+    dom.ndDme.textContent = signal || ACTIVE.isRnp ? sim.dme.toFixed(1) : '---';
+    dom.ndProc.textContent = signal ? ACTIVE.short : (appMode && !ACTIVE.isRnp ? '---' : ACTIVE.isRnp ? 'RNP Y' : ACTIVE.transitionName);
+    dom.ndHdgTop.innerHTML = appMode
+      ? `HDG ${pad(mod(Math.round(hdg), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`
+      : `TRK ${pad(mod(Math.round(trk), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`;
+    dom.ndWind.textContent = `${activeWindDir()}°/${activeWindSpd()}`;
+    // Wind arrow points downwind relative to the map reference (track-up MAP / heading-up APP).
+    const windToRel = mod(activeWindDir() + 180 - refHdg, 360);
+    if (dom.ndWindArrow) dom.ndWindArrow.setAttribute('transform', `rotate(${(windToRel - 45).toFixed(1)} 56 23)`);
+
+    if (dom.ndRangeStatic) dom.ndRangeStatic.textContent = String(range);
+    if (dom.ndRangeBox) dom.ndRangeBox.style.display = appMode ? 'none' : '';
+    for (const el of [dom.ndFmcLabel, dom.ndCornerDme, dom.ndCornerRx]) {
+      if (el) el.style.display = appMode ? 'none' : '';
+    }
+    if (dom.ndNext) dom.ndNext.style.display = 'none';
+
+    if (appMode) {
+      const locValid = signal;
+      const gsValid = signal && ACTIVE.hasGs && sim.phase === 'air';
+      if (dom.ndAltArc) dom.ndAltArc.style.display = 'none';
+      dom.ndAppLocDots.style.display = locValid ? '' : 'none';
+      dom.ndAppLocBar.style.display = locValid ? '' : 'none';
+      dom.ndAppGsDots.style.display = gsValid ? '' : 'none';
+      dom.ndAppGsPtr.style.display = gsValid ? '' : 'none';
+      dom.ndAppCourse.style.display = locValid ? '' : 'none';
+      dom.ndAppCourse.setAttribute('transform', `rotate(${(n.crs - hdg).toFixed(2)} ${ND_CX} ${ND_CY})`);
+      if (locValid) {
+        const loc = clamp(sim.locDots, -3, 3);
+        // Local translation stays perpendicular to the selected course inside the rotating group.
+        dom.ndAppLocBar.setAttribute('transform', `translate(${(loc * 8).toFixed(1)} 0)`);
+      }
+      if (gsValid) {
+        const gsD = clamp(sim.gsDots, -2.5, 2.5);
+        dom.ndAppGsPtr.setAttribute('transform', `translate(0 ${(gsD * 8).toFixed(1)})`);
+      }
+      dom.ndAppIdent.textContent = signal ? `${activeIdent()} ${n.active}` : 'ILS ---';
+      dom.ndAppDme.textContent = signal ? `DME ${sim.dme.toFixed(1)}` : 'DME ---';
+      dom.ndAppIdent.setAttribute('fill', signal ? '#f2f2f2' : '#7f8d9b');
+      dom.ndAppDme.setAttribute('fill', signal ? '#50ff46' : '#7f8d9b');
+      dom.ndWpt.style.display = 'none';
+      dom.ndWptName.textContent = '';
+      if (dom.ndWptAlt) dom.ndWptAlt.textContent = '';
+      dom.ndWptDme.textContent = '';
+      dom.ndNext.textContent = '---';
+      if (dom.hudDmeValue) dom.hudDmeValue.textContent = sim.dme.toFixed(1);
+      return;
+    }
+
+    // Selected-altitude range arc in MAP, only while closing in V/S and within the selected range.
+    if (dom.ndAltArc) {
+      let arcVisible = false, arcPath = '';
+      if (sim.phase === 'air' && md.pitchMode === 'V/S' && Math.abs(sim.vs) > 50) {
+        const diffAlt = selectedAltTrue() - sim.alt;
+        const closing = diffAlt * sim.vs > 0;
+        const distNm = closing ? Math.abs(diffAlt / sim.vs) * sim.gs / 60 : Infinity;
+        if (distNm > 0.05 && distNm <= range) {
+          const rPx = distNm * ndScale;
+          const pts = [];
+          for (let k = -6; k <= 6; k++) {
+            const ang = (k / 6) * 55 * Math.PI / 180;
+            pts.push(`${(ND_CX + Math.sin(ang) * rPx).toFixed(1)},${(ND_CY - Math.cos(ang) * rPx).toFixed(1)}`);
+          }
+          arcPath = 'M ' + pts.join(' L ');
+          arcVisible = true;
+        }
+      }
+      dom.ndAltArc.style.display = arcVisible ? '' : 'none';
+      if (arcVisible) dom.ndAltArc.setAttribute('d', arcPath);
+    }
 
     // Track-up moving map centered on the simulated airplane position.
     const acX = sim.x, acY = sim.y;
@@ -955,34 +1187,70 @@
       const rx = p.x - acX, ry = p.y - acY;
       const right = rx * cosT - ry * sinT;
       const forward = rx * sinT + ry * cosT;
-      return { x: ND_CX + right * ND_SCALE, y: ND_CY - forward * ND_SCALE };
+      return { x: ND_CX + right * ndScale, y: ND_CY - forward * ndScale };
     };
-    const next = activeNextWaypoint();
+    const next = sim.phase === 'air' ? activeNextWaypoint() : null;
     const activeId = next ? next.wp.id : '';
     const routePts = [];
-    ROUTE_POINTS.forEach((wp) => {
-      const s = project(wp.pos);
-      routePts.push(`${s.x.toFixed(1)},${s.y.toFixed(1)}`);
+    const activeIdx = next ? ROUTE_POINTS.findIndex((wp) => wp.id === activeId) : -1;
+    if (next) {
+      // Start the active route at ownship; passed legs are removed from the map.
+      routePts.push(`${ND_CX},${ND_CY}`);
+      const ap = project(next.wp.pos);
+      routePts.push(`${ap.x.toFixed(1)},${ap.y.toFixed(1)}`);
+    }
+    ROUTE_POINTS.forEach((wp, idx) => {
       const g = dom.wpGroups && dom.wpGroups[wp.id];
+      const future = next && idx > activeIdx;
+      const s = project(wp.pos);
+      const onMap = s.x > 10 && s.x < 236 && s.y > 22 && s.y < 316;
+      const declutter = range >= 40;
       if (g) {
-        g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
-        g.style.display = wp.id === activeId ? 'none' : '';
+        if (future && onMap) {
+          g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
+          g.style.display = '';
+          const label = g.querySelector('.nd-wp-label');
+          if (label) label.style.display = declutter ? 'none' : '';
+        } else {
+          g.style.display = 'none';
+        }
       }
+      if (future) routePts.push(`${s.x.toFixed(1)},${s.y.toFixed(1)}`);
     });
-    dom.ndRouteLine.setAttribute('points', routePts.join(' '));
+    const declutterText = range >= 40;
     if (next) {
       const ap = project(next.wp.pos);
+      dom.ndRouteLine.setAttribute('points', routePts.join(' '));
+      const onMap = ap.x > 10 && ap.x < 236 && ap.y > 22 && ap.y < 316;
+      dom.ndWpt.style.display = onMap ? '' : 'none';
       dom.ndWpt.setAttribute('transform', `translate(${ap.x.toFixed(1)} ${ap.y.toFixed(1)})`);
-      if (dom.ndWptMapName) dom.ndWptMapName.textContent = next.wp.name;
+      if (dom.ndWptMapName) {
+        dom.ndWptMapName.textContent = next.wp.name;
+        dom.ndWptMapName.style.display = declutterText ? 'none' : '';
+      }
       dom.ndWptName.textContent = next.wp.name;
       if (dom.ndWptAlt) dom.ndWptAlt.textContent = next.wp.alt || '';
       dom.ndWptDme.textContent = `${next.dist.toFixed(1)} NM`;
       dom.ndNext.textContent = `${next.wp.name} ${next.dist.toFixed(1)} NM`;
     } else {
-      dom.ndWpt.setAttribute('transform', 'translate(-999 -999)');
+      dom.ndRouteLine.setAttribute('points', '');
+      dom.ndWpt.style.display = 'none';
+      dom.ndWptName.textContent = '---';
+      if (dom.ndWptAlt) dom.ndWptAlt.textContent = '';
+      dom.ndWptDme.textContent = '---';
       dom.ndNext.textContent = '---';
     }
     if (dom.hudDmeValue) dom.hudDmeValue.textContent = sim.dme.toFixed(1);
+  }
+
+  function thrustReference() {
+    const md = state.mcp.modes;
+    if (sim.phase !== 'air') return { n1: null, label: '' };
+    // G/A is the thrust limit after G/S capture, independent of A/T command or engagement.
+    if (md.gsCaptured) return { n1: 95, label: 'G/A' };
+    const limit = maxClimbN1(sim.alt);
+    const climbing = sim.vs > 30 || (md.atMode === 'N1' && state.mcp.alt > sim.alt + 50);
+    return { n1: limit, label: climbing ? 'CLB' : 'CRZ' };
   }
 
   function renderDU() {
@@ -1016,17 +1284,28 @@
 
     dom.eng1N1.textContent = n1a.toFixed(1);
     dom.eng2N1.textContent = n1b.toFixed(1);
+    const ref = thrustReference();
+    const hasRef = ref.n1 != null;
+    const refText = hasRef ? clamp(ref.n1, 0, 100).toFixed(1) : '';
+    if (dom.n1Cmd1) dom.n1Cmd1.textContent = refText;
+    if (dom.n1Cmd2) dom.n1Cmd2.textContent = refText;
+    if (dom.eisThrustRef) dom.eisThrustRef.textContent = ref.label;
+    if (dom.eng1Bug) {
+      const g1 = ENG_GAUGES[0];
+      dom.eng1Bug.style.display = hasRef ? '' : 'none';
+      if (hasRef) dom.eng1Bug.setAttribute('d', n1BugPath(g1.cx, g1.cy, g1.r, ref.n1));
+    }
+    if (dom.eng2Bug) {
+      const g2 = ENG_GAUGES[1];
+      dom.eng2Bug.style.display = hasRef ? '' : 'none';
+      if (hasRef) dom.eng2Bug.setAttribute('d', n1BugPath(g2.cx, g2.cy, g2.r, ref.n1));
+    }
     dom.egt1.textContent = String(Math.round(egt1));
     dom.egt2.textContent = String(Math.round(egt2));
     dom.n2_1.textContent = n2a.toFixed(1);
     dom.n2_2.textContent = n2b.toFixed(1);
     dom.ff1.textContent = ff1.toFixed(2);
     dom.ff2.textContent = ff2.toFixed(2);
-
-    const flapIdx = flapIndexForTravel(state.flapPos);
-    dom.duFlaps.textContent = flapsLabel(flapDisplayValue());
-    const rot = (flapIdx * 315) / (FLAP_VALUES.length - 1) - 90;
-    if (dom.duFlapPtr) dom.duFlapPtr.setAttribute('transform', `rotate(${rot.toFixed(1)} 184 320)`);
   }
 
   function renderDisplays() {
@@ -1049,6 +1328,7 @@
     const pitch = md.cws ? '' : (md.pitchMode || '');
     const rollArmed = md.cws ? '' : (md.rollArmed || '');
     let pitchArmed = md.cws ? '' : (md.pitchArmed || '');
+    if (!md.cws && md.flareArmed && md.pitchMode === 'G/S') pitchArmed = 'FLARE';
     if (!md.cws && md.vsArmed && md.pitchMode === 'ALT HOLD' && !pitchArmed.includes('V/S')) {
       pitchArmed = pitchArmed ? pitchArmed + ' V/S' : 'V/S';
     }
@@ -1058,14 +1338,15 @@
       ap2 = 'CWS P';
       apColor = '#ffb629';
     } else if (apOn) {
-      if (md.locCaptured && (md.cmdA !== md.cmdB)) {
+      const preFlare = ACTIVE.hasGs && md.locCaptured && !(md.flareArmed || md.flareEngaged || md.pitchMode === 'FLARE');
+      if (ACTIVE.hasGs && (preFlare || (md.locCaptured && md.cmdA !== md.cmdB))) {
         ap = 'SINGLE CH';
         apColor = '#ffb629';
       } else {
         ap = 'CMD';
       }
     } else {
-      ap = 'FD';
+      ap = sim.phase === 'air' && state.fd.capt ? 'FD' : '';
     }
     dom.fmaAt.textContent = at;
     dom.fmaRoll.textContent = roll;
@@ -1115,6 +1396,7 @@
       case 'cmdB': return md.cmdB;
       case 'cws': return !!md.cws && md.cwsSide === 'A';
       case 'cwsB': return !!md.cws && md.cwsSide === 'B';
+      case 'fd': return !!state.fd.capt;
       default: return false;
     }
   }
@@ -1129,7 +1411,8 @@
     dom.mcpVs.textContent = vsVisible ? ((m.vs > 0 ? '+' : '') + m.vs) : '';
     dom.mcpAt.classList.toggle('lit', m.at);
     dom.mcpAt.setAttribute('aria-pressed', String(m.at));
-    dom.mcpAt.textContent = m.at ? 'A/T ARM' : 'A/T OFF';
+    if (dom.mcpAtText) dom.mcpAtText.textContent = m.at ? 'A/T ARM' : 'A/T OFF';
+    else dom.mcpAt.textContent = m.at ? 'A/T ARM' : 'A/T OFF';
     $$('[data-mcp]', dom.mcpPanel).forEach((btn) => {
       const on = mcpButtonLit(btn.dataset.mcp);
       btn.classList.toggle('lit', on);
@@ -1143,7 +1426,8 @@
     knobState(dom.mcpSpdKnob, -135 + ((m.spd - 100) / 240) * 270, m.spd, `${m.spd} knots`);
     knobState(dom.mcpHdgKnob, -135 + (m.hdg / 360) * 270, m.hdg, `Heading ${pad(m.hdg, 3)}`);
     knobState(dom.mcpAltKnob, -135 + (m.alt / 41000) * 270, m.alt, `${m.alt} feet`);
-    knobState(dom.mcpVsKnob, -135 + ((m.vs + 6000) / 12000) * 270, m.vs, `${m.vs} feet per minute`);
+    dom.mcpVsKnob.style.backgroundPositionY = `${m.vs / 50}px`;
+    knobState(dom.mcpVsKnob, 0, m.vs, `${m.vs} feet per minute`);
     renderFMA();
   }
 
@@ -1155,8 +1439,8 @@
   }
 
   function windVec() {
-    const toTrue = ((WIND_DIR + VAR_DEG + 180) * Math.PI) / 180;
-    return { e: Math.sin(toTrue) * WIND_SPD, n: Math.cos(toTrue) * WIND_SPD };
+    const toTrue = ((activeWindDir() + VAR_DEG + 180) * Math.PI) / 180;
+    return { e: Math.sin(toTrue) * activeWindSpd(), n: Math.cos(toTrue) * activeWindSpd() };
   }
 
   // ISA density (troposphere) used by the thrust and drag model.
@@ -1188,9 +1472,12 @@
       cd0 += GEAR_CD0_DELTA;
       induced += GEAR_INDUCED_DELTA;
     }
-    if (state.speedbrake === 'FLT') cd0 += SPEEDBRAKE_CD0_DELTA;
+    if (state.speedbrake === 'FLT' || sim.spoilersDeployed) cd0 += SPEEDBRAKE_CD0_DELTA;
     const weightN = AIRCRAFT_WEIGHT_KG * G0;
-    const cl = weightN / Math.max(1, q * WING_AREA_M2);
+    // Bank increases wing loading and induced drag; the A/T or speed decay pays for it.
+    const bankRad = Math.min(45, Math.abs(sim.roll)) * Math.PI / 180;
+    const loadFactor = 1 / Math.max(0.707, Math.cos(bankRad));
+    const cl = loadFactor * weightN / Math.max(1, q * WING_AREA_M2);
     const cd = cd0 + induced * cl * cl;
     return q * WING_AREA_M2 * cd;
   }
@@ -1229,28 +1516,29 @@
 
   function selectedAltTrue() {
     const baro = state.baro.captStd ? 1013 : state.baro.capt;
-    return state.mcp.alt - (baro - TARGET_QNH) * 30;
+    return state.mcp.alt - (baro - targetQnh()) * 30;
   }
 
   function updateIlsGeometry() {
-    const rwy = ROUTE_POINTS[ROUTE_POINTS.length - 1].pos;
-    const inboundTrue = ((ILS_CRS + VAR_DEG) * Math.PI) / 180;
-    const outboundTrue = inboundTrue + Math.PI;
-    const outX = Math.sin(outboundTrue), outY = Math.cos(outboundTrue);
-    const dx = sim.x - rwy.x, dy = sim.y - rwy.y;
-    const along = dx * outX + dy * outY;
-    const rightX = Math.cos(inboundTrue), rightY = -Math.sin(inboundTrue);
-    const lat = dx * rightX + dy * rightY;
-    const ang = along > 1 ? (Math.atan2(lat, along) * 180) / Math.PI : (lat >= 0 ? 90 : -90);
-    sim.ilsAlong = along;
-    sim.locLat = lat;
-    sim.locAng = ang;
-    sim.locDots = clamp(-ang / 0.6, -3, 3);
-    const dist = Math.max(0.1, along);
-    const pathAlt = RUNWAY_ELEV + dist * Math.tan((3 * Math.PI) / 180) * 6076;
-    sim.ilsPathAlt = pathAlt;
-    const gsAngle = (Math.atan2(sim.alt - pathAlt, dist * 6076) * 180) / Math.PI;
-    sim.gsDots = clamp(gsAngle / 0.15, -3, 3);
+    const r = RUNWAY.toRunway(sim.x, sim.y);
+    sim.runwayAlongNm = r.alongNm;
+    sim.runwayCrossNm = r.crossNm;
+    // Positive while still on the approach side of the displaced threshold.
+    sim.ilsAlong = -r.alongNm;
+    sim.locLat = r.crossNm;
+    sim.locDots = RUNWAY.locDots(sim.x, sim.y);
+    sim.ilsPathAlt = RUNWAY.pathAltFt(r.alongNm);
+    sim.gsAngleDeg = RUNWAY.gsAngleDeg(sim.x, sim.y, sim.alt);
+    sim.gsDots = sim.phase === 'air' ? RUNWAY.gsDots(sim.x, sim.y, sim.alt) : 0;
+    if (ACTIVE && ACTIVE.isRnp) sim.dme = Math.hypot(sim.x, sim.y);
+  }
+
+  function runwayRa() {
+    return RUNWAY.raFt(sim.alt, sim.x, sim.y);
+  }
+
+  function isDualCmd(md = state.mcp.modes) {
+    return !!(md.cmdA && md.cmdB && !md.cws);
   }
 
   function updateRouteProgress() {
@@ -1282,7 +1570,7 @@
       break;
     }
     if (!wp) sim.nextDist = 0;
-    sim.dme = Math.hypot(sim.x - EHO_REF.x, sim.y - EHO_REF.y);
+    sim.dme = ACTIVE && ACTIVE.isRnp ? Math.hypot(sim.x, sim.y) : Math.hypot(sim.x - EHO_REF.x, sim.y - EHO_REF.y);
   }
 
   function updateVnavPath() {
@@ -1294,10 +1582,22 @@
     const ux = vx / len, uy = vy / len;
     const along = clamp((sim.x - prev.pos.x) * ux + (sim.y - prev.pos.y) * uy, 0, len);
     const frac = clamp(along / len, 0, 1);
-    const prevAlt = prev.altFt != null ? prev.altFt : START_ALT;
+    const prevAlt = prev.altFt != null ? prev.altFt : (ACTIVE.start ? ACTIVE.start.altFt : 3000);
     const nextAlt = next.altFt != null ? next.altFt : prevAlt;
     let pathAlt = prevAlt + (nextAlt - prevAlt) * frac;
     let slope = (nextAlt - prevAlt) / Math.max(0.1, len);
+    const fafIdx = ROUTE_POINTS.findIndex((q) => q.faf);
+    const afterFaf = fafIdx >= 0 && idx > fafIdx;
+    if (ACTIVE && ACTIVE.isRnp && ACTIVE.rnp === 'LNAV/VNAV' && next.runway) {
+      // RNP Baro-VNAV final: published geometric 3 degree path, RDH 50 ft.
+      pathAlt = RUNWAY.pathAltAt(sim.x, sim.y);
+      slope = -Math.tan(ACTIVE.gsDeg * Math.PI / 180) * Runway.FT_PER_NM;
+    } else if (ACTIVE && (ACTIVE.isLoc || (ACTIVE.isRnp && ACTIVE.rnp === 'LNAV')) && afterFaf) {
+      // LOC / RNP LNAV: VNAV holds the 2000 ft FAF platform across the step
+      // leg and runway; the pilot must use V/S for final descent.
+      pathAlt = ROUTE_POINTS[fafIdx].altFt;
+      slope = 0;
+    }
     const mcpTrue = selectedAltTrue();
     // A climbing/descending VNAV path is constrained by the selected MCP
     // altitude: once the path would cross the MCP altitude, VNAV levels there
@@ -1330,8 +1630,21 @@
     const last = ROUTE_POINTS.length - 1;
     let legIdx = clamp(sim.activeWp, 1, last);
     const tasMps = Math.max(50, sim.tas * 0.514444);
+    // The change of track is the exterior angle. Start the tangent turn
+    // half a roll-in early to allow for the 8 deg/s roll rate.
     const radiusNm = (tasMps * tasMps / (9.80665 * Math.tan((25 * Math.PI) / 180))) / 1852;
-    const look = clamp(radiusNm * 0.9, 0.55, 2.2);
+    let look = radiusNm * 0.9;
+    if (legIdx < last) {
+      const a = ROUTE_POINTS[legIdx - 1].pos, b = ROUTE_POINTS[legIdx].pos, c = ROUTE_POINTS[legIdx + 1].pos;
+      const c1 = Math.atan2(b.x - a.x, b.y - a.y);
+      const c2 = Math.atan2(c.x - b.x, c.y - b.y);
+      const delta = Math.abs(Math.atan2(Math.sin(c2 - c1), Math.cos(c2 - c1)));
+      if (delta > 0.02) {
+        const rollLeadNm = tasMps * (25 / 8 / 2) / 1852;
+        look = radiusNm * Math.tan(delta / 2) + rollLeadNm;
+      }
+    }
+    look = clamp(look, 0.55, 3.2);
     let prev = ROUTE_POINTS[legIdx - 1], next = ROUTE_POINTS[legIdx];
     const vx = next.pos.x - prev.pos.x, vy = next.pos.y - prev.pos.y;
     const len = Math.hypot(vx, vy) || 1e-6;
@@ -1382,10 +1695,40 @@
     }
   }
 
+  function landingFlapsSet() {
+    return flapSettled(state) && (state.flaps === 30 || state.flaps === 40);
+  }
+
+  function isApproachLocked() {
+    const md = state.mcp.modes;
+    if (sim.phase !== 'air' || !ACTIVE.hasGs || !ilsApproachConfigured()) return false;
+    if (!(md.locCaptured && md.gsCaptured)) return false;
+    if (!(md.pitchMode === 'G/S' || md.pitchMode === 'FLARE' || md.flareEngaged)) return false;
+    // Remains locked through A/P disconnect while the FD switch still provides guidance.
+    return !!(md.cmdA || md.cmdB || state.fd.capt);
+  }
+
+  function syncFlareValidity(md = state.mcp.modes) {
+    const valid = ACTIVE.hasGs && sim.phase === 'air' && isDualCmd(md) && md.gsCaptured && md.locCaptured &&
+      md.rollMode === 'VOR/LOC' && landingFlapsSet();
+    if (!valid) {
+      md.flareArmed = false;
+      if (md.flareEngaged || md.pitchMode === 'FLARE') {
+        md.flareEngaged = false;
+        md.flareArmed = false;
+        sim.flareUsed = false;
+        if (md.pitchMode === 'FLARE') md.pitchMode = md.gsCaptured ? 'G/S' : 'ALT HOLD';
+      }
+    }
+    return valid;
+  }
+
   function updateModeLogic() {
     const m = state.mcp, md = m.modes;
     const apOn = md.cmdA || md.cmdB;
-    const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    const ilsTuned = ilsApproachConfigured();
+    const dualCmd = isDualCmd(md);
+    if (sim.phase !== 'air') return;
     if (md.rollMode === 'LNAV' && sim.activeWp === ROUTE_POINTS.length - 1 && sim.nextDist < 0.2) {
       md.rollMode = apOn ? 'CWS R' : null; // LNAV disconnects at the end of the active route
     }
@@ -1395,20 +1738,24 @@
     }
     if (md.cws) {
       md.atMode = m.at ? md.atMode : '';
+      syncFlareValidity(md);
       return;
     }
 
     // Localizer and glideslope arming/capture (APP or VOR LOC).
     if (!ilsTuned) {
       if (md.locCaptured || md.gsCaptured || md.app || md.vorloc) {
+        if (md.cmdA && md.cmdB) md.cmdB = false;
         md.locCaptured = false; md.gsCaptured = false; md.app = false; md.vorloc = false;
+        md.flareArmed = false; md.flareEngaged = false;
         if (md.rollMode === 'VOR/LOC') md.rollMode = apOn ? 'CWS R' : null;
-        if (md.pitchMode === 'G/S') {
+        if (md.pitchMode === 'G/S' || md.pitchMode === 'FLARE') {
           md.pitchMode = 'ALT HOLD'; md.altHoldAlt = sim.alt;
           if (m.at) md.atMode = 'MCP SPD';
         }
       }
-      md.rollArmed = null; md.pitchArmed = null;
+      if (md.rollArmed === 'VOR/LOC') md.rollArmed = null;
+      if (md.pitchArmed === 'G/S') md.pitchArmed = null;
     } else {
       if (md.app || md.vorloc) {
         if (!md.locCaptured) md.rollArmed = 'VOR/LOC';
@@ -1421,20 +1768,40 @@
       }
     }
 
-    if (ilsTuned && md.rollArmed === 'VOR/LOC' && !md.locCaptured && sim.ilsAlong > 0.3 && Math.abs(sim.locDots) <= 0.9 && Math.abs(angleDiff(sim.hdg, ILS_CRS)) < 45) {
+    if (ilsTuned && md.rollArmed === 'VOR/LOC' && !md.locCaptured && sim.ilsAlong > 0.05 && Math.abs(sim.locDots) <= 0.9 && Math.abs(angleDiff(sim.hdg, activeCrs())) < 45) {
       md.locCaptured = true;
       md.rollMode = 'VOR/LOC';
       md.rollArmed = null;
       if (md.app && !md.gsCaptured) md.pitchArmed = 'G/S';
     }
-    if (ilsTuned && md.pitchArmed === 'G/S' && md.locCaptured && !md.gsCaptured && sim.ilsAlong > 0.3 && Math.abs(sim.gsDots) <= 0.7) {
+    // Real G/S capture approaches the true 3 degree path from below, inside the
+    // localizer beam and before the threshold. A descending path from above stays armed.
+    if (ACTIVE.hasGs && ilsTuned && md.pitchArmed === 'G/S' && md.locCaptured && !md.gsCaptured &&
+        sim.ilsAlong > 0.05 && sim.ilsAlong < 12 &&
+        sim.gsDots >= -0.45 && sim.gsDots <= 0.15 &&
+        sim.alt <= RUNWAY.pathAltAt(sim.x, sim.y) + 15) {
       md.gsCaptured = true;
       md.pitchArmed = null;
       md.pitchMode = 'G/S';
       md.altHoldAlt = null;
       md.vsArmed = false;
+      md.flareArmed = false;
+      md.flareEngaged = false;
       if (m.at) md.atMode = 'MCP SPD';
       if (md.locCaptured) md.app = false;
+    }
+    // FLARE arms below 1500 ft RA only with both CMD channels engaged, LOC captured
+    // in VOR/LOC and landing flaps 30/40 set. Losing a channel or capture cancels it.
+    syncFlareValidity(md);
+    if (ACTIVE.hasGs && md.gsCaptured && md.pitchMode === 'G/S' && !md.flareEngaged) {
+      const ra = runwayRa();
+      if (dualCmd && landingFlapsSet() && md.locCaptured && md.rollMode === 'VOR/LOC' && ra <= 1500 && ra > 50) {
+        md.flareArmed = true;
+      } else if (!dualCmd || !landingFlapsSet() || !md.locCaptured || md.rollMode !== 'VOR/LOC') {
+        md.flareArmed = false;
+      }
+    } else if (md.pitchMode !== 'FLARE') {
+      md.flareArmed = false;
     }
 
     // Automatic altitude capture and level-off (referenced to Captain's baro).
@@ -1465,6 +1832,7 @@
         md.pitchMode = 'VNAV ALT';
         md.altHoldAlt = selTrue;
         md.vnavAltMCP = m.alt;
+        sim.vnavAltHintUntil = sim.t + 14;
       }
     }
     if (md.pitchMode === 'VNAV ALT') {
@@ -1474,6 +1842,7 @@
         md.pitchMode = 'VNAV PTH';
         md.altHoldAlt = null;
         md.vnavAltMCP = null;
+        sim.vnavAltHintUntil = 0;
         if (m.at) md.atMode = 'FMC SPD';
       }
     }
@@ -1481,6 +1850,172 @@
     if (md.pitchMode !== 'VNAV ALT') md.vnavAltMCP = null;
     if (md.atMode === 'RETARD' && sim.n1 <= idleN1ForConfig() + 1) md.atMode = 'ARM';
     if (!m.at) md.atMode = '';
+  }
+
+  function engageFlare() {
+    const md = state.mcp.modes;
+    md.flareArmed = false;
+    md.flareEngaged = true;
+    md.flareEntryVs = sim.vs;
+    md.pitchMode = 'FLARE';
+    sim.flareUsed = true;
+  }
+
+  function clearModesAfterTouchdown() {
+    const md = state.mcp.modes;
+    md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
+    md.rollMode = null; md.rollArmed = null;
+    md.pitchMode = null; md.pitchArmed = null;
+    md.atMode = state.mcp.at ? 'ARM' : '';
+    md.gsCaptured = false; md.locCaptured = false; md.app = false; md.vorloc = false;
+    md.flareArmed = false; md.flareEngaged = false;
+    md.altHoldAlt = null; md.altHoldMCP = null; md.vnavAltMCP = null; md.vsArmed = false;
+  }
+
+  function handleTouchdown(trk) {
+    if (sim.phase !== 'air') return;
+    const md = state.mcp.modes;
+    const surface = RUNWAY.surfaceElevFt(trk.alongNm);
+    sim.alt = surface;
+    const tdVs = sim.vs, tdGs = sim.gs, tdIas = sim.ias;
+    const gearDown = state.gear.position === 'down' && state.gear.handle === 'down';
+    const withinLateral = Math.abs(trk.crossNm) <= RUNWAY.halfWidthNm;
+    // The displaced threshold starts the landing distance; pavement before it is a short landing.
+    const withinLong = trk.alongNm >= 0 && trk.alongNm <= RUNWAY.ldaNm;
+    const onRunway = withinLateral && withinLong;
+    const flapsOk = landingFlapsSet();
+    const flareUsed = !!(sim.flareUsed && md.flareEngaged && flapsOk);
+    const flareRequired = ACTIVE.isIls;
+    const hard = tdVs < -600;
+    let reason = null;
+    if (!gearDown) reason = 'GEAR UP';
+    else if (!onRunway) {
+      if (trk.alongNm < 0) reason = 'SHORT OF RUNWAY';
+      else if (trk.alongNm > RUNWAY.ldaNm) reason = 'BEYOND STOP END';
+      else reason = 'RUNWAY EXCURSION';
+    } else if (!flapsOk) reason = 'FLAPS NOT SET';
+    else if (flareRequired && !flareUsed) reason = 'NO FLARE';
+    else if (hard) reason = 'HARD LANDING';
+    const remainingFt = (RUNWAY.ldaNm - trk.alongNm) * Runway.FT_PER_NM;
+    sim.touchdown = {
+      ias: tdIas, gs: tdGs, vs: tdVs,
+      alongFt: trk.alongNm * Runway.FT_PER_NM,
+      crossFt: trk.crossNm * Runway.FT_PER_NM,
+      remainingFt,
+      flareUsed,
+      hard,
+      success: reason === null,
+      reason,
+      time: sim.t
+    };
+    sim.onGround = true;
+    sim.vs = 0;
+    sim.iasRate = 0;
+    sim.overrun = false;
+    if (!gearDown || !onRunway) {
+      sim.phase = 'unsafe';
+      sim.gs = 0; sim.ias = 0; sim.tas = 0; sim.groundSpeed = 0;
+      sim.spoilersDeployed = false;
+      sim.atDisconnectTimer = 0;
+      state.mcp.at = false;
+      clearModesAfterTouchdown();
+      sound.warn();
+      toast(`<b>Unsafe touchdown</b> — ${reason}. ${Math.round(Math.abs(tdVs))} fpm at touchdown.`, 'warn', 5200);
+      return;
+    }
+    sim.phase = 'rollout';
+    sim.groundSpeed = Math.max(0, tdGs);
+    sim.gs = tdGs;
+    // Keep indicated speed continuous at touchdown; it bleeds smoothly toward ground speed.
+    sim.ias = tdIas;
+    sim.tas = tdIas * (1 + sim.alt * 0.0000151);
+    sim.groundPitch = clamp(sim.pitch, 0, 5);
+    sim.flarePitch = 0;
+    // Keep touchdown crab briefly; rollout smoothly decrabs to runway heading.
+    sim.track = activeCrs();
+    sim.roll = 0;
+    sim.atDisconnectTimer = 2.0;
+    // Armed spoilers deploy automatically on touchdown; a pilot-selected FLT detent is already out.
+    sim.spoilersDeployed = state.speedbrake === 'ARMED' || state.speedbrake === 'FLT';
+    clearModesAfterTouchdown();
+    if (reason) {
+      sound.warn();
+      toast(`<b>Landing not successful</b> — ${reason}${reason === 'NO FLARE' ? ' (single channel / autoflare not engaged)' : ''}.`, 'warn', 4800);
+    } else {
+      sound.chime();
+      toast(`<b>Touchdown</b> — ${Math.round(remainingFt)} ft runway remaining.`, 'ok', 3000);
+    }
+  }
+
+  function rolloutDecelFps2() {
+    const ab = { '1': 4.0, '2': 5.0, '3': 6.0, 'MAX': 7.5 };
+    const base = 0.8 + (sim.spoilersDeployed ? 1.4 : 0);
+    // Autobrake commands a target total deceleration, not an increment on top of drag/friction.
+    let decel = (!state.brakeDisarmed && state.gear.position === 'down' && ab[state.autobrake]) ? ab[state.autobrake] : base;
+    if (sim.phase === 'overrun') decel += 2.0;
+    return decel;
+  }
+
+  function tickGroundSystems(s) {
+    if (sim.phase === 'air') return;
+    if (sim.atDisconnectTimer > 0) {
+      sim.atDisconnectTimer = Math.max(0, sim.atDisconnectTimer - s);
+      if (sim.atDisconnectTimer === 0) {
+        state.mcp.at = false;
+        state.mcp.modes.atMode = '';
+        sim.manualN1 = GROUND_IDLE_N1;
+      }
+    }
+    sim.n1 += clamp(GROUND_IDLE_N1 - sim.n1, -4.5 * s, 4.5 * s);
+  }
+
+  function tickRollout(s) {
+    if (sim.phase !== 'rollout' && sim.phase !== 'overrun') return;
+    if (state.speedbrake === 'OFF') sim.spoilersDeployed = false;
+    else if (state.speedbrake === 'FLT') sim.spoilersDeployed = true;
+    tickGroundSystems(s);
+    const decel = rolloutDecelFps2();
+    if (sim.groundSpeed > 0) {
+      sim.groundSpeed = Math.max(0, sim.groundSpeed - (decel / 1.68781) * s);
+      sim.runwayAlongNm += (sim.groundSpeed * 1.68781 * s) / Runway.FT_PER_NM;
+    }
+    const pos = RUNWAY.fromRunway(sim.runwayAlongNm, sim.runwayCrossNm);
+    sim.x = pos.x; sim.y = pos.y;
+    // Smooth decrab and nose lowering after touchdown.
+    const hdgErr = angleDiff(activeCrs(), sim.hdg);
+    sim.hdg = mod(sim.hdg + clamp(hdgErr, -10 * s, 10 * s), 360);
+    if (Math.abs(angleDiff(activeCrs(), sim.hdg)) < 0.02) sim.hdg = activeCrs();
+    sim.track = activeCrs(); sim.roll = 0; sim.vs = 0;
+    sim.gs = sim.groundSpeed;
+    sim.ias += (sim.groundSpeed - sim.ias) * Math.min(1, 1.2 * s);
+    sim.tas += (sim.groundSpeed - sim.tas) * Math.min(1, 1.2 * s);
+    sim.alt = RUNWAY.surfaceElevFt(clamp(sim.runwayAlongNm, 0, RUNWAY.ldaNm));
+    const pitchTarget = sim.groundSpeed > 25 ? clamp(1.4 * (sim.groundSpeed / 100), 0, 1.4) : 0;
+    sim.groundPitch += (pitchTarget - sim.groundPitch) * Math.min(1, 0.8 * s);
+    sim.pitch = clamp(sim.groundPitch, -2, 12);
+    sim.touchdown.remainingFt = (RUNWAY.ldaNm - sim.runwayAlongNm) * Runway.FT_PER_NM;
+    if (sim.runwayAlongNm > RUNWAY.ldaNm && !sim.overrun && sim.groundSpeed > 0.4) {
+      sim.overrun = true;
+      sim.phase = 'overrun';
+      sim.touchdown.success = false;
+      sim.touchdown.reason = 'RUNWAY OVERRUN';
+      sound.warn();
+      toast(`<b>Runway overrun</b> — ${Math.round(-sim.touchdown.remainingFt)} ft past stop end. Restart final or Reset.`, 'warn', 5000);
+    } else if (Math.abs(sim.runwayCrossNm) > RUNWAY.halfWidthNm + 0.0005 && sim.groundSpeed > 0.4) {
+      sim.phase = 'unsafe';
+      sim.touchdown.success = false;
+      sim.touchdown.reason = 'RUNWAY EXCURSION';
+      sim.groundSpeed = 0; sim.gs = 0; sim.ias = 0; sim.tas = 0;
+      sim.spoilersDeployed = false;
+      sound.warn();
+      toast('<b>Runway excursion</b> — aircraft left the paved surface.', 'warn', 5000);
+      return;
+    }
+    if (sim.groundSpeed <= 0.4) {
+      sim.groundSpeed = 0; sim.gs = 0; sim.ias = 0; sim.tas = 0; sim.vs = 0;
+      sim.touchdown.stopped = true;
+      if (sim.phase === 'rollout') sim.phase = 'stopped';
+    }
   }
 
   function tickFlight(dtMs) {
@@ -1493,7 +2028,40 @@
     sim.prevLocDots = sim.locDots;
     updateRouteProgress();
     updateVnavPath();
+    if (sim.phase === 'rollout' || sim.phase === 'overrun') {
+      tickRollout(s);
+      updateIlsGeometry();
+      updateRouteProgress();
+      updateVnavPath();
+      return;
+    }
+    if (sim.phase !== 'air') {
+      tickGroundSystems(s);
+      sim.groundPitch *= Math.max(0, 1 - 0.5 * s);
+      sim.pitch = clamp(sim.groundPitch, -2, 8);
+      updateIlsGeometry();
+      updateRouteProgress();
+      return;
+    }
     updateModeLogic();
+    // Non-legacy VNAV managed speed schedule: 210 -> 180 approaching the
+    // terminal area -> 151 with landing flaps. Legacy lesson speed is untouched.
+    if (!ACTIVE.legacy && m.at && (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT')) {
+      const distThr = Math.hypot(sim.x, sim.y);
+      if (landingFlapsSet()) sim.fmcSpeed = 151;
+      else if (distThr <= 14 || flapDisplayValue() >= 10 || (ACTIVE.random && ACTIVE.start && ACTIVE.start.altFt <= 3500)) sim.fmcSpeed = 180;
+      else sim.fmcSpeed = 210;
+    }
+
+    // Dual-channel autoland flare: arm below 1500 ft RA, engage at ~50 ft RA.
+    if (md.gsCaptured && md.pitchMode === 'G/S' && md.flareArmed && isDualCmd(md) &&
+        md.locCaptured && md.rollMode === 'VOR/LOC' && landingFlapsSet()) {
+      const ra = runwayRa();
+      if (ra <= 50 && ra > 0) engageFlare();
+    }
+    if (md.flareEngaged && m.at && md.atMode === 'MCP SPD' && runwayRa() <= 27) {
+      md.atMode = 'RETARD';
+    }
 
     const apCmd = md.cmdA || md.cmdB;
     const cws = !!md.cws;
@@ -1512,7 +2080,7 @@
       } else if (md.rollMode === 'VOR/LOC') {
         hasRoll = true;
         const desiredOffset = clamp(-42 * sim.locLat, -28, 28);
-        const desiredTrack = mod(ILS_CRS + desiredOffset, 360);
+        const desiredTrack = mod(activeCrs() + desiredOffset, 360);
         const trackErr = angleDiff(desiredTrack, sim.track);
         cmdBank = Math.abs(trackErr) < 0.15 ? 0 : clamp(trackErr * 3.2, -25, 25);
       }
@@ -1547,9 +2115,14 @@
         if (Math.abs(hold - sim.alt) < 3 && Math.abs(sim.vs) < 40) cmdVs = 0;
       } else if (pm === 'G/S') {
         hasPitch = true;
-        const dist = Math.max(0.3, sim.ilsAlong);
-        const pathAlt = RUNWAY_ELEV + dist * 318.5;
+        const pathAlt = RUNWAY.pathAltAt(sim.x, sim.y);
         cmdVs = clamp(-sim.gs * 5.307 + (pathAlt - sim.alt) * 10, -2200, 1000);
+      } else if (pm === 'FLARE') {
+        hasPitch = true;
+        const ra = clamp(runwayRa(), 0, 50);
+        const entry = Math.max(350, Math.abs(md.flareEntryVs || sim.vs || 700));
+        const targetSink = 120 + (ra / 50) * (entry - 120);
+        cmdVs = -targetSink;
       }
     } else {
       cmdBank = Math.abs(sim.roll) <= 6 ? 0 : sim.roll;
@@ -1575,11 +2148,12 @@
     n1Cmd = clamp(n1Cmd, idleN1, 95);
     sim.n1 += clamp(n1Cmd - sim.n1, -8 * s, 8 * s);
 
-    // Aircraft response to AP/FD commands.
+    // Aircraft response to AP/FD commands. Vertical speed follows the command
+    // through a finite response rate instead of snapping instantly to the target.
     if (apCmd && !cws) {
       if (hasRoll) sim.roll += clamp(cmdBank - sim.roll, -8 * s, 8 * s);
       else { sim.roll += clamp(0 - sim.roll, -8 * s, 8 * s); }
-      if (hasPitch) sim.vs += (cmdVs - sim.vs) * Math.min(1, 2.0 * s);
+      if (hasPitch) sim.vs += clamp((cmdVs - sim.vs) * 1.65 * s, -240 * s, 240 * s);
       else sim.vs += (0 - sim.vs) * Math.min(1, 0.05 * s);
     } else if (cws) {
       sim.roll += clamp((Math.abs(sim.roll) <= 6 ? 0 : sim.roll) - sim.roll, -7 * s, 7 * s);
@@ -1596,9 +2170,8 @@
       sim.hdg = mod(sim.hdg + turnRate * s, 360);
     }
 
-    // Altitude and airspeed integration.
-    sim.alt = clamp(sim.alt + (sim.vs * s) / 60, RUNWAY_ELEV, 41000);
-    if (sim.alt <= RUNWAY_ELEV + 0.5 && sim.vs < 0) { sim.alt = RUNWAY_ELEV; sim.vs = 0; }
+    // Altitude and airspeed integration with the airborne envelope restored.
+    sim.alt = clamp(sim.alt + (sim.vs * s) / 60, 0, 41000);
     const weightN = AIRCRAFT_WEIGHT_KG * G0;
     const accelMps2 = (thrustFromN1(sim.n1, sim.alt) - dragForceN(sim.ias, sim.alt) - weightN * flightPathSin(sim.vs, sim.gs)) / AIRCRAFT_WEIGHT_KG;
     const iasRate = clamp(accelMps2 / 0.514444, -4, 4);
@@ -1615,11 +2188,22 @@
     sim.track = mod((Math.atan2(groundE, groundN) * 180) / Math.PI - VAR_DEG, 360);
     sim.x += (groundE * s) / 3600;
     sim.y += (groundN * s) / 3600;
-    sim.pitch = clamp(gammaFor(sim.vs, sim.gs) + aoaFor(sim.ias), -15, 30);
+    const basePitch = clamp(gammaFor(sim.vs, sim.gs) + aoaFor(sim.ias), -15, 30);
+    let flareTarget = 0;
+    if (md.flareEngaged) {
+      const progress = clamp(1 - runwayRa() / 50, 0, 1);
+      const desiredTotal = 2.8 + 1.8 * progress; // peaks near 4.6 deg, not additive excess pitch
+      flareTarget = clamp(desiredTotal - basePitch, 0, 2.5);
+    }
+    sim.flarePitch += (flareTarget - sim.flarePitch) * Math.min(1, 1.5 * s);
+    sim.pitch = clamp(basePitch + sim.flarePitch, -15, 30);
     updateIlsGeometry();
     updateRouteProgress();
     updateVnavPath();
     updateAltitudeAlert();
+    const trk = RUNWAY.toRunway(sim.x, sim.y);
+    const surface = RUNWAY.surfaceElevFt(trk.alongNm);
+    if (sim.alt <= surface + 0.5 && sim.vs <= 0) handleTouchdown(trk);
   }
 
   /* ------------------------------------------------------------------------
@@ -1663,9 +2247,9 @@
   function renderAutoBrake() {
     const pos = state.autobrake, idx = AB_POSITIONS.indexOf(pos);
     dom.abDisplay.textContent = pos;
-    dom.abDisplay.classList.toggle('armed', pos !== 'OFF');
-    dom.abLamp.classList.toggle('on', pos !== 'OFF');
-    dom.abNote.textContent = pos === 'OFF' ? 'Selector OFF' : pos === 'RTO' ? 'Takeoff only · in-flight unavailable' : pos === 'MAX' ? 'Max deceleration · pull-out' : `Decel rate ${pos} · armed`;
+    dom.abDisplay.classList.toggle('armed', pos !== 'OFF' && !state.brakeDisarmed);
+    dom.abLamp.classList.toggle('on', state.brakeDisarmed);
+    dom.abNote.textContent = state.brakeDisarmed ? 'Disarmed · select OFF' : pos === 'OFF' ? 'Selector OFF' : pos === 'MAX' ? 'Max deceleration · pull-out' : `Decel rate ${pos} · armed`;
     dom.abKnob.style.setProperty('--rot', (idx * 60).toFixed(1) + 'deg');
     dom.abKnob.setAttribute('aria-valuenow', String(idx));
     dom.abKnob.setAttribute('aria-valuetext', pos === 'OFF' ? 'Off' : pos === 'RTO' ? 'RTO' : `Autobrake ${pos}`);
@@ -1699,13 +2283,13 @@
   function renderLevers() {
     // Speed brake
     const sb = state.speedbrake;
-    dom.sbHandle.dataset.pos = sb === 'FLT' ? 'flt' : sb.toLowerCase();
+    dom.sbHandle.dataset.pos = sim.spoilersDeployed ? 'deployed' : (sb === 'FLT' ? 'flt' : sb.toLowerCase());
     dom.sbHandle.setAttribute('aria-valuenow', String(Math.max(0, SB_POSITIONS.indexOf(sb))));
-    dom.sbHandle.setAttribute('aria-valuetext', speedbrakeLabel(sb));
-    dom.sbStatus.textContent = speedbrakeLabel(sb);
+    dom.sbHandle.setAttribute('aria-valuetext', sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(sb));
+    dom.sbStatus.textContent = sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(sb);
     dom.sbArmedLabel.classList.toggle('active', sb === 'ARMED');
     dom.sbDownLabel.classList.toggle('active', sb === 'OFF');
-    dom.sbFltLabel.classList.toggle('active', sb === 'FLT');
+    dom.sbFltLabel.classList.toggle('active', sb === 'FLT' || !!sim.spoilersDeployed);
 
     // Flaps: lever/selected detent (the surfaces and gauges follow state.flapPos)
     const selIdx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
@@ -1729,14 +2313,108 @@
     dom.duFlaps.textContent = flapsLabel(displayed);
     if (dom.duFlapPtr) {
       const rot = (actualIdx * 315) / (FLAP_VALUES.length - 1) - 90;
-      dom.duFlapPtr.setAttribute('transform', `rotate(${rot.toFixed(1)} 184 320)`);
+      dom.duFlapPtr.setAttribute('transform', `rotate(${rot.toFixed(1)} 184 323)`);
     }
     if (dom.pfdFlaps) dom.pfdFlaps.textContent = `FLAPS ${flapsLabel(displayed)}`;
-    if (dom.pfdVref) dom.pfdVref.textContent = `VREF ${vrefFor(displayed)}`;
+    if (dom.pfdVref) dom.pfdVref.textContent = `REF ${vrefFor(displayed)}`;
     const gaugePanel = dom.flapNeedle && dom.flapNeedle.closest('.flap-gauge-panel');
     if (gaugePanel) gaugePanel.classList.toggle('moving', moving);
     const flapSection = dom.flapHandle && dom.flapHandle.closest('.flap-section');
     if (flapSection) flapSection.classList.toggle('moving', moving);
+  }
+
+  function setMinsMode(mode) {
+    if (mode !== 'RADIO' && mode !== 'BARO') return;
+    const e = state.efis;
+    e.minsMode = mode;
+    e.minsActive = true;
+    e.minsAck = false;
+    updateMinsState();
+    sound.click();
+    renderAll();
+  }
+
+  function setMinsValue(value) {
+    const e = state.efis;
+    const max = e.minsMode === 'RADIO' ? 1000 : 14000;
+    const v = clamp(Math.round(value / 10) * 10, 0, max);
+    if (e.minsMode === 'RADIO') e.minsRadio = v; else e.minsBaro = v;
+    e.minsActive = true;
+    e.minsAck = false;
+    updateMinsState();
+    renderEFIS();
+    renderPFD();
+  }
+
+  function pushMinsKnob() {
+    const e = state.efis;
+    if (e.minsActive && e.minsAlert && !e.minsAck) {
+      e.minsAck = true;
+    } else {
+      e.minsActive = true;
+      e.minsAck = false;
+      if (e.minsMode === 'RADIO') e.minsRadio = 200;
+      else e.minsBaro = 1000;
+    }
+    updateMinsState();
+    sound.click();
+    renderAll();
+  }
+
+  function setNdRangeIndex(idx) {
+    const i = clamp(Math.round(idx), 0, ND_RANGE_VALUES.length - 1);
+    if (state.efis.range === ND_RANGE_VALUES[i]) return;
+    state.efis.range = ND_RANGE_VALUES[i];
+    sound.click();
+    renderND();
+    renderEFIS();
+  }
+
+  function setNdMode(mode) {
+    if (mode !== 'MAP' && mode !== 'APP') return;
+    if (mode === 'APP' && ACTIVE && ACTIVE.isRnp) { sound.warn(); toast('<b>APP</b> — RNP uses the MAP display; no ILS APP format.', 'warn', 2600); return; }
+    if (state.efis.ndMode === mode) return;
+    state.efis.ndMode = mode;
+    sound.click();
+    renderND();
+    renderEFIS();
+  }
+
+  function renderEFIS() {
+    const e = state.efis;
+    if (dom.minsReadout) dom.minsReadout.textContent = e.minsActive ? String(selectedMinimum()) : '---';
+    if (dom.minsKnob) {
+      dom.minsKnob.setAttribute('aria-valuenow', String(selectedMinimum()));
+      dom.minsKnob.setAttribute('aria-valuemin', '0');
+      dom.minsKnob.setAttribute('aria-valuemax', e.minsMode === 'RADIO' ? '1000' : '14000');
+      dom.minsKnob.setAttribute('aria-valuetext', `${e.minsMode === 'RADIO' ? 'Radio' : 'Barometric'} minimums ${selectedMinimum()} feet`);
+      dom.minsKnob.style.setProperty('--rot', `${clamp(-135 + selectedMinimum() / (e.minsMode === 'RADIO' ? 1000 : 14000) * 270, -135, 135).toFixed(1)}deg`);
+    }
+    for (const [button, mode] of [[dom.minsRadioBtn, 'RADIO'], [dom.minsBaroBtn, 'BARO']]) {
+      const active = e.minsActive && e.minsMode === mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    const minsWrap = dom.minsKnob ? dom.minsKnob.closest('.efis-mins') : null;
+    if (minsWrap) {
+      minsWrap.classList.toggle('alert', !!(e.minsActive && e.minsAlert));
+      minsWrap.classList.toggle('ack', !!(e.minsActive && e.minsAck));
+    }
+    if (dom.rangeReadout) dom.rangeReadout.textContent = String(e.range);
+    if (dom.rangeKnob) {
+      const idx = Math.max(0, ND_RANGE_VALUES.indexOf(e.range));
+      dom.rangeKnob.setAttribute('aria-valuenow', String(idx));
+      dom.rangeKnob.setAttribute('aria-valuetext', `${e.range} nautical miles`);
+      dom.rangeKnob.style.setProperty('--rot', `${(-135 + idx / (ND_RANGE_VALUES.length - 1) * 270).toFixed(1)}deg`);
+    }
+    if (dom.ndMapBtn) {
+      dom.ndMapBtn.classList.toggle('active', e.ndMode === 'MAP');
+      dom.ndMapBtn.setAttribute('aria-pressed', String(e.ndMode === 'MAP'));
+    }
+    if (dom.ndAppBtn) {
+      dom.ndAppBtn.classList.toggle('active', e.ndMode === 'APP');
+      dom.ndAppBtn.setAttribute('aria-pressed', String(e.ndMode === 'APP'));
+    }
   }
 
   function renderControls() {
@@ -1746,6 +2424,7 @@
     renderTransponder();
     renderSwitches();
     renderLevers();
+    renderEFIS();
   }
 
   /* ------------------------------------------------------------------------
@@ -1778,8 +2457,8 @@
     const s = state;
     switch (id) {
       case 'baro': return `QNH ${s.baro.captStd ? 'STD' : s.baro.capt}`;
-      case 'nav': return `${s.nav.active} · ${pad(s.nav.crs, 3)}°`;
-      case 'autobrake': return s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
+      case 'nav': return ACTIVE.isRnp ? 'GNSS' : `${s.nav.active} · ${pad(s.nav.crs, 3)}°`;
+      case 'autobrake': return s.brakeDisarmed ? 'DISARM' : s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
       case 'flaps': return flapSettled(s) ? `FLAPS ${flapsLabel(s.flaps)}` : `FLAPS ${flapsLabel(flapDisplayValue(s))} · TRANSIT`;
       case 'speedbrake': return speedbrakeLabel(s.speedbrake);
@@ -1971,32 +2650,45 @@
      ------------------------------------------------------------------------ */
   function renderFreeCard() {
     const card = dom.freeCard;
-    if (guided.mode !== 'free') { card.innerHTML = ''; return; }
+    if (guided.mode !== 'free') { card.innerHTML = ''; delete card.dataset.sig; return; }
     const s = state;
     const gearVal = s.gear.transit ? 'TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
+    const sbVal = sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(s.speedbrake);
     const tiles = [
       { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}`, ok: CHECKS.baro(s) },
-      { name: 'NAV', val: `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
-      { name: 'AUTOBRAKE', val: s.autobrake, ok: s.autobrake !== 'OFF' },
+      { name: 'NAV', val: ACTIVE.isRnp ? 'GNSS' : `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
+      { name: 'AUTOBRAKE', val: s.brakeDisarmed ? 'DISARM' : s.autobrake, ok: s.autobrake !== 'OFF' && !s.brakeDisarmed },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
       { name: 'FLAPS', val: flapSettled(s) ? flapsLabel(s.flaps) : `${flapsLabel(flapDisplayValue(s))}·TRANSIT`, ok: (s.flaps === 30 || s.flaps === 40) && flapSettled(s) },
-      { name: 'SPD BRAKE', val: speedbrakeLabel(s.speedbrake), ok: s.speedbrake === 'ARMED' },
+      { name: 'SPD BRAKE', val: sbVal, ok: sbVal === 'ARMED' || sbVal === 'DEPLOYED' },
       { name: 'START', val: `${s.start.eng1}/${s.start.eng2}`, ok: CHECKS.start(s) },
       { name: 'LIGHTS', val: `L ${s.lights.left ? 'ON' : 'OFF'} R ${s.lights.right ? 'ON' : 'OFF'}`, ok: CHECKS.lights(s) },
       { name: 'XPDR', val: s.transponder, ok: s.transponder === 'TA/RA' }
     ];
+    const sig = tiles.map((t) => t.name + ':' + t.val + ':' + t.ok).join('|') + '|' + s.gear.transit + '|' + sbVal;
+    if (card.dataset.sig === sig && card.innerHTML) return;
+    card.dataset.sig = sig;
     card.innerHTML = `<h3>Cockpit sandbox</h3>
       <p>Every lever, switch, knob and button is live. No scoring, no prompts — experiment and watch the instruments respond.</p>
       <h4>LIVE AIRCRAFT CONFIG</h4>
       <div class="config-grid">${tiles.map((t) => `<div class="config-tile"><span>${t.name}</span><b class="${t.ok ? 'ok' : 'warn'}">${t.val}</b></div>`).join('')}</div>
       <h4>TRY THIS</h4>
       <ul class="free-try">
-        <li><b>Disarm the autobrake</b> and watch the AUTO BRAKE lamp go out.</li>
+        <li><b>Retract the speed brake</b> during autobrake rollout and watch the amber AUTO BRAKE DISARM lamp illuminate.</li>
         <li><b>Raise the gear</b> and watch the lights turn red in transit, then go dark.</li>
         <li><b>Sweep the flaps</b> through all nine detents and follow the pointer on the engine display (EIS).</li>
         <li><b>Fly the MCP</b> — turn heading, speed, altitude and V/S; engage HDG SEL, V/S, ALT HOLD, LVL CHG, VNAV or APP and watch the aircraft, PFD attitude, cues and FMA respond.</li>
         <li><b>Deploy the speed brake</b> to FLIGHT DETENT at altitude and watch drag increase, required N1 rise and speed decay if the A/T reaches its limit.</li>
       </ul>`;
+  }
+
+  function guidanceText() {
+    if (!ACTIVE) return 'Practice guidance.';
+    if (ACTIVE.legacy) return 'Tip: use the mouse wheel or drag on any knob. Arrow keys work when a control is focused.';
+    if (ACTIVE.isIls) return 'ILS: set MCP altitude 2000 before the IF, arm APP and capture G/S. For V/S, set MCP speed/altitude then push V/S.';
+    if (ACTIVE.isLoc) return 'LOC: VNAV holds 2000 after FAF. Set MCP speed and the next chart altitude, then push V/S for the step and MDA.';
+    if (ACTIVE.rnp === 'LNAV/VNAV') return 'RNP LNAV/VNAV: simulator controls — set MCP altitude below DA (short-final preset uses 0), keep LNAV + VNAV PTH. Managed speed 210→180→151 with flaps 30; push V/S with MCP SPD to take over.';
+    return 'RNP LNAV: VNAV does not descend past FAF. Set MCP speed and chart altitude, then push V/S to descend to MDA.';
   }
 
   function renderSidebar() {
@@ -2018,11 +2710,11 @@
       dom.phaseSteps.innerHTML = `<div class="step active"><b>1</b>Approach</div><div class="step"><b>2</b>Landing</div>`;
       dom.sideEyebrow.textContent = 'PHASE 1 OF 2';
       dom.sideTitle.textContent = 'Approach checklist';
-      dom.sideSub.textContent = 'At EH594, the QNH-switch fix, PF calls for the approach checklist. PM reads each item and sets or verifies the control.';
+      dom.sideSub.textContent = (ACTIVE.random && !ACTIVE.baroStd) ? `QNH ${targetQnh()} hPa is already set for this random ${ACTIVE.transitionName} start. Verify the approach checklist; PM sets or confirms each item.` : (ACTIVE.legacyQnhSwitch ? `At ${ACTIVE.legacyQnhSwitch}, the QNH-switch fix, PF calls for the approach checklist. PM reads each item and sets or verifies the control.` : `This transition (${ACTIVE.transitionName}) has no QNH-switch fix: set QNH before starting, then run the approach checklist.`);
       dom.progressCount.textContent = `${doneCount} / 9`;
       dom.progressLabel.textContent = 'complete';
       dom.progressFill.style.width = `${(doneCount / 9) * 100}%`;
-      dom.briefChips.innerHTML = '<span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF 146 kt</span>';
+      dom.briefChips.innerHTML = `<span>EHEH · ${ACTIVE.transitionName}</span><span>${ACTIVE.isRnp ? 'GNSS' : activeFreq() + ' · ' + activeIdent()}</span><span>QNH ${targetQnh()}</span><span>${ACTIVE.title} · VREF 146 kt</span>`;
     } else {
       const verCount = LANDING_IDS.filter((id) => guided.verified[id]).length;
       dom.phaseSteps.innerHTML = `<div class="step done"><b>✓</b>Approach</div><div class="step ${guided.finished ? 'done' : 'active'}"><b>${guided.finished ? '✓' : '2'}</b>Landing</div>`;
@@ -2032,11 +2724,14 @@
       dom.progressCount.textContent = `${verCount} / 4`;
       dom.progressLabel.textContent = 'verified';
       dom.progressFill.style.width = `${(verCount / 4) * 100}%`;
-      dom.briefChips.innerHTML = `<span>EHEH · IPTAS 2F</span><span>109.75 · EHO</span><span>QNH 1008</span><span>VREF ${vrefFor(state.flaps)} kt</span>`;
+      dom.briefChips.innerHTML = `<span>EHEH · ${ACTIVE.transitionName}</span><span>${ACTIVE.isRnp ? 'GNSS' : activeFreq() + ' · ' + activeIdent()}</span><span>QNH ${targetQnh()}</span><span>${ACTIVE.title} · VREF ${vrefFor(state.flaps)} kt</span>`;
     }
 
-    dom.freeCard.hidden = !free;
+    const flightShown = !!(sim.shortFinalMode || sim.touchdown || sim.phase !== 'air');
+    dom.freeCard.hidden = !free || flightShown;
     dom.sideNote.hidden = free;
+    const noteSpan = dom.sideNote.querySelector('span');
+    if (noteSpan) noteSpan.textContent = guidanceText();
     renderFreeCard();
     renderFocusCard();
     renderChecklist();
@@ -2067,10 +2762,119 @@
     }
   }
 
+  function renderLandingPanel() {
+    const panel = dom.flightPanel;
+    if (!panel) return;
+    const mobile = mobileLayout.matches;
+    const show = !!(sim.shortFinalMode || sim.touchdown || sim.phase !== 'air');
+    panel.hidden = !show;
+    if (!show) {
+      flightPanelOpen = false;
+      panel.classList.remove('open');
+      panel.dataset.phase = '';
+      panel.dataset.success = '';
+      panel.dataset.flare = '';
+      if (dom.fpToggle) {
+        dom.fpToggle.hidden = true;
+        dom.fpToggle.setAttribute('aria-expanded', 'false');
+        dom.fpToggle.textContent = 'Flight ▾';
+      }
+      return;
+    }
+    if (mobile && sim.touchdown && !sim.touchdown.autoOpened &&
+        (sim.touchdown.stopped || sim.phase === 'unsafe' ||
+         (sim.phase === 'overrun' && sim.groundSpeed <= 0.4))) {
+      sim.touchdown.autoOpened = true;
+      flightPanelOpen = true;
+    }
+    panel.classList.toggle('open', !mobile || flightPanelOpen);
+    if (dom.fpToggle) {
+      dom.fpToggle.hidden = !mobile;
+      dom.fpToggle.setAttribute('aria-expanded', String(flightPanelOpen));
+      dom.fpToggle.textContent = flightPanelOpen ? 'Flight ▴' : 'Flight ▾';
+    }
+    if (guided.mode === 'free' && dom.freeCard) dom.freeCard.hidden = true;
+    const md = state.mcp.modes;
+    const trk = RUNWAY.toRunway(sim.x, sim.y);
+    const ra = Math.max(0, Math.round(runwayRa()));
+    const remainingFt = (RUNWAY.ldaNm - trk.alongNm) * Runway.FT_PER_NM;
+    let title = 'SHORT FINAL';
+    if (sim.phase === 'rollout') title = sim.touchdown && sim.touchdown.success ? 'ROLLOUT' : 'ROLLOUT · NOT SUCCESSFUL';
+    else if (sim.phase === 'stopped') title = sim.touchdown && sim.touchdown.success ? 'STOPPED ON RUNWAY' : 'LANDED · NOT SUCCESSFUL';
+    else if (sim.phase === 'overrun') title = 'RUNWAY OVERRUN';
+    else if (sim.phase === 'unsafe') title = 'UNSAFE TOUCHDOWN';
+    const dual = isDualCmd(md);
+    let mode = md.cmdA || md.cmdB ? (ACTIVE.isIls ? (dual ? 'DUAL CMD' : 'SINGLE CH') : ACTIVE.kindLabel + ' · AP') : 'MANUAL';
+    if (sim.phase === 'air') {
+      if (md.flareEngaged) mode += ' · FLARE';
+      else if (md.atMode === 'RETARD') mode += ' · RETARD';
+      else if (md.flareArmed) mode += ' · FLARE ARM';
+    } else if (sim.phase !== 'unsafe') {
+      mode = state.brakeDisarmed ? 'AUTO BRAKE DISARM' : 'AUTOBRAKE ' + state.autobrake;
+      if (sim.spoilersDeployed) mode += ' · SPD BRK';
+    }
+    dom.fpPhase.textContent = title;
+    dom.fpMode.textContent = mode;
+    dom.fpRa.textContent = ra + ' ft';
+    dom.fpGs.textContent = Math.round(sim.gs) + ' kt';
+    if (sim.phase === 'air') dom.fpRemaining.textContent = `RWY ${Math.max(0, -trk.alongNm).toFixed(1)} NM`;
+    else if (remainingFt >= 0) dom.fpRemaining.textContent = `RWY ${Math.round(remainingFt).toLocaleString('en-US')} FT`;
+    else dom.fpRemaining.textContent = `OVER ${Math.round(-remainingFt).toLocaleString('en-US')} FT`;
+    panel.dataset.phase = sim.phase;
+    panel.dataset.success = sim.touchdown ? String(!!sim.touchdown.success) : '';
+    panel.dataset.flare = String(sim.touchdown ? !!sim.touchdown.flareUsed : !!(md.flareEngaged || md.flareArmed));
+    const td = sim.touchdown;
+    if (td) {
+      const over = td.remainingFt < 0;
+      const reason = td.reason || (td.success ? (td.stopped ? 'STOPPED' : 'ROLLING') : (td.stopped ? 'NOT SUCCESSFUL' : 'ROLLOUT'));
+      dom.fpStats.hidden = false;
+      dom.fpStats.innerHTML =
+        `<span>TD <b>${Math.round(td.ias)} kt</b></span>` +
+        `<span>SINK <b>${Math.round(td.vs)} fpm</b></span>` +
+        `<span>TDZ <b>${Math.round(td.alongFt).toLocaleString('en-US')} ft</b></span>` +
+        `<span>REMAIN <b class="${over ? 'bad' : ''}">${over ? 'OVER ' + Math.round(-td.remainingFt).toLocaleString('en-US') : Math.round(td.remainingFt).toLocaleString('en-US')} ft</b></span>` +
+        `<span>FLARE <b>${td.flareUsed ? 'YES' : 'NO'}</b></span>` +
+        `<span>SPD BRK <b>${sim.spoilersDeployed ? 'DEPLOYED' : 'STOWED'}</b></span>` +
+        `<span>AB <b>${state.brakeDisarmed ? 'DISARM' : state.autobrake}</b></span>` +
+        `<span>STATUS <b class="${td.success ? '' : 'bad'}">${reason}</b></span>`;
+    } else {
+      dom.fpStats.hidden = true;
+      dom.fpStats.innerHTML = '';
+    }
+    dom.landingRestart.hidden = !td;
+  }
+
+  function drawOutside() {
+    if (!outsideView || !dom.outsideCanvas) return;
+    const mobile = mobileLayout.matches;
+    const w = mobile ? 480 : 1320;
+    const h = mobile ? 132 : 840;
+    outsideView.resize(w, h);
+    outsideView.draw(RUNWAY, {
+      x: sim.x, y: sim.y, altFt: sim.alt,
+      hdgMag: sim.hdg, pitchDeg: sim.pitch, rollDeg: sim.roll,
+      raFt: runwayRa(), gsAngleDeg: sim.gsAngleDeg,
+      phase: sim.phase, onGround: sim.onGround,
+      lightsOn: !!(state.lights.left || state.lights.right),
+      weather: ACTIVE ? ACTIVE.weather : null
+    }, { mobile });
+  }
+
   function renderCaption() {
     let text;
     if (guided.mode === 'free') {
-      text = 'Free play — every control is live';
+      if (sim.shortFinalMode) {
+        const md = state.mcp.modes;
+        if (sim.phase === 'air') {
+          const mode = md.flareEngaged ? 'FLARE' : md.atMode === 'RETARD' ? 'RETARD' : md.flareArmed ? 'FLARE armed' : md.cmdA || md.cmdB ? (isDualCmd(md) ? 'dual CMD' : 'single CH') : 'manual';
+          text = `Short final · ${mode}`;
+        } else if (sim.phase === 'rollout') text = sim.touchdown && sim.touchdown.success ? 'Touchdown — rollout · autobrake / speedbrake' : 'Touchdown — not successful · rollout';
+        else if (sim.phase === 'stopped') text = sim.touchdown && sim.touchdown.success ? 'Stopped on runway — reset or restart final' : 'Landed — not successful · reset or restart final';
+        else if (sim.phase === 'overrun') text = 'Runway overrun — reset or restart final';
+        else text = 'Unsafe touchdown — reset or restart final';
+      } else {
+        text = 'Free play — every control is live';
+      }
     } else if (guided.phase === 'approach') {
       if (approachAllDone()) text = 'Approach checklist complete — run the landing checklist';
       else {
@@ -2085,15 +2889,21 @@
       const it = LANDING_MAP[guided.focusId];
       text = it ? `Landing verification — ${it.title}` : 'Landing verification';
     }
+    if (state.mcp.modes.pitchMode === 'VNAV ALT' && sim.t < (sim.vnavAltHintUntil || 0)) text += ' · Set a lower MCP altitude to continue VNAV descent';
     dom.captionText.textContent = paused ? `Paused — ${text}` : text;
   }
 
   function renderAll() {
+    updateMinsState();
+    dom.scenarioStart.textContent = sim.shortFinalMode ? 'Short final' : `${ACTIVE.transitionName} · ${ACTIVE.legacy ? 'EH594' : (ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start')}`;
+    renderApproachChrome();
     renderMCP();
     renderDisplays();
     renderControls();
     renderSidebar();
     renderCaption();
+    renderLandingPanel();
+    drawOutside();
   }
 
   /* ------------------------------------------------------------------------
@@ -2267,13 +3077,22 @@
     sound.click();
   }
 
+  function restoreSimSnapshot(snapshot) {
+    if (!snapshot) return;
+    Object.keys(sim).forEach((k) => { delete sim[k]; });
+    Object.assign(sim, deepCopy(snapshot));
+    sim.lastFrame = 0;
+    sim.lastDisplay = 0;
+  }
+
   function enterFreePlay() {
     if (guided.mode === 'free') return;
     closeModal();
     cancelFinish();
-    guided.freeSnapshot = deepCopy(state);
     pauseTimer();
+    guided.freeSnapshot = { state: deepCopy(state), sim: deepCopy(sim), paused };
     guided.mode = 'free';
+    flightPanelOpen = false;
     clearToasts();
     setDrawer(false);
     syncModeButtons();
@@ -2285,14 +3104,25 @@
     if (guided.mode === 'guided') return;
     if (guided.freeSnapshot) {
       const snap = guided.freeSnapshot;
-      state = snap;
+      if (snap.state && snap.sim) {
+        state = deepCopy(snap.state);
+        restoreSimSnapshot(snap.sim);
+        paused = !!snap.paused;
+      } else {
+        state = snap; // legacy snapshot shape
+      }
       guided.freeSnapshot = null;
     }
     guided.mode = 'guided';
+    flightPanelOpen = false;
     clearToasts();
     syncModeButtons();
+    renderSoundBtn();
+    renderPauseBtn();
     renderAll();
-    if (guided.finished) {
+    if (paused) {
+      // Preserve the pause state that belonged to the original guided sim state.
+    } else if (guided.finished) {
       // Completed run: stay paused until a control changes.
     } else if (guided.phase === 'landing' && landingAllVerified()) {
       startTimer();
@@ -2303,28 +3133,491 @@
     sound.toggle();
   }
 
+  function windGroundForTrack(trackMagDeg, tasKt) {
+    const trueTrack = (trackMagDeg + VAR_DEG) * Math.PI / 180;
+    const tE = Math.sin(trueTrack), tN = Math.cos(trueTrack);
+    const wind = windVec();
+    const alongWind = tE * wind.e + tN * wind.n;
+    const w2 = wind.e * wind.e + wind.n * wind.n;
+    const gs = alongWind + Math.sqrt(Math.max(0, tasKt * tasKt - w2 + alongWind * alongWind));
+    const airE = gs * tE - wind.e, airN = gs * tN - wind.n;
+    return { gs, hdg: mod((Math.atan2(airE, airN) * 180 / Math.PI) - VAR_DEG, 360) };
+  }
+
+  function shortFinalState() {
+    const s = freshState();
+    const q = targetQnh();
+    s.baro = { capt: q, fo: q, captStd: false, foStd: false, prevCapt: q, prevFo: q };
+    s.nav = { active: ACTIVE.hasLoc ? activeFreq() : '113.60', standby: '113.60', crs: activeCrs() };
+    s.autobrake = '3';
+    s.gear = { handle: 'down', position: 'down', transit: null, timer: 0 };
+    s.flaps = 30;
+    s.flapPos = flapTravelFor(30);
+    s.speedbrake = 'ARMED';
+    s.start = { eng1: 'CONT', eng2: 'CONT' };
+    s.lights = { left: true, right: true };
+    s.transponder = 'TA/RA';
+    s.mcp.spd = 151; // VREF30 146 + 5
+    s.mcp.alt = ACTIVE.isRnp && ACTIVE.rnp === 'LNAV/VNAV' ? 0 : 2000;
+    s.mcp.at = true;
+    const base = {
+      atMode: 'MCP SPD', cmdA: true, cmdB: false, cws: false, cwsSide: null,
+      app: false, vorloc: false, locCaptured: false, gsCaptured: false,
+      altHoldAlt: null, altHoldMCP: null, vnavAltMCP: null, vsArmed: false,
+      flareArmed: false, flareEngaged: false, flareEntryVs: 0
+    };
+    if (ACTIVE.isIls) {
+      s.mcp.modes = Object.assign(base, {
+        rollMode: 'VOR/LOC', rollArmed: null, pitchMode: 'G/S', pitchArmed: null,
+        cmdA: true, cmdB: true, locCaptured: true, gsCaptured: true, flareArmed: true
+      });
+    } else if (ACTIVE.isLoc) {
+      s.mcp.modes = Object.assign(base, {
+        rollMode: 'VOR/LOC', rollArmed: null, pitchMode: 'V/S', pitchArmed: null,
+        locCaptured: true, gsCaptured: false
+      });
+    } else {
+      s.mcp.modes = Object.assign(base, {
+        rollMode: 'LNAV', rollArmed: null,
+        pitchMode: ACTIVE.rnp === 'LNAV/VNAV' ? 'VNAV PTH' : 'V/S', pitchArmed: null
+      });
+      if (ACTIVE.rnp === 'LNAV/VNAV') s.mcp.modes.atMode = 'FMC SPD';
+    }
+    return s;
+  }
+
+  function startShortFinal() {
+    closeModal();
+    cancelFinish();
+    clearToasts();
+    setDrawer(false);
+    const wasPaused = paused;
+    if (guided.mode === 'guided') {
+      cancelFinish();
+      pauseTimer();
+      guided.freeSnapshot = { state: deepCopy(state), sim: deepCopy(sim), paused: wasPaused };
+    }
+    paused = false;
+    flightPanelOpen = false;
+    guided.mode = 'free';
+    state = shortFinalState();
+    resetSim();
+    const alongNm = -2.0; // 2 NM before the displaced threshold
+    const pos = RUNWAY.fromRunway(alongNm, 0);
+    const alt = RUNWAY.pathAltFt(alongNm);
+    const ias = 151;
+    const tas = ias * (1 + alt * 0.0000151);
+    const tri = windGroundForTrack(activeCrs(), tas);
+    const vs = -tri.gs * 5.307;
+    sim.x = pos.x; sim.y = pos.y; sim.alt = alt;
+    sim.ias = ias; sim.tas = tas; sim.gs = tri.gs; sim.track = activeCrs();
+    sim.hdg = tri.hdg; sim.roll = 0; sim.vs = vs;
+    sim.pitch = clamp(gammaFor(vs, tri.gs) + aoaFor(ias), -15, 30);
+    sim.iasRate = 0;
+    sim.fmcSpeed = 151;
+    sim.activeWp = ROUTE_POINTS.length - 1;
+    sim.prevWpDist = null;
+    sim.shortFinalMode = true;
+    sim.phase = 'air';
+    sim.onGround = false;
+    sim.touchdown = null;
+    sim.overrun = false;
+    sim.spoilersDeployed = false;
+    sim.flareUsed = false;
+    sim.flarePitch = 0;
+    sim.groundSpeed = 0;
+    sim.decisionShown = false;
+    state.mcp.hdg = Math.round(tri.hdg);
+    if (state.mcp.modes.pitchMode === 'V/S') state.mcp.vs = roundVs(vs);
+    sim.n1 = clamp(requiredN1(ias, vs, alt), APPROACH_IDLE_N1, 95);
+    sim.manualN1 = sim.n1;
+    const md = state.mcp.modes;
+    sim.modeSig = { at: md.atMode, roll: md.rollMode, pitch: md.pitchMode, ap: 'CMD' };
+    sim.modeTimes = { at: -99, roll: -99, pitch: -99, ap: -99 };
+    updateIlsGeometry();
+    updateRouteProgress();
+    updateVnavPath();
+    updateAltitudeAlert();
+    syncModeButtons();
+    renderSoundBtn();
+    renderPauseBtn();
+    renderAll();
+    drawOutside();
+    sound.toggle();
+    toast(`<b>Short final</b> — ${ACTIVE.title}, 2.0 NM, ${Math.round(tri.gs)} kt, QNH ${targetQnh()}, flaps 30, autobrake 3.`, 'info', 3600);
+  }
+
+  function configureRandomStart() {
+    const st = ACTIVE.start;
+    const q = targetQnh();
+    const std = !!ACTIVE.baroStd;
+    if (!std) state.baro = { capt: q, fo: q, captStd: false, foStd: false, prevCapt: q, prevFo: q };
+    if (ACTIVE.isRnp) {
+      state.nav.active = '113.60';
+      state.nav.standby = '109.75';
+    } else {
+      state.nav.active = activeFreq();
+      state.nav.standby = '113.60';
+    }
+    state.nav.crs = activeCrs();
+    const low = st.altFt <= 3500;
+    if (!low) { state.flaps = 0; state.flapPos = 0; }
+    const first = ROUTE_POINTS[0], next = ROUTE_POINTS[1] || first;
+    const ias = st.ias;
+    const tas = ias * (1 + first.altFt * 0.0000151);
+    const track = st.track != null ? st.track : (next.courseMag || activeCrs());
+    const tri = windGroundForTrack(track, tas);
+    const legNm = Math.max(0.1, next.distNm || Math.hypot(next.pos.x - first.pos.x, next.pos.y - first.pos.y));
+    const gradient = (next.altFt - first.altFt) / legNm;
+    let vs = Math.abs(gradient) < 15 ? 0 : gradient * tri.gs / 60;
+    vs = clamp(roundTo(vs, 10), -2000, 1200);
+    state.mcp.spd = Math.round(ias);
+    state.mcp.hdg = Math.round(tri.hdg);
+    state.mcp.alt = st.mcpAlt;
+    state.mcp.vs = roundVs(vs);
+    state.mcp.modes = {
+      atMode: 'FMC SPD', rollMode: 'LNAV', rollArmed: null,
+      pitchMode: 'VNAV PTH', pitchArmed: null,
+      cmdA: true, cmdB: false, cws: false, cwsSide: null,
+      app: false, vorloc: false, locCaptured: false, gsCaptured: false,
+      altHoldAlt: null, altHoldMCP: null, vnavAltMCP: null, vsArmed: false,
+      flareArmed: false, flareEngaged: false, flareEntryVs: 0
+    };
+    sim.x = first.pos.x; sim.y = first.pos.y;
+    sim.alt = first.altFt;
+    sim.ias = ias; sim.iasRate = 0;
+    sim.tas = tas; sim.gs = tri.gs;
+    sim.track = track; sim.hdg = tri.hdg;
+    sim.roll = 0; sim.cmdBank = 0;
+    sim.vs = vs; sim.cmdVs = vs;
+    sim.pitch = clamp(gammaFor(vs, tri.gs) + aoaFor(ias), -15, 30);
+    sim.fmcSpeed = ias;
+    sim.n1 = clamp(requiredN1(ias, vs, first.altFt), FLIGHT_IDLE_N1, 95);
+    sim.manualN1 = sim.n1;
+    sim.activeWp = 1;
+    sim.prevWpDist = null; sim.wpApproaching = false;
+    sim.modeSig = { at: 'FMC SPD', roll: 'LNAV', pitch: 'VNAV PTH', ap: 'CMD' };
+    sim.modeTimes = { at: -99, roll: -99, pitch: -99, ap: -99 };
+    sim.shortFinalMode = false;
+    sim.decisionShown = false;
+    sim.vnavAltHintUntil = 0;
+    // Keep the scenario start snapshot consistent with the simulated launch state.
+    st.hdg = tri.hdg; st.track = track; st.tas = tas; st.gs = tri.gs;
+    st.vs = vs; st.pitch = sim.pitch; st.n1 = sim.n1;
+    updateIlsGeometry();
+    updateRouteProgress();
+    updateVnavPath();
+    updateAltitudeAlert();
+  }
+
+  function startRandomApproach() {
+    closeModal();
+    const prevKey = ACTIVE ? `${ACTIVE.runwayId}-${ACTIVE.variant}` : null;
+    const priorWx = ACTIVE ? ACTIVE.weather : null;
+    const p = EHEHApproaches.pickRandomScenario(prevKey, priorWx);
+    installScenario(p);
+    resetRun(true);
+    sound.toggle();
+    resizeCockpit();
+  }
+
   function resetRun(silent = false) {
     if (guided) cancelFinish();
     Object.keys(startTimers).forEach((k) => {
       if (startTimers[k]) clearTimeout(startTimers[k]);
       startTimers[k] = null;
     });
-    paused = false;
+    const randomReady = !!(ACTIVE && ACTIVE.random);
+    paused = randomReady;
+    flightPanelOpen = false;
     closeModal();
     setDrawer(false);
     clearToasts();
     state = freshState();
     guided = newGuided();
     resetSim();
-    // TA/RA is selected before takeoff and remains selected for the flight, so
-    // the approach checklist starts with the transponder item already verified.
-    if (CHECKS.transponder(state)) guided.done.transponder = true;
+    if (randomReady) {
+      configureRandomStart();
+      APPROACH_IDS.forEach((id) => { if (CHECKS[id](state)) guided.done[id] = true; });
+      guided.focusId = approachNextId() || guided.focusId;
+      resetTimer();
+    } else if (CHECKS.transponder(state)) {
+      // TA/RA is selected before takeoff and remains selected for the flight, so
+      // the approach checklist starts with the transponder item already verified.
+      guided.done.transponder = true;
+    }
     syncModeButtons();
     renderSoundBtn();
     renderPauseBtn();
-    startTimer();
+    if (!randomReady) startTimer();
     renderAll();
+    if (randomReady) resizeCockpit();
     if (!silent) sound.toggle();
+  }
+
+  /* ------------------------------------------------------------------------
+     Approach chooser, practice plate and practice decision point
+     ------------------------------------------------------------------------ */
+  let draftApproach = null;
+  let dialogState = null;
+
+  function renderApproachChrome() {
+    if (!ACTIVE) return;
+    const cur = document.getElementById('approachCurrent');
+    const badge = document.getElementById('weatherBadge');
+    if (cur) cur.textContent = window.matchMedia('(max-width: 820px)').matches ? ACTIVE.title : `EHEH · ${ACTIVE.title}`;
+    if (badge) { badge.textContent = ACTIVE.weather.label; badge.title = ACTIVE.weather.label; }
+    const title = document.getElementById('scenarioTitle');
+    if (title) title.textContent = `EHEH · ${ACTIVE.title}`;
+    const qnh = document.getElementById('scenarioQnh');
+    if (qnh) qnh.textContent = `QNH ${targetQnh()} hPa`;
+    if (dom.hudDme) {
+      const isRnp = ACTIVE.isRnp;
+      if (dom.hudDmeLabel) dom.hudDmeLabel.textContent = isRnp ? 'GNSS' : 'DME';
+      if (dom.hudDmeUnit) dom.hudDmeUnit.textContent = isRnp ? 'THR' : activeIdent();
+      dom.hudDme.setAttribute('aria-label', isRnp ? 'GNSS distance to runway threshold' : `DME distance to ${activeIdent()}`);
+    }
+    const entry = document.getElementById('approachEntry');
+    if (entry) {
+      let entryText;
+      if (sim.shortFinalMode) entryText = 'Short final';
+      else if (ACTIVE.legacy) entryText = 'IPTAS 2F · EH594';
+      else {
+        const fixName = ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start';
+        const clean = ACTIVE.transitionName.replace(/^Overhead /, '').replace(' via ', '/');
+        entryText = clean.includes(fixName) ? clean : `${clean} · ${fixName}`;
+      }
+      entry.textContent = entryText;
+      entry.title = entryText;
+    }
+  }
+
+  function openTrainerDialog(dialog) {
+    if (!dialog || dialog.open) return;
+    dialogState = { dialog, wasPaused: paused, focus: document.activeElement };
+    if (!paused) setPaused(true);
+    dialog.showModal();
+  }
+
+  function restoreDialogState(dialog) {
+    if (!dialogState || dialogState.dialog !== dialog) return;
+    const st = dialogState;
+    dialogState = null;
+    if (!st.wasPaused && paused) setPaused(false);
+    if (st.focus && st.focus.isConnected) {
+      try { st.focus.focus({ preventScroll: true }); } catch (err) { st.focus.focus(); }
+    }
+  }
+
+  function unloadPlateLive() {
+    const slot = document.getElementById('plateLiveSlot');
+    if (slot) { slot.hidden = true; slot.innerHTML = ''; }
+    const btn = document.querySelector('#plateContent [data-live-pdf]');
+    if (btn) btn.textContent = 'View PDF';
+  }
+
+  function closeTrainerDialog(dialog) {
+    if (dialog && dialog.id === 'plateDialog') unloadPlateLive();
+    if (dialog && dialog.open) dialog.close();
+    restoreDialogState(dialog);
+  }
+
+  function setupDialog(dialog) {
+    if (!dialog) return;
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeTrainerDialog(dialog);
+    });
+    dialog.addEventListener('close', () => {
+      restoreDialogState(dialog);
+    });
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) closeTrainerDialog(dialog);
+      const closer = e.target.closest && e.target.closest('[data-close]');
+      if (closer && closer.dataset.close === dialog.id) closeTrainerDialog(dialog);
+    });
+  }
+
+  function draftWeatherPreview(p) {
+    const w = p.weather;
+    const transition = EHEHApproaches.transitionsFor(p.runway, p.variant).find((t) => t.id === p.transition);
+    const first = p.startMode === 'full' && transition && transition.points[0]
+      ? transition.points[0][0] : '2 NM final';
+    const v = EHEHApproaches.normalizeVariant(p.variant);
+    const guidance = v.hasGs
+      ? 'ILS supports APP, dual CMD and FLARE. Use LNAV and VNAV for the arrival. Set 2,000 ft on the MCP and arm APP before the intermediate fix.'
+      : v.hasLoc
+        ? 'LOC only. Use VOR/LOC for lateral guidance. VNAV holds 2,000 ft after the FAF. Select V/S for descent and monitor the step-down fix.'
+        : v.id === 'LNAV'
+          ? 'Use GNSS LNAV for lateral guidance. VNAV holds 2,000 ft after the FAF. Select V/S for the final descent to the practice MDA.'
+          : 'Use LNAV and VNAV PTH for the 3° final. The simulator needs an MCP altitude below the practice DA to follow the path. ILS and autoland are unavailable.';
+    const prev = document.getElementById('weatherPreview');
+    if (prev) prev.innerHTML =
+      `QNH <b>${w.qnh} hPa</b> · wind <b>${String(w.windDir).padStart(3,'0')}°/${w.windSpd} kt MAG</b> · headwind <b>${w.headwindKt} kt</b> · crosswind <b>${Math.abs(w.crosswindKt)} kt ${w.crosswindKt >= 0 ? 'R' : 'L'}</b><br>` +
+      `Ceiling <b>${w.ceilingFt} ft AGL</b> · visibility <b>${w.visKm} km</b> · start fix <b>${first}</b> · course/navaid <b>${String(EHEHApproaches.RUNWAYS[p.runway].crs).padStart(3,'0') + '° / ' + (v.kind === 'RNP' ? 'GNSS' : EHEHApproaches.RUNWAYS[p.runway].loc + ' 109.75')}</b>`;
+    const cap = document.getElementById('approachCapabilities');
+    if (cap) cap.textContent = guidance;
+  }
+
+  function populateTransitions(selectedId) {
+    const sel = document.getElementById('selTransition');
+    if (!sel || !draftApproach) return;
+    const list = EHEHApproaches.transitionsFor(draftApproach.runway, draftApproach.variant);
+    sel.innerHTML = list.map((t) => `<option value="${t.id}">${t.name}</option>`).join('');
+    if (selectedId && list.some((t) => t.id === selectedId)) sel.value = selectedId;
+    else sel.value = list[0].id;
+    draftApproach.transition = sel.value;
+  }
+
+  function openApproachDialog() {
+    const dlg = document.getElementById('approachDialog');
+    if (!dlg) return;
+    draftApproach = {
+      runway: ACTIVE.runwayId,
+      variant: ACTIVE.variantDef.id,
+      transition: ACTIVE.transitionId,
+      startMode: ACTIVE.legacy ? 'full' : (ACTIVE.startMode || 'full'),
+      weather: EHEHApproaches.generateWeather(ACTIVE.runwayId, ACTIVE.variantDef.id)
+    };
+    const rw = document.getElementById('selRunway');
+    const va = document.getElementById('selVariant');
+    const st = document.getElementById('selStart');
+    if (rw) rw.value = draftApproach.runway;
+    if (va) va.innerHTML = EHEHApproaches.variantList().map((v) => `<option value="${v.id}">${v.label}</option>`).join('');
+    if (va) va.value = draftApproach.variant;
+    if (st) st.value = draftApproach.startMode;
+    populateTransitions(draftApproach.transition);
+    draftWeatherPreview(draftApproach);
+    openTrainerDialog(dlg);
+  }
+
+  function rerollDraftWeather() {
+    if (!draftApproach) return;
+    draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
+    draftWeatherPreview(draftApproach);
+  }
+
+  function openPlateDialog() {
+    const dlg = document.getElementById('plateDialog');
+    const content = document.getElementById('plateContent');
+    if (!dlg || !content) return;
+    content.innerHTML = EHEHApproaches.renderPlate(ACTIVE);
+    const h = document.getElementById('plateTitle');
+    if (h) h.textContent = ACTIVE.title;
+    openTrainerDialog(dlg);
+  }
+
+  function checkDecisionPoint() {
+    if (!ACTIVE || ACTIVE.isIls || paused || sim.phase !== 'air' || sim.decisionShown) return;
+    const indAlt = indicatedAltFt();
+    if (indAlt > ACTIVE.decisionAltFt + 2 || sim.runwayAlongNm > 0.1 || sim.runwayAlongNm < -3.6 || Math.abs(sim.runwayCrossNm) > 0.45 || sim.vs > 30) return;
+    sim.decisionShown = true;
+    paused = true;
+    pauseTimer();
+    renderPauseBtn();
+    renderCaption();
+    const aligned = ACTIVE.isLoc ? Math.abs(sim.locDots) <= 1 : Math.abs(sim.runwayCrossNm) <= 0.12;
+    const gearOk = state.gear.position === 'down' && state.gear.handle === 'down';
+    const flapOk = landingFlapsSet();
+    const dlg = document.getElementById('decisionDialog');
+    const content = document.getElementById('decisionContent');
+    const title = document.getElementById('decisionTitle');
+    if (title) title.textContent = `${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft · ${ACTIVE.title}`;
+    const baroSet = state.baro.captStd ? 1013 : state.baro.capt;
+    const qnhMismatch = baroSet !== targetQnh();
+    if (content) content.innerHTML =
+      `<p class="dialog-note">Simulation paused at indicated ${Math.round(indAlt)} ft, reference ${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft (rounded-up Cat C OCA ${ACTIVE.ocaFt} ft / OCH ${ACTIVE.ochFt} ft). Practice only — not operational minima.</p>` +
+      (qnhMismatch ? `<p class="dialog-note" style="color:#ffcc80">QNH mismatch warning: altimeter set ${baroSet}, simulator weather QNH ${targetQnh()} hPa.</p>` : '') +
+      `<div class="decision-checks">` +
+      `<span class="${aligned ? 'ok' : 'bad'}">${aligned ? '✓' : '✕'} Final alignment ${ACTIVE.isLoc ? 'localizer' : 'course'} ${aligned ? 'within tolerance' : 'outside tolerance'}</span>` +
+      `<span class="${gearOk ? 'ok' : 'bad'}">${gearOk ? '✓' : '✕'} Landing gear ${gearOk ? 'down' : 'not down'}</span>` +
+      `<span class="${flapOk ? 'ok' : 'bad'}">${flapOk ? '✓' : '✕'} Flaps 30/40 ${flapOk ? 'settled' : 'not set'}</span>` +
+      `<span class="ok">✓ ${ACTIVE.kindLabel}: no autoland or FLARE required</span></div>` +
+      `<p><b>Missed approach:</b> ${ACTIVE.missed}</p>`;
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
+  function bindApproachUi() {
+    const appDlg = document.getElementById('approachDialog');
+    const plateDlg = document.getElementById('plateDialog');
+    [appDlg, plateDlg].forEach(setupDialog);
+    const btn = document.getElementById('approachBtn');
+    if (btn) btn.addEventListener('click', openApproachDialog);
+    const plateBtn = document.getElementById('plateBtn');
+    if (plateBtn) plateBtn.addEventListener('click', openPlateDialog);
+    const randomBtn = document.getElementById('randomApproachBtn');
+    if (randomBtn) randomBtn.addEventListener('click', startRandomApproach);
+    const plateContent = document.getElementById('plateContent');
+    if (plateContent) plateContent.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-live-pdf]');
+      if (!btn) return;
+      const slot = document.getElementById('plateLiveSlot');
+      if (!slot) return;
+      if (!slot.hidden && slot.querySelector('iframe')) {
+        unloadPlateLive();
+        return;
+      }
+      slot.hidden = false;
+      slot.innerHTML = '';
+      const frame = document.createElement('iframe');
+      frame.className = 'plate-live-frame';
+      frame.title = 'Official LVNL approach chart (live external PDF)';
+      frame.src = btn.dataset.livePdf;
+      slot.appendChild(frame);
+      btn.textContent = 'Hide PDF';
+    });
+    const rw = document.getElementById('selRunway');
+    if (rw) rw.addEventListener('change', () => {
+      if (!draftApproach) return;
+      draftApproach.runway = rw.value;
+      draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
+      populateTransitions(null);
+      draftWeatherPreview(draftApproach);
+    });
+    const va = document.getElementById('selVariant');
+    if (va) va.addEventListener('change', () => {
+      if (!draftApproach) return;
+      draftApproach.variant = va.value;
+      draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
+      populateTransitions(null);
+      draftWeatherPreview(draftApproach);
+    });
+    const tr = document.getElementById('selTransition');
+    if (tr) tr.addEventListener('change', () => {
+      if (!draftApproach) return;
+      draftApproach.transition = tr.value;
+      draftApproach.weather = EHEHApproaches.generateWeather(draftApproach.runway, draftApproach.variant, draftApproach.weather);
+      draftWeatherPreview(draftApproach);
+    });
+    const st = document.getElementById('selStart');
+    if (st) st.addEventListener('change', () => { if (draftApproach) { draftApproach.startMode = st.value; draftWeatherPreview(draftApproach); } });
+    const reroll = document.getElementById('rerollWeather');
+    if (reroll) reroll.addEventListener('click', rerollDraftWeather);
+    const start = document.getElementById('startApproach');
+    if (start) start.addEventListener('click', () => {
+      if (!draftApproach) return;
+      const chosen = {
+        runway: draftApproach.runway, variant: draftApproach.variant,
+        transition: draftApproach.transition, startMode: draftApproach.startMode,
+        weather: draftApproach.weather
+      };
+      installScenario(EHEHApproaches.buildScenario(chosen));
+      closeTrainerDialog(appDlg);
+      resetRun(true);
+      if (chosen.startMode === 'short') startShortFinal();
+    });
+    const dec = document.getElementById('decisionDialog');
+    if (dec) {
+      dec.addEventListener('cancel', (e) => { e.preventDefault(); closeTrainerDialog(dec); paused = false; renderPauseBtn(); renderCaption(); });
+      dec.addEventListener('close', () => {
+        if (guided && guided.mode === 'guided' && !guided.finished) startTimer();
+        renderAll();
+      });
+    }
+    const retry = document.getElementById('decisionRetry');
+    if (retry) retry.addEventListener('click', () => { if (dec) closeTrainerDialog(dec); startShortFinal(); });
+    const cont = document.getElementById('decisionContinue');
+    if (cont) cont.addEventListener('click', () => { if (dec) closeTrainerDialog(dec); paused = false; if (guided && guided.mode === 'guided' && !guided.finished) startTimer(); renderPauseBtn(); renderCaption(); });
   }
 
   /* ------------------------------------------------------------------------
@@ -2341,7 +3634,8 @@
     let drag = null;
     const applyDelta = (dir, mult = 1) => {
       const cur = opts.get();
-      const next = norm(cur + dir * step * mult);
+      const st = typeof opts.stepFor === 'function' ? opts.stepFor(cur, dir) : step;
+      const next = norm(cur + dir * st * mult);
       if (next !== cur) opts.apply(next);
     };
 
@@ -2377,7 +3671,8 @@
     }, { passive: false });
     el.addEventListener('keydown', (e) => {
       let handled = true;
-      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') applyDelta(1, e.shiftKey ? 5 : 1);
+      if (opts.onClick && (e.key === 'Enter' || e.key === ' ')) opts.onClick(opts.get());
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowRight') applyDelta(1, e.shiftKey ? 5 : 1);
       else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') applyDelta(-1, e.shiftKey ? 5 : 1);
       else if (e.key === 'PageUp') applyDelta(1, 10);
       else if (e.key === 'PageDown') applyDelta(-1, 10);
@@ -2420,17 +3715,28 @@
     handleChange();
   }
 
+  function refreshNavInterceptModes() {
+    if (sim.phase !== 'air') return;
+    const md = state.mcp.modes;
+    if (!ilsApproachConfigured() && md.cmdA && md.cmdB) md.cmdB = false;
+    if (md.gsCaptured || md.locCaptured || md.app || md.vorloc) updateModeLogic();
+    syncFlareValidity(md);
+  }
+
   function setCrs(value) {
     const v = mod(Math.round(value), 360);
     if (state.nav.crs === v) return;
     state.nav.crs = v;
+    refreshNavInterceptModes();
     sound.click();
     handleChange();
   }
 
   function roundVs(v) {
     const raw = clamp(Math.round(v), -7900, 6000);
-    return Math.abs(raw) < 1000 ? clamp(Math.round(raw / 50) * 50, -950, 950) : clamp(Math.round(raw / 100) * 100, -7900, 6000);
+    if (raw >= 975) return clamp(Math.round(raw / 100) * 100, 1000, 6000);
+    if (raw <= -975) return clamp(Math.round(raw / 100) * 100, -7900, -1000);
+    return clamp(Math.round(raw / 50) * 50, -950, 950);
   }
 
   function distanceToActiveLeg() {
@@ -2456,7 +3762,7 @@
     if (m[key] === v) return;
 
     if (key === 'vs') {
-      if (md.pitchMode === 'G/S') {
+      if (md.gsCaptured) {
         sound.warn();
         toast('<b>V/S</b> — inhibited after glideslope capture.', 'warn', 2400);
         return;
@@ -2528,6 +3834,7 @@
     }
     if (state.autobrake === pos) return;
     state.autobrake = pos;
+    if (pos === 'OFF') state.brakeDisarmed = false;
     sound.click();
     handleChange();
   }
@@ -2544,7 +3851,14 @@
      ------------------------------------------------------------------------ */
   function pressMcpMode(key) {
     const m = state.mcp, md = m.modes;
-    const ilsTuned = state.nav.active === ILS_FREQ && state.nav.crs === ILS_CRS;
+    const ilsTuned = ilsApproachConfigured();
+    // Once LOC and G/S are captured, keep APP/LOC tracking locked until NAV retune,
+    // or both autopilot disconnect and the FD switch is off.
+    if (isApproachLocked() && ['hdgSel', 'lnav', 'vorloc', 'vsMode', 'lvlchg', 'altHld', 'vnav', 'cws', 'cwsB'].includes(key)) {
+      sound.warn();
+      toast('<b>APP locked</b> — LOC and G/S captured. Retune NAV or disconnect A/P and switch FD off to change modes.', 'warn', 3600);
+      return;
+    }
 
     // Pushing a command-mode switch while CWS is engaged returns to CMD A with that mode.
     if (md.cws && ['n1', 'speed', 'vnav', 'lvlchg', 'hdgSel', 'lnav', 'vorloc', 'app', 'altHld', 'vsMode'].includes(key)) {
@@ -2641,7 +3955,7 @@
           md.vsArmed = false;
           md.pitchArmed = keepGsArmed(null);
           m.vs = roundVs(sim.vs);
-          if (m.at && md.atMode !== 'N1' && md.atMode !== 'FMC SPD') md.atMode = 'MCP SPD';
+          if (m.at) md.atMode = 'MCP SPD';
         }
         break;
       }
@@ -2685,9 +3999,10 @@
         break;
       }
       case 'vorloc': {
+        if (ACTIVE.isRnp) { sound.warn(); toast('<b>VOR LOC</b> — RNP uses GNSS LNAV, not the ILS receiver.', 'warn', 2800); return; }
         if (!ilsTuned) {
           sound.warn();
-          toast('<b>VOR LOC</b> — tune NAV1 to ILS 109.75 and set CRS 212 first.', 'warn', 2800);
+          toast(`<b>VOR LOC</b> — tune NAV1 to ${activeFreq()} and set CRS ${activeCrs()} first.`, 'warn', 2800);
           return;
         }
         if (md.vorloc || (md.rollMode === 'VOR/LOC' && !md.app)) {
@@ -2706,9 +4021,11 @@
         break;
       }
       case 'app': {
+        if (ACTIVE.isRnp) { sound.warn(); toast('<b>APP</b> — RNP uses LNAV/VNAV; no ILS APP capture.', 'warn', 2800); return; }
+        if (!ACTIVE.hasGs) { sound.warn(); toast('<b>APP</b> — LOC approach: use VOR/LOC and V/S, no glideslope or autoland.', 'warn', 3200); return; }
         if (!ilsTuned) {
           sound.warn();
-          toast('<b>APP</b> — tune NAV1 to ILS 109.75 and set CRS 212 first.', 'warn', 2800);
+          toast(`<b>APP</b> — tune NAV1 to ${activeFreq()} and set CRS ${activeCrs()} first.`, 'warn', 2800);
           return;
         }
         if (md.locCaptured && md.gsCaptured) {
@@ -2730,12 +4047,20 @@
         break;
       }
       case 'cmdA': {
+        if (!md.cmdA && sim.onGround) {
+          sound.warn(); toast('<b>Autopilot</b> — CMD engagement inhibited on ground.', 'warn', 2400);
+          return;
+        }
+        if (!md.cmdA && md.cmdB && sim.phase === 'air' && runwayRa() < 800) {
+          sound.warn(); toast('<b>Second CMD</b> — engagement inhibited below 800 ft RA.', 'warn', 2600);
+          return;
+        }
         if (md.cmdA) {
           md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
           sound.warn();
           toast('<b>Autopilot</b> — disengaged. Flight director guidance remains.', 'info', 2200);
         } else if (md.cmdB) {
-          if (md.app || md.locCaptured) { md.cmdA = true; }
+          if (ACTIVE.hasGs && (md.app || md.locCaptured)) { md.cmdA = true; }
           else { md.cmdA = true; md.cmdB = false; }
           md.cws = false; md.cwsSide = null;
         } else {
@@ -2744,12 +4069,20 @@
         break;
       }
       case 'cmdB': {
+        if (!md.cmdB && sim.onGround) {
+          sound.warn(); toast('<b>Autopilot</b> — CMD engagement inhibited on ground.', 'warn', 2400);
+          return;
+        }
+        if (!md.cmdB && md.cmdA && sim.phase === 'air' && runwayRa() < 800) {
+          sound.warn(); toast('<b>Second CMD</b> — engagement inhibited below 800 ft RA.', 'warn', 2600);
+          return;
+        }
         if (md.cmdB) {
           md.cmdA = false; md.cmdB = false; md.cws = false; md.cwsSide = null;
           sound.warn();
           toast('<b>Autopilot</b> — disengaged. Flight director guidance remains.', 'info', 2200);
         } else if (md.cmdA) {
-          if (md.app || md.locCaptured) { md.cmdB = true; }
+          if (ACTIVE.hasGs && (md.app || md.locCaptured)) { md.cmdB = true; }
           else { md.cmdB = true; md.cmdA = false; }
           md.cws = false; md.cwsSide = null;
         } else {
@@ -2763,14 +4096,31 @@
         if (md.cws && md.cwsSide === side) {
           md.cws = false; md.cwsSide = null;
         } else {
+          if (sim.onGround) {
+            sound.warn(); toast('<b>CWS</b> — engagement inhibited on ground.', 'warn', 2400);
+            return;
+          }
           md.cmdA = false; md.cmdB = false;
           md.cws = true; md.cwsSide = side;
         }
         break;
       }
+      case 'fd': {
+        state.fd.capt = !state.fd.capt;
+        break;
+      }
       default:
         return;
     }
+    // Clear guidance whichever switch was turned off last.
+    if (!state.fd.capt && !md.cmdA && !md.cmdB && !md.cws && sim.phase === 'air' &&
+        ['fd', 'cmdA', 'cmdB', 'cws', 'cwsB'].includes(key)) {
+      md.locCaptured = false; md.gsCaptured = false; md.app = false; md.vorloc = false;
+      md.rollArmed = null; md.pitchArmed = null; md.vsArmed = false;
+      md.flareArmed = false; md.flareEngaged = false; sim.flareUsed = false;
+      md.rollMode = null; md.pitchMode = null;
+    }
+    syncFlareValidity(md);
     sound.click();
     renderMCP();
     renderDisplays();
@@ -2781,8 +4131,9 @@
     const tmp = n.active;
     n.active = n.standby;
     n.standby = tmp;
+    refreshNavInterceptModes();
     sound.toggle();
-    if (n.active === ILS_FREQ) sound.identStation();
+    if (ACTIVE.hasLoc && n.active === activeFreq()) sound.identStation();
     toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Monitor the Morse ident audio.`, 'info', 2400);
     handleChange();
   }
@@ -2792,6 +4143,11 @@
      ------------------------------------------------------------------------ */
   function setGear(target) {
     if (target !== 'up' && target !== 'down') return;
+    if (target === 'up' && sim.onGround) {
+      sound.warn();
+      toast('<b>Landing gear</b> — retraction inhibited on ground.', 'warn', 2400);
+      return;
+    }
     const g = state.gear;
     if (g.handle === target) return;
     g.handle = target;
@@ -2855,12 +4211,16 @@
       }
       return;
     }
+    if (pos === 'OFF' && sim.phase === 'rollout' && state.autobrake !== 'OFF') {
+      state.brakeDisarmed = true;
+      sim.spoilersDeployed = false;
+    }
     state.speedbrake = pos;
     sound.lever();
     if (pos === 'FLT') {
       let msg = '<b>Speed brake</b> — FLIGHT DETENT: flight spoilers add drag, so N1 must rise to hold speed.';
       if (flapDisplayValue() >= 15) msg += ' FCTM: retract with flaps 15 or greater.';
-      if (sim.alt - RUNWAY_ELEV < 1000) msg += ' Do not use below 1,000 ft AGL.';
+      if (sim.alt - RUNWAY.surfaceElevFt(sim.runwayAlongNm) < 1000) msg += ' Do not use below 1,000 ft AGL.';
       toast(msg, 'warn', 3400);
     }
     handleChange();
@@ -2938,7 +4298,14 @@
     });
     bindKnob(dom.mcpVsKnob, {
       get: () => state.mcp.vs, apply: (v) => setMcpValue('vs', v),
-      step: 100, sensitivity: 20, min: -6000, max: 6000
+      step: 50, sensitivity: 20, min: -7900, max: 6000,
+      stepFor: (cur, dir) => {
+        const mag = Math.abs(cur);
+        const towardZero = (cur > 0 && dir < 0) || (cur < 0 && dir > 0);
+        if (mag > 1000) return 100;
+        if (mag === 1000) return towardZero ? 50 : 100;
+        return 50;
+      }
     });
     bindKnob(dom.abKnob, {
       get: () => Math.max(0, AB_POSITIONS.indexOf(state.autobrake)),
@@ -2951,6 +4318,18 @@
       apply: (idx) => setXpdr(XPDR_POSITIONS[clamp(idx, 0, XPDR_POSITIONS.length - 1)]),
       step: 1, sensitivity: 1 / 30, min: 0, max: XPDR_POSITIONS.length - 1,
       onClick: (idx) => setXpdr(XPDR_POSITIONS[(idx + 1) % XPDR_POSITIONS.length])
+    });
+    bindKnob(dom.minsKnob, {
+      get: () => selectedMinimum(),
+      apply: (v) => setMinsValue(v),
+      step: 10, sensitivity: 1 / 8, min: 0, max: 14000,
+      onClick: () => pushMinsKnob()
+    });
+    bindKnob(dom.rangeKnob, {
+      get: () => Math.max(0, ND_RANGE_VALUES.indexOf(state.efis.range)),
+      apply: (idx) => setNdRangeIndex(idx),
+      step: 1, sensitivity: 1 / 24, min: 0, max: ND_RANGE_VALUES.length - 1,
+      onClick: (idx) => setNdRangeIndex((idx + 1) % ND_RANGE_VALUES.length)
     });
   }
 
@@ -3046,6 +4425,10 @@
       const btn = e.target.closest('.xpdr-mode');
       if (btn) setXpdr(btn.dataset.xpdr);
     });
+    if (dom.minsRadioBtn) dom.minsRadioBtn.addEventListener('click', () => setMinsMode('RADIO'));
+    if (dom.minsBaroBtn) dom.minsBaroBtn.addEventListener('click', () => setMinsMode('BARO'));
+    if (dom.ndMapBtn) dom.ndMapBtn.addEventListener('click', () => setNdMode('MAP'));
+    if (dom.ndAppBtn) dom.ndAppBtn.addEventListener('click', () => setNdMode('APP'));
   }
 
   /* ------------------------------------------------------------------------
@@ -3201,7 +4584,49 @@
   /* ------------------------------------------------------------------------
      Event bindings: sidebar, top bar, modal, drawer
      ------------------------------------------------------------------------ */
+  function openDisplayZoom(target) {
+    if (!dom.displayZoom || zoomedDisplay) return;
+    const kind = target.dataset.zoom;
+    const ar = kind === 'pfd' ? '280 / 374' : kind === 'nd' ? '246 / 374' : '240 / 376';
+    const ratio = kind === 'pfd' ? 280 / 374 : kind === 'nd' ? 246 / 374 : 240 / 376;
+    zoomedDisplay = { target, home: { parent: target.parentElement, next: target.nextSibling }, kind };
+    dom.displayZoom.style.setProperty('--zoom-ar', ar);
+    dom.displayZoom.style.setProperty('--zoom-ratio', ratio.toFixed(4));
+    target.classList.add('zoomed');
+    target.setAttribute('aria-expanded', 'true');
+    dom.displayZoom.appendChild(target);
+    dom.displayZoom.hidden = false;
+    target.focus({ preventScroll: true });
+  }
+
+  function closeDisplayZoom() {
+    if (!zoomedDisplay) return;
+    const { target, home } = zoomedDisplay;
+    target.classList.remove('zoomed');
+    target.setAttribute('aria-expanded', 'false');
+    if (home.parent) {
+      if (home.next && home.next.parentElement === home.parent) home.parent.insertBefore(target, home.next);
+      else home.parent.appendChild(target);
+    }
+    dom.displayZoom.hidden = true;
+    zoomedDisplay = null;
+    target.focus({ preventScroll: true });
+  }
+
   function bindChrome() {
+    $$('.display-bezel[data-zoom]').forEach((el) => {
+      el.setAttribute('aria-expanded', 'false');
+      el.addEventListener('click', () => { if (!zoomedDisplay) openDisplayZoom(el); });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (zoomedDisplay) closeDisplayZoom();
+          else openDisplayZoom(el);
+        }
+      });
+    });
+    if (dom.displayZoom) dom.displayZoom.addEventListener('click', closeDisplayZoom);
+
     dom.focusCard.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-action]');
       if (!btn) return;
@@ -3236,6 +4661,12 @@
 
     dom.modeGuided.addEventListener('click', enterGuidedMode);
     dom.modeFree.addEventListener('click', enterFreePlay);
+    if (dom.shortFinalBtn) dom.shortFinalBtn.addEventListener('click', startShortFinal);
+    if (dom.landingRestart) dom.landingRestart.addEventListener('click', startShortFinal);
+    if (dom.fpToggle) dom.fpToggle.addEventListener('click', () => {
+      flightPanelOpen = !flightPanelOpen;
+      renderLandingPanel();
+    });
     dom.resetBtn.addEventListener('click', () => resetRun());
     if (dom.pauseBtn) dom.pauseBtn.addEventListener('click', () => setPaused(!paused));
 
@@ -3261,6 +4692,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (zoomedDisplay) { closeDisplayZoom(); return; }
         if (!dom.completeModal.hidden) { closeModal(); return; }
         setDrawer(false);
       }
@@ -3275,8 +4707,19 @@
 
   const mobileLayout = window.matchMedia('(max-width: 820px)');
 
+  function placeFlightPanel() {
+    if (!dom.flightPanel) return;
+    if (mobileLayout.matches) {
+      if (dom.flightPanel.parentElement !== dom.stage) dom.stage.insertBefore(dom.flightPanel, dom.drawerToggle);
+    } else if (dom.sideBody && dom.flightPanel.parentElement !== dom.sideBody) {
+      dom.sideBody.insertBefore(dom.flightPanel, dom.freeCard);
+    }
+  }
+
   function resizeCockpit() {
-    const outsideSvg = dom.cockpit.querySelector('.outside > svg');
+    placeFlightPanel();
+    renderLandingPanel();
+    renderApproachChrome();
     // Below 820px the cockpit is a compact single-screen portrait board (see
     // styles.css). Measure its natural size and scale/centre it above the dock.
     if (mobileLayout.matches) {
@@ -3285,7 +4728,6 @@
       const dock = dom.stage.querySelector('.stage-caption');
       const dockH = dock ? dock.getBoundingClientRect().height : 46;
       dom.cockpit.style.transform = 'none';
-      if (outsideSvg) outsideSvg.setAttribute('viewBox', '300 20 720 112');
       const cw = dom.cockpit.offsetWidth, ch = dom.cockpit.offsetHeight;
       if (!cw || !ch) return;
       const availW = sw - 6;
@@ -3294,17 +4736,21 @@
       dom.cockpit.style.left = (sw / 2).toFixed(1) + 'px';
       dom.cockpit.style.top = ((sh - dockH) / 2).toFixed(1) + 'px';
       dom.cockpit.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(4)})`;
+      drawOutside();
       return;
     }
-    if (outsideSvg) outsideSvg.setAttribute('viewBox', '0 0 1320 840');
     dom.cockpit.style.left = '';
     dom.cockpit.style.top = '';
     const w = dom.stage.clientWidth, h = dom.stage.clientHeight;
     if (!w || !h) return;
-    const scale = Math.min(w / 1320, h / 840);
+    // Reserve the bottom caption strip so it never covers pedestal controls on smaller desktops.
+    const reservedBottom = 42;
+    const availH = Math.max(1, h - reservedBottom);
+    const scale = Math.min(w / 1320, availH / 840);
     const ox = (w - 1320 * scale) / 2;
-    const oy = (h - 840 * scale) / 2;
+    const oy = (availH - 840 * scale) / 2;
     dom.cockpit.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+    drawOutside();
   }
 
   /* ------------------------------------------------------------------------
@@ -3319,23 +4765,35 @@
       tickGear(dt);
       tickFlaps(dt);
       tickFlight(dt);
+      updateMinsState();
+      checkDecisionPoint();
     }
-    if (now - sim.lastDisplay >= 45) {
-      sim.lastDisplay = now;
+    const realNow = performance.now();
+    if (realNow - sim.lastDisplay >= 40) {
+      sim.lastDisplay = realNow;
       renderPFD();
       renderND();
       renderDU();
       renderMCP();
+      renderLevers();
+      renderEFIS();
+      if (guided.mode === 'free') renderFreeCard();
+      renderLandingPanel();
+      renderCaption();
+      drawOutside();
     }
     requestAnimationFrame(tick);
   }
 
   function init() {
     initStaticUi();
+    if (dom.outsideCanvas) outsideView = Runway.createView(dom.outsideCanvas);
+    placeFlightPanel();
     bindKnobs();
     bindBasicControls();
     bindLevers();
     bindChrome();
+    bindApproachUi();
     window.addEventListener('resize', resizeCockpit);
     window.addEventListener('orientationchange', resizeCockpit);
     if (mobileLayout.addEventListener) mobileLayout.addEventListener('change', resizeCockpit);
@@ -3343,6 +4801,7 @@
     resetRun(true);
     resizeCockpit();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(resizeCockpit).catch(() => {});
+    window.__trainerSnapshot = () => JSON.parse(JSON.stringify({ scenario: ACTIVE, sim, state, guided: { done: guided ? guided.done : {}, focusId: guided ? guided.focusId : null, mode: guided ? guided.mode : null, phase: guided ? guided.phase : null }, runway: { halfWidthNm: RUNWAY.halfWidthNm, ldaNm: RUNWAY.ldaNm } }));
     requestAnimationFrame(tick);
   }
 

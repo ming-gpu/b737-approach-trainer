@@ -1,6 +1,6 @@
 # 737 MAX 8 — Approach & Landing Trainer
 
-Unofficial familiarization trainer for practicing a Boeing 737 MAX 8 approach and landing checklist flow. Static HTML/CSS/JS, no build step, no external network requests.
+Unofficial 737 MAX 8 IFR familiarization trainer for practicing the instrument scan, mode changes, approach and landing checklist flow. The static trainer runs offline without a build step. Opening an official chart contacts LVNL.
 
 > Not affiliated with The Boeing Company. Not for real-world flight operations.
 
@@ -15,66 +15,101 @@ python3 -m http.server 4173
 # then open http://127.0.0.1:4173/
 ```
 
-## Scenario
+## Choose an Eindhoven approach
 
-Example approach: **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, in low grey overcast / fog. The trainer starts at the point where the approach checklist begins: the chart's QNH-switch fix **EH594**, on the 064° leg to BESTI.
+Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
+
+[Approach chooser](docs/shots/12-eheh-chooser.png) · [Practice plate](docs/shots/13-eheh-plate.png)
+
+The full exercise loads the route with **HDG SEL** and **V/S** active. To follow the route in the simulator, select **LNAV** and **VNAV** and manage the MCP altitude. Check the active and armed modes on the PFD. The **Plate** button opens the current flight's chart and restores the previous pause state when closed. The short-final exercise starts with final guidance already active.
+
+**Random approach** loads a different runway and guidance combination, picks a compatible entry and generates weather. It excludes simulated vectors. The trainer pauses at the first fix with LNAV, VNAV PTH and FMC SPD active. Review **Plate**, then press **Resume**. Manage the MCP altitude to continue the descent. **Reset** restores the same paused exercise and weather.
+
+High entries start at FL070 with STD, 210 KIAS and flaps up. Set QNH at the indicated changeover fix. Low entries start on QNH at 180 KIAS with flaps 5. Both use a wind-corrected heading for the outbound leg. ILS and LOC starts have the receiver tuned and course set. RNP uses GNSS.
+
+| Procedure on either runway | Entry options | Final guidance in this trainer |
+| --- | --- | --- |
+| ILS X | CDO transitions | VOR/LOC and G/S via APP |
+| LOC X | CDO transitions | VOR/LOC and pilot-selected V/S |
+| ILS Y | Overhead or vector entries | VOR/LOC and G/S via APP |
+| LOC Y | Overhead or vector entries | VOR/LOC and pilot-selected V/S |
+| RNP Y, LNAV/VNAV | CDO transitions | GNSS LNAV and VNAV PTH |
+| RNP Y, LNAV | CDO transitions | GNSS LNAV and pilot-selected V/S |
+
+- **RWY 03** uses course 032°, EHZ 109.75 and FAF EH573. CDO entries are IPTAS 2D, EHOJI 1D, OKLOV 2D, RUMER 2D and SOPVI 2D via ERSUL. ILS/LOC Y uses EH574 with entries from EHOJI, ITILV, MITSA or simulated vectors.
+- **RWY 21** uses course 212°, EHO 109.75 and FAF EH567. CDO entries are IPTAS 2F, EHOJI 1F, OKLOV 2F, RUMER 2F and SOPVI 2F via GILIV. ILS/LOC Y uses EH568 with entries from EHOJI, GEMTI or simulated vectors.
+- **Weather** is synthetic and steady during a run. The generator selects wind from within 40° of the magnetic course, limits crosswind to 12 kt and varies QNH between 990 and 1030 hPa. ILS practice allows lower ceilings and visibility. Ceiling generation uses the selected Category C obstacle clearance height as a reference. These are exercise settings, independent of live METARs, RVR and actual operating limits.
+- **Plate** pauses the flight and opens a local sketch with legs, altitude profile, radio data, obstacle clearance and missed approach notes. Use the official PDF controls for the corresponding LVNL chart online. The sketch uses rounded courses and distances. Profile interpolation and vector starts are simulation assumptions. The trainer does not fly the missed approach or hold.
+- **Practice decision** pauses LOC and RNP finals near a reference altitude rounded up from Category C OCA. The reference is separate from the adjustable EFIS MINS alert. Only the ILS exercises include dual-channel flare and autoland.
+
+The catalog follows [LVNL EHEH AD 2.22 and 2.24, AIRAC 13/2026](https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/eAIP/EH-AD%202%20EHEH%201-en-GB.html?amdt=show), effective 24 December 2026. Its six chart references are fixed to this edition. The simulator does not check for AIRAC changes, outages or NOTAMs.
+
+## Original lesson
+
+The initial approach is **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, in low grey overcast / fog. The trainer starts at the point where the approach checklist begins: the chart's QNH-switch fix **EH594**, on the 064° leg to BESTI.
 
 - STAR IPTAS 2F: IAF `IPTAS` FL070 → `EH582` FL060 → `EH594` (switch to QNH) → `BESTI` MNM 4000 → `GILIV` 10.2 EHO, 2000 ft → `EH567` FAF 6.1 EHO, 2000 ft → `EH584` 4.0 EHO → `RWY 21`.
 - Trainer start: **EH594**, 3.4 NM before `BESTI`, **5100 ft AMSL on QNH 1008**, **210 KIAS**, heading **064° MAG**. This is a CDO snapshot on an approximately 3° path to cross BESTI at 4000 ft; the chart does not publish a spot altitude at EH594.
 - Initial flight state: GS ≈ 238 kt, VS -1200 fpm, MCP `210 / 064 / 4000 / -1200`, HDG SEL and V/S engaged. Both altimeters start at **STD** (about 5250 ft pressure altitude) because the first checklist action is the QNH switch; the single glareshield BARO knob drives both CAPT and F/O (F/O is linked). NAV1 113.60 / CRS 080, flaps 5, gear up, speed brake **OFF** (DOWN/retracted detent), autobrake OFF, start switches FLT, landing lights OFF, transponder **TA/RA**. FCOM NP.21.53 selects TA/RA before takeoff and leaves it selected for flight; it is not an approach-checklist change. Below 1,000 ft RA, TCAS automatically displays TA ONLY with TA/RA selected.
 - Localizer `EHO` 109.750 MHz, final approach track / CRS 212° MAG, DME required (EHO CH34Y). FAF `EH567` at 6.1 DME EHO, 2000 ft AMSL.
+- Runway/ILS geometry: RWY 21 threshold elevation **67 ft**, LDA **2757 m**, width **45 m**, displaced threshold **244 m**; ILS X is a true **3°** path with **50 ft** RDH, and EHO DME reads **0.2 NM** at the displaced threshold. The short-final preset starts 2.0 NM before the threshold (about 2.2 DME at this geometry), whereas the original EH594 snapshot now reads about **10 DME**.
 - QNH 1008 hPa (training value), VREF 146 kt (Flaps 30) at the 80% MTOW trainer weight; VREF Flaps 40 is 141 kt. These come from FCOM PI.10.6 interpolated at 65,752 kg (80% of the 82,190 kg MTOW limit in FCOM L.10).
-- Procedure references: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21) and EH ENR 1.7, AIRAC AMDT 11-2026. Boeing 737 FCOM NP.21 says the approach procedure normally starts at transition level and is completed before the IAF; operator SOPs differ, and this trainer uses the EHEH QNH-switch fix as the start of the checklist. This is an unofficial training aid — always use current official charts and your operator's procedures for real flight.
+- Procedure references: EHEH AD 2 IAC 9 (ILS X or LOC X RWY 21) and EH ENR 1.7, AIRAC AMDT 13-2026. Boeing 737 FCOM NP.21 says the approach procedure normally starts at transition level and is completed before the IAF; operator SOPs differ, and this trainer uses the EHEH QNH-switch fix as the start of the checklist. This is an unofficial training aid — always use current official charts and your operator's procedures for real flight.
 
 ## Modes
 
 - **Guided**: nine-item approach checklist, then four-item landing verification. The sidebar shows the current item and hints. Completion shows time, items, hints used, and landing config. The transponder is already verified as TA/RA at scenario start because it is set before takeoff; the remaining eight approach items are changed by the PM.
 - **Free play**: every control stays live, the guided checklist is snapshotted and restored when you return.
-- **Pause / Resume**: the top-bar button freezes the flight model, flight timer, flap/gear transit timers and scheduled completion; Resume continues from the same state.
+- **Short final** enters free play at 2.0 NM with the selected weather, QNH set, flaps 30, Vref+5 (151 kt), gear down, landing lights on, spoilers armed and autobrake 3. It uses the final modes in the table above. ILS starts with dual CMD and FLARE armed. **Restart final** repeats the preset.
+- **Pause / Resume**: the top-bar button freezes the flight model, flight timer, flap/gear transit timers, touchdown/rollout state, outside view and scheduled completion. Resume continues from the same state.
 
 Approach items auto-complete from aircraft state and can be reverted. In the landing phase, clicking an already-correct control (or its checklist row) verifies it without changing it. Changing a verified control resets that verification.
 
 ## Cockpit controls
 
-Controls sit on the panel where they belong in the 737:
+The trainer groups the captain’s controls into a compact, single-screen layout.
 
 - **Forward overhead (P5)**: left and right landing light switches; engine 1 and 2 start selectors with four positions `GRD / OFF / CONT / FLT` (`GRD` is spring-loaded back to `OFF`).
-- **Glareshield**: one combined EFIS panel with **BARO** and **CRS** side by side (F/O BARO is removed and linked to the Captain), flanking the MCP (A/T ARM, N1, SPEED, VNAV, LVL CHG, LNAV, HDG SEL, VOR LOC, APP, ALT HLD, V/S, CMD A/B, CWS A/B, and the speed / heading / altitude / vertical-speed selectors).
+- **Glareshield**: linked BARO and CRS on the left, MINS and navigation display selectors on the right, and the MCP in the middle (F/D, A/T ARM, N1, SPEED, VNAV, LVL CHG, LNAV, HDG SEL, VOR LOC, APP, ALT HLD, V/S, CMD A/B, CWS A/B, and the speed / heading / altitude / vertical-speed selectors).
 - **Center forward panel (P2)**: landing gear lever and three green lights, autobrake selector in the real clockwise order `OFF / 1 / 2 / 3 / MAX / RTO` (RTO is rejected-takeoff only and will not arm in flight; MAX is the pulled-out setting), analog flap position gauge with all nine detents.
 - **Center pedestal**: speed brake lever with `OFF / ARMED / FLIGHT DETENT`, flap lever with nine detents `UP / 1 / 2 / 5 / 10 / 15 / 25 / 30 / 40`, transponder mode selector, and a compact NAV/ILS receiver with ACT/STBY and XFER. There is no NAV IDENT pushbutton: the transponder IDENT switch is for ATC identification, while the ILS station Morse ident is monitored through receiver audio.
 
 Interaction:
 
-- **Knobs** (BARO, CRS, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag vertically, scroll, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking the EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH and updates both linked altimeters.
+- **Knobs** (BARO, CRS, MINS, RANGE, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag vertically, scroll, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking the EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH and updates both linked altimeters.
 - **Landing gear**: click the lever or drag it up/down. Transit takes about 2 seconds; the three green lights follow.
 - **Flaps**: drag the lever along the nine-detent gate, click a detent label, or focus the lever and use arrow keys. The lever selects the detent immediately, while the surfaces, analog gauge and EIS flap pointer travel with realistic hydraulic delay. Normal system B timing is modelled at 25 s full travel (`UP`↔`40`) and 11 s `UP`↔`1`, consistent with the 737 maintenance-manual 11–14 s check; detent changes in between are proportioned to that travel. The approach checklist completes only after the flaps actually settle at 30 or 40.
-- **Speed brake**: starts in **OFF** (DOWN/retracted); click toggles OFF/ARMED, drag through ARMED to FLIGHT DETENT, click a detent label, or use arrow keys. ARMED does not deploy the spoilers in flight; FLIGHT DETENT deploys all flight spoilers and adds real drag.
+- **Speed brake**: starts in **OFF** (DOWN/retracted); click toggles OFF/ARMED, drag through ARMED to FLIGHT DETENT, click a detent label, or use arrow keys. ARMED does not deploy the spoilers in flight; FLIGHT DETENT adds drag. Moving the lever to OFF during autobrake rollout disarms braking and illuminates AUTO BRAKE DISARM. Selecting autobrake OFF clears the lamp.
 - **Engine start switches**: click to toggle CONT/FLT, drag through all four positions, or use arrow keys/wheel. Selecting GRD runs the starter sound and springs back to OFF.
-- **MCP**: click mode switches to engage, arm, or deselect per FCOM logic (see below); drag/scroll/focus the four selectors to set speed, heading, altitude and V/S. A/T ARM is a separate switch.
+- **MCP**: click mode switches to engage, arm, or deselect per FCOM logic (see below); drag/scroll/focus the four selectors to set speed, heading, altitude and V/S. The V/S thumbwheel steps by 50 fpm below 1,000 fpm magnitude and by 100 fpm beyond that boundary. A/T ARM is a separate switch.
 - **Switches and buttons**: click landing lights, NAV XFER, and transponder modes.
 
 ## Instrument displays
 
-The three main displays follow the 737 MAX 8 layout:
+The captain’s PFD sits beside a shared inboard display with navigation and engine indications. Tap any of the three panes or focus it and press Enter to enlarge it live. Tap again or press Escape to return. Zoom leaves the simulation running.
 
-- **PFD**: two-line FMA (engaged modes green, armed modes white, mode-change highlight boxes), live full-screen attitude horizon with centered pitch ladder and bank pointer, moving flight-director bars, airspeed tape with selected-speed bug, VREF bug and speed-trend vector, altitude tape with selected-altitude bug and altitude-alert boxes, actual vertical-speed pointer with selected V/S bug, centered ILS localizer/glideslope diamond pointers and VNAV vertical-path diamond pointer on the right-hand deviation scale, QNH/STD, GS, CRS, VREF, RA, and the bottom heading arc with selected-heading bug and `SEL HDG` readout.
-- **ND**: heading-up 10 NM map centered on the simulated airplane position; all published route points (`IPTAS`, `EH582`, `EH594`, `BESTI`, `GILIV`, `EH567`, `EH584`, `RWY21`) are drawn at their chart positions with solid magenta route legs, active-next waypoint data, range rings, compass arc, ILS course arrow when tuned, wind arrow and NAV / CRS / DME / NEXT blocks. GS/TAS, DME, wind and waypoint distance update from the flight model. DME is also repeated in the top menu bar.
-- **Engine display (EIS)**: N1, EGT and N2 arcs with digital readouts, fuel flow, oil pressure / temperature / quantity, vibration, flap position dial, and fuel quantity with the 65.8 t trainer gross weight. N1/EGT/N2/FF respond to the autothrottle, flight path, speed brakes, flaps and landing gear.
+- **PFD** shows active and armed modes, flight director bars, attitude, airspeed and altitude tapes, speed limits, VREF, vertical speed, radio altitude, ILS or VNAV deviations and selected heading. The F/D switch hides the command bars independently of CMD.
+- **MINS** starts blank. Select RADIO for height above the simulated terrain or BARO for indicated altitude with the current altimeter setting. Turn the knob to adjust in 10 ft steps. The green reference turns amber below the setting. Push to acknowledge an alert or restore the illustrative default (200 ft RADIO or 1,000 ft BARO). These values are examples, not published approach minima.
+- **MAP** is track-up with a projected route, active waypoint, wind, heading bug and range rings. Turn RANGE to select 5–640 NM. The green arc predicts where the aircraft will reach the selected altitude at the current vertical and ground speeds.
+- **EFIS APP** displays a heading-up ILS course, raw deviations, station and distance. It changes only the display. **MCP APP** arms capture. Transferring 109.75 to the active receiver makes the raw signal visible. The trainer checks the selected runway course before allowing ILS capture. LOC suppresses G/S. RNP uses GNSS distance to threshold.
+- **Engine indications** include N1, EGT, N2, fuel flow, oil data, vibration, flap position and fuel quantity. The green N1 limit and white actual N1 have different functions. The limit uses an approximate schedule, including a 95% G/A reference after G/S capture. The actual N1 follows the energy model.
 
-The outside-view text strip (`EHEH / IPTAS 2F / ILS X 21 / DME / KIAS`) and the center-panel standby instrument (ISFD) are removed to keep the trainer compact and single-screen.
+For a quick instrument check on the initial ILS lesson, select **Short final**, then **RA** and **EFIS APP**. Watch the PFD minimums change at 200 ft RA and the FMA progress from armed FLARE to active FLARE and RETARD. Use **Reset** for the full approach.
 
 ## PFD, MCP and energy model
 
-The flight model, AFDS and displays are driven from the 737 MAX FCOM (Chapter 4 Automatic Flight, Chapter 10 Flight Instruments and Chapter 15 Warning Systems) and the FCOM Performance Inflight / FCTM data for the 737-8 LEAP-1B27 package:
+The model approximates selected 737-8 AFDS, instrument and performance behavior for this scenario.
 
-- **Basics**: the aircraft has real position, altitude, IAS/TAS/GS, heading, bank, pitch, vertical speed, wind (250°/12), thrust, drag and configuration effects. MCP selected values move the PFD bugs and command the aircraft. The Captain's BARO setting is the selected-altitude reference for the A/P and F/D, as on the 737; changing QNH therefore changes the indicated altitude and capture target.
+- **Basics**: the aircraft has real position, altitude, IAS/TAS/GS, heading, bank, pitch, vertical speed, the selected wind (initially 250°/12 kt), thrust, drag and configuration effects. MCP selected values move the PFD bugs and command the aircraft. The Captain's BARO setting is the selected-altitude reference for the A/P and F/D, as on the 737; changing QNH therefore changes the indicated altitude and capture target.
 - **Autothrottle**: `MCP SPD` / `FMC SPD` solve the energy balance for the thrust needed to hold the current speed and path, then add a speed-error correction; `N1` holds FCOM max-climb N1; `LVL CHG` uses climb N1 or idle and pitch to hold MCP speed; `RETARD`/`ARM` go to the idle schedule. Pushing an illuminated SPEED or N1 switch deselects the mode to `ARM`; pushing SPEED/N1 when armed or in another compatible mode re-engages it. Incompatible selections are inhibited and reported.
-- **Roll modes**: `HDG SEL` turns to and tracks the MCP heading bug (25° bank limit). `LNAV` tracks the active FMC route with lookahead path following and turn anticipation, and disconnects at route end/LOC capture. `VOR LOC` or `APP` arms `VOR/LOC`; localizer capture happens near the beam and `APP` also arms `G/S`. `APP` allows dual-channel CMD; both CMD switches can be engaged in APP, otherwise the second CMD replaces the first. `CWS A/B` engages control wheel steering and displays `CWS R/CWS P`.
+- **Roll modes**: `HDG SEL` turns to and tracks the MCP heading bug (25° bank limit). `LNAV` tracks the active FMC route with lookahead path following and turn anticipation, and disconnects at route end/LOC capture. `VOR LOC` or `APP` arms `VOR/LOC`; localizer capture happens near the beam and `APP` also arms `G/S`. `APP` allows dual-channel CMD; add the second CMD before descending below 800 ft RA. The FMA shows SINGLE CH after localizer capture until FLARE arms. `CWS A/B` engages control wheel steering and displays `CWS R/CWS P`.
 - **Pitch modes**: `V/S` holds the selected vertical speed (or engages at present V/S when pushed). `ALT HLD` holds the selected altitude or the altitude where pressed; pushing ALT HLD at a non-selected altitude lights the switch, and at the selected altitude the light extinguishes. `LVL CHG` commands pitch to hold MCP speed. `VNAV` follows the geometric FMC vertical path with `VNAV PTH` (vertical deviation diamond centered on the path), levels as `VNAV ALT` at the MCP-constrained altitude and resumes when a lower MCP altitude is selected. `G/S` follows the simulated 3° ILS glideslope after localizer capture, with the deviation diamond centering when on glidepath.
 - **Altitude capture**: V/S, LVL CHG and VNAV decelerate onto the MCP altitude through `ALT ACQ` then `ALT HOLD` (or `VNAV ALT`). Selecting a new MCP altitude while holding the selected altitude arms `V/S`; moving the V/S wheel or pushing V/S engages it. Selecting a new altitude during `ALT ACQ` engages `V/S` at the existing vertical speed. Altitude alert boxes follow the 900 ft acquisition and 300 ft deviation bands and are inhibited with flaps 25+ or after G/S capture.
 - **Autopilot disconnect**: pushing an illuminated CMD/CWS switch disengages the A/P while FD guidance and modes remain; `FD` is annunciated. F/D command bars follow the computed pitch and roll commands. Mode changes carry the FCOM 10-second highlight box.
-- **Energy management**: weight is fixed at **65,752 kg** (80% of the 82,190 kg MTOW). A drag polar fitted to FCOM PI.10.59/64 terminal-area level-flight N1 tables and PI.10.74 final-approach tables gives real flap, gear and speedbrake drag; engine thrust is a calibrated function of N1 and density; speed changes follow `m dV/dt = T - D - W sin γ`. Flight detent spoilers add calibrated drag (FCTM 4.20 descent-rate difference), so the A/T must raise N1 and speed decays if the A/T reaches its limit. Flaps and gear similarly increase required N1. See [`docs/ENERGY_MODEL.md`](docs/ENERGY_MODEL.md) for equations, coefficients and sources.
-- **Simplifications**: this is a familiarization aid, not a full FMC/IRS/airframe simulation. Weight/fuel burn, ground roll, hydraulics, failures, LAM/MLA spoiler lift effects and full autoland rollout are not modelled. Always use current official charts, FCOM/FCTM and operator procedures for real flight.
+- **Energy management**: weight is fixed at **65,752 kg** (80% of the 82,190 kg MTOW). A drag polar fitted to FCOM PI.10.59/64 terminal-area level-flight N1 tables and PI.10.74 final-approach tables gives real flap, gear and speedbrake drag; bank angle increases wing loading and induced drag (`n = 1/cos φ`, capped at 45°); engine thrust is a calibrated function of N1 and density; speed changes follow `m dV/dt = T - D - W sin γ`. Flight detent spoilers add calibrated drag (FCTM 4.20 descent-rate difference), so the A/T must raise N1 and speed decays if the A/T reaches its limit. Flaps and gear similarly increase required N1. See [`docs/ENERGY_MODEL.md`](docs/ENERGY_MODEL.md) for equations, coefficients and sources.
+- **ILS and autoland**: runway geometry and the true 3° path through 50 ft RDH are shared by the flight director, G/S capture, PFD/ND deviations, RA and the outside renderer. G/S capture requires approaching from below inside a normal beam window; localizer deviation uses angular full-scale outside 1 NM with a 700 ft course-width floor at the threshold, so it does not peg at close range. Dual CMD arms `FLARE` below 1500 ft RA and engages at about 50 ft; `RETARD` is commanded at about 27 ft. `FLARE` requires both CMD, captured LOC in `VOR/LOC` and landing flaps 30/40, and drops out on loss of dual CMD or approach guidance. After both beams capture, other roll and pitch selectors such as HDG SEL and V/S are inhibited. To exit captured guidance in this simulation, retune NAV or disengage the autopilot and switch off the linked flight director. On ILS, single CMD never arms or engages `FLARE` and is reported as a non-successful touchdown.
+- **Touchdown and rollout**: a successful dual-channel landing reduces sink smoothly to touchdown with peak pitch near 4.6°, smoothly decrabs and lowers the nose, shows touchdown IAS/GS, sink rate, threshold distance and runway remaining, then rolls out and stops using rolling friction, automatic spoiler deployment when armed and the selected autobrake target total deceleration (1/2/3/MAX = 4/5/6/7.5 ft/s², not added to other forces). A/T disconnects about 2 s after touchdown and engines spool to ground idle. Landing before the displaced threshold is short; gear-up, off-runway, flap-not-set, missing ILS flare, hard, excursion and overrun cases are never reported as successful. Gear retraction and CMD/CWS engagement are inhibited on the ground. The landing status panel lives in the right sidebar on desktop and as a collapsible dock panel on small screens, with live RA/GS/remaining runway, touchdown stats, status and **Restart final**.
+- **Simplifications**: this familiarization aid uses a preloaded route and steady wind per exercise. It omits full FMC/IRS logic, independent receivers and flight directors, manual flight controls, TO/GA and missed approaches. Weight/fuel burn, reverse thrust, nosewheel steering, hydraulics, failures, LAM/MLA spoiler lift effects and fail-operational autoland rollout are not modelled; rollout straight-tracks the runway centerline after touchdown. Always use current official charts, FCOM/FCTM and operator procedures for real flight.
 
 ## Display fidelity
 
@@ -90,9 +125,9 @@ At 1920×1080 (and typical 1080p browser viewports) the cockpit keeps its fixed 
 
 Below 820 px the fixed 1320×840 cockpit becomes a compact single-screen portrait board — no tabs and no scrolling. The board is tightened so it fits one screen with room to spare:
 
-- slim low-overcast strip (no outside HUD text)
+- live centered perspective windshield strip (runway/approach lights, no outside HUD text)
 - Forward Overhead (P5): landing lights + engine start side by side
-- combined EFIS BARO + CRS row, with the six-column MCP underneath
+- BARO + CRS and MINS + RANGE + MAP/APP rows above the MCP
 - Main Instruments: PFD, ND and engine display (EIS) in one row
 - Center Forward Panel (P2): landing gear, autobrake and flap gauge in one row
 - Center Pedestal: speed brake + flaps on top, compact transponder + NAV/ILS below (no IDENT button)
@@ -106,11 +141,18 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 
 ## Files
 
-- `index.html` — cockpit, sidebar, and modal markup
-- `styles.css` — layout, cockpit styling, responsive drawer
-- `app.js` — state, energy model, display rendering, Web Audio sounds, checklist logic
+- `index.html` — cockpit, side-panel, landing-status and modal markup
+- `styles.css` — gray-blue cockpit paint, layout, responsive drawer and landing status
+- `approaches.js`, `approaches.css` — EHEH catalog, route builder, weather, plates and dialog styling
+- `runway.js` — shared EHEH runway geometry and procedural canvas outside view
+- `app.js` — state, energy model, AFDS/flare/rollout, display rendering, Web Audio sounds, checklist logic
+- `tests/approaches.cjs` — approach selection, weather, guidance, practice decisions and chart controls
+- `tests/random-approach.cjs` — seeded random approach selection, coherent starts, pause/reset, mobile layout and flight progression
+- `tests/approach-replay.cjs` — deterministic weather and flight replays for every runway, guidance and transition combination
+- `tests/ifr.cjs` — instrument controls, ILS guidance, mode sequencing, minimums and live zoom
 - `tests/display-fidelity.cjs` — Playwright display/state regression checks
 - `tests/energy-layout.cjs` — compact console, pause and energy regression checks
+- `tests/short-final.cjs` — deterministic short-final, pause, stop, reset, single-channel and unsafe-touchdown checks
 - `docs/ENERGY_MODEL.md` — drag/thrust calibration equations, coefficients and FCOM/FCTM sources
 - `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots
 - `assets/fonts.css`, `assets/fonts/` — locally hosted B612, Barlow Condensed, Inter, JetBrains Mono
@@ -118,6 +160,13 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 Run the regressions with:
 
 ```sh
+node tests/approaches.cjs
+node tests/random-approach.cjs
+node tests/approach-replay.cjs
+node tests/ifr.cjs
 node tests/display-fidelity.cjs
 node tests/energy-layout.cjs
+node tests/short-final.cjs
 ```
+
+The deterministic approach replay runs locally and checks 6,000 weather samples and 108 flights across the 54 route and guidance combinations. The other tests default to the relative `index.html` file URL via `pathToFileURL`; set `URL=...` to override.

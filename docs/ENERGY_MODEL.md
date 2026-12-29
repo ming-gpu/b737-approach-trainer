@@ -44,10 +44,13 @@ The model uses the equivalent/indicated speed (`KIAS × 0.514444 m/s`) in the ca
 
 ```text
 q   = 0.5 ρ V²
-C_L = W / (q S)                 S = 130 m² reference wing area
+C_L = n W / (q S)               S = 130 m² reference wing area
+n   = 1 / max(0.707, cos φ)     bank load factor, capped at 45° bank
 C_D = C_D0 + k C_L² + ΔC_D,gear + ΔC_D,spoiler
 D   = q S C_D
 ```
+
+The bank load term increases induced drag in turns, so the A/T raises N1 or speed decays under fixed thrust. The trainer also limits commanded V/S response to 240 fpm/s through a 1.65/s first-order path lag rather than snapping to a new vertical speed instantly.
 
 A single zero-lift and induced-drag pair was fitted to all sea-level and 5,000 ft level-flight points in FCOM PI.10.59/PI.10.64 plus the sea-level 3°-glideslope final-approach points in FCOM PI.10.74 (where net thrust = `D − W sin 3°`). The fit residuals are ≤ 0.41 %N1 over the full 40–90 t tables; for example, the clean polar gives a low-speed L/D of about 15–17, in the expected range for a 737.
 
@@ -94,7 +97,23 @@ Idle:
 - Flight minimum idle: **30 %N1** below flaps 15 (calibrated to the FCTM 4.20 clean idle descent rates: 2,200 fpm at 280 kt, 1,700 fpm at 250 kt, 1,100 fpm at VREF40+70).
 - Approach idle: **45 %N1** with flaps 15 or greater (FCOM 7.20.5 confirms approach idle is higher than flight minimum idle; the numeric value is a trainer approximation because the FCOM does not publish an N1 table for it).
 
+## Touchdown and ground-roll assumptions
+
+The shared runway model uses the selected threshold elevation (73.3 ft on 03 and 66.6 ft on 21), 2757 m LDA, 45 m width, 244 m displaced threshold, 3° ILS path and 50 ft RDH. The same true path drives G/S capture, PFD/ND deviation, RA and the outside renderer; EHZ or EHO DME reads 0.2 NM at the threshold. GNSS distances reference the threshold itself. Localizer deviation uses a 2.5° half beam angle with a 700 ft full course-width floor at the threshold, preventing close-range pegging.
+
+For familiarization, dual-channel G/S arms `FLARE` below 1500 ft RA and engages at about 50 ft; `RETARD` is called at about 27 ft. `FLARE` requires both CMD, captured LOC in `VOR/LOC` and landing flaps 30/40; loss of either channel or approach guidance invalidates it. HDG SEL is inhibited with LOC and G/S captured. The flare commands a sink reducing from the entry sink toward 120 fpm while keeping the total peak pitch near 4–5° (about 4.6° at touchdown, not an excess additive pitch). Single-channel G/S does not arm or engage the flare. Touchdown records IAS/GS, sink, threshold distance, centerline offset and remaining runway. After touchdown A/T disconnects after about 2 s and engines spool toward 24% N1 ground idle; rollout smoothly decrabs and lowers the nose while using a simplified straight-track model along the runway (no nosewheel steering or reverse thrust):
+
+```text
+target_total = autobrake 1 = 4.0, 2 = 5.0, 3 = 6.0, MAX = 7.5 ft/s²
+base         = 0.8 ft/s² rolling friction + 1.4 ft/s² when spoilers deploy
+decel        = target_total when autobrake is armed and gear is down; else base
+               (+ 2.0 ft/s² grass/overrun decel after the stop end)
+v_ground(t+dt) = max(0, v_ground - decel / 1.68781 × dt)
+```
+
+Autobrake is a target total deceleration, not an increment added to rolling friction and spoiler drag. Landing before the displaced threshold is short; beyond the stop end, outside the 45 m width, with gear not down, without landing flaps 30/40, without flare, or hard is never reported as successful. Overrun and excursion are also detected during rollout. Gear retraction and CMD/CWS engagement are inhibited on the ground. These values are trainer assumptions, not FCOM landing-performance data.
+
 ## Operational warnings and limitations
 
 - `setSpeedbrake('FLT')` warns when flaps 15 or greater are extended or below 1,000 ft AGL, consistent with FCTM 4.20 / FCOM 9.20.18 operational guidance. The simulator still lets the lever remain deployed so the energy effect can be explored; it does not automatically retract.
-- Not modelled: weight change/fuel burn, ground rollout and reverse thrust, gear/flap hydraulic failures or flap load relief, spoiler lift loss/roll coupling, LAM/MLA spoiler functions, anti-ice bleed penalties, ground effect, and compressibility/Mach effects on the polar. The model is intended for approach-energy familiarization only.
+- Not modelled: weight change/fuel burn, reverse thrust, nosewheel steering, gear/flap hydraulic failures or flap load relief, spoiler lift loss/roll coupling, LAM/MLA spoiler functions, anti-ice bleed penalties, ground effect, and compressibility/Mach effects on the polar. The model is intended for approach-energy familiarization only.

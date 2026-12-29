@@ -8,6 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1622'/%3E%3Cpath d='M16 4c-1.6 0-2.6 1.4-2.6 3.3v5.2L4 19v3l9.4-2.8v5.6L9 27.4V30l7-1.7 7 1.7v-2.6l-4.4-2.6v-5.6L28 22v-3l-9.4-6.5V7.3C18.6 5.4 17.6 4 16 4z' fill='%23ffb648'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/fonts.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="approaches.css">
 </head>
 <body>
 <div id="app">
@@ -21,19 +22,20 @@
 
     <div class="scenario-bar" aria-label="Current scenario">
       <span class="scenario-tag"><i></i> SCENARIO</span>
-      <span class="scenario-main">EHEH · ILS X RWY 21</span>
-      <span class="scenario-meta">QNH 1008 hPa</span>
+      <span class="scenario-main" id="scenarioTitle">EHEH · ILS X RWY 21</span>
+      <span class="scenario-meta" id="scenarioQnh">QNH 1008 hPa</span>
       <span class="scenario-meta">VREF 146 kt</span>
-      <span class="scenario-meta hide-md">Fog · IPTAS 2F · EH594</span>
+      <span class="scenario-meta hide-md" id="scenarioStart">Fog · IPTAS 2F · EH594</span>
     </div>
 
-    <div class="top-dme" id="hudDme" aria-label="DME distance to EHO">DME <span class="dme-eho">EHO</span> <b id="hudDmeValue">9.9</b></div>
+    <div class="top-dme" id="hudDme" aria-label="DME distance to EHO"><span id="hudDmeLabel">DME</span> <span class="dme-eho" id="hudDmeUnit">EHO</span> <b id="hudDmeValue">10.1</b></div>
 
     <div class="top-actions">
       <div class="mode-switch" role="tablist" aria-label="Practice mode">
         <button id="modeGuided" class="mode-btn active" role="tab" aria-selected="true" title="Guided checklist flow">Guided</button>
         <button id="modeFree" class="mode-btn" role="tab" aria-selected="false" title="Play with every control">Free play</button>
       </div>
+      <button id="shortFinalBtn" class="short-final-btn" type="button" aria-label="Short final preset" title="Load a 2 NM short final on dual CMD">Short final</button>
       <button id="pauseBtn" class="pause-btn" type="button" aria-label="Pause simulation" title="Pause simulation">
         <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
         <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
@@ -50,51 +52,30 @@
     </div>
   </header>
 
+  <!-- Approach / plate selector row: always visible, including compact/mobile -->
+  <div class="approach-bar" aria-label="Approach selection">
+    <button id="approachBtn" class="approach-pick" type="button" aria-haspopup="dialog">
+      <span class="ab-tag">APPROACH</span>
+      <b id="approachCurrent">EHEH · ILS X RWY 21</b>
+      <span class="ab-caret" aria-hidden="true">▾</span>
+    </button>
+    <span id="approachEntry" class="approach-entry" aria-live="polite"></span>
+    <button id="randomApproachBtn" class="random-btn" type="button" aria-label="Load a random approach procedure" title="Load a random published approach, paused at its first fix"><span class="random-full">Random approach</span><span class="random-short">Random</span></button>
+    <button id="plateBtn" class="plate-btn" type="button" aria-haspopup="dialog">Plate</button>
+    <span id="weatherBadge" class="weather-badge" aria-live="polite"></span>
+  </div>
+
   <!-- Workspace -->
   <main class="workspace">
     <section class="stage" id="stage" aria-label="Interactive 737 MAX cockpit">
       <div class="stage-glow" aria-hidden="true"></div>
 
       <div class="cockpit-canvas" id="cockpit">
-        <!-- Outside view: low overcast / fog -->
+        <!-- Outside view: live perspective windshield renderer -->
         <div class="outside" aria-hidden="true">
-          <svg viewBox="0 0 1320 840" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="fogSkyGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#747b81"/>
-                <stop offset=".35" stop-color="#9ea4a8"/>
-                <stop offset=".62" stop-color="#bcc0c2"/>
-                <stop offset=".82" stop-color="#969ca0"/>
-                <stop offset="1" stop-color="#666c71"/>
-              </linearGradient>
-              <radialGradient id="fogGlow" cx=".52" cy=".42" r=".58">
-                <stop offset="0" stop-color="#dfe1e1" stop-opacity=".8"/>
-                <stop offset=".55" stop-color="#c9cccd" stop-opacity=".4"/>
-                <stop offset="1" stop-color="#aeb3b6" stop-opacity="0"/>
-              </radialGradient>
-              <filter id="fogBlur" x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
-              <filter id="fogBlurSoft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="42"/></filter>
-            </defs>
-            <rect x="0" y="0" width="1320" height="840" fill="url(#fogSkyGrad)"/>
-            <rect x="0" y="0" width="1320" height="840" fill="url(#fogGlow)"/>
-            <g filter="url(#fogBlurSoft)" opacity=".55">
-              <ellipse cx="300" cy="86" rx="430" ry="38" fill="#d7dadb"/>
-              <ellipse cx="1010" cy="118" rx="470" ry="42" fill="#c9cdcf"/>
-              <ellipse cx="660" cy="196" rx="560" ry="46" fill="#e1e3e3"/>
-            </g>
-            <g filter="url(#fogBlur)" opacity=".5">
-              <ellipse cx="170" cy="170" rx="330" ry="30" fill="#737a80"/>
-              <ellipse cx="1130" cy="226" rx="360" ry="34" fill="#7d8489"/>
-              <ellipse cx="640" cy="308" rx="500" ry="42" fill="#d2d5d6"/>
-              <ellipse cx="460" cy="486" rx="460" ry="54" fill="#70777c"/>
-              <ellipse cx="940" cy="620" rx="540" ry="62" fill="#8f9599"/>
-            </g>
-            <rect x="0" y="90" width="1320" height="5" fill="#abb0b3" opacity=".12"/>
-            <rect x="0" y="150" width="1320" height="750" fill="#6b7176" opacity=".16"/>
-          </svg>
+          <canvas id="outsideCanvas" width="1320" height="840"></canvas>
           <div class="windshield-pillar left"></div>
           <div class="windshield-pillar right"></div>
-
         </div>
 
         <!-- Forward overhead panel (P5 excerpt) -->
@@ -157,7 +138,7 @@
             <span class="ann-item off">A/T</span><span class="ann-item off">FMC</span>
           </div>
           <div class="glareshield-ann right" aria-hidden="true">
-            <span class="ann-item off">A/P</span><span class="ann-item off">SPEED BRAKE</span>
+            <span class="ann-item off">A/P</span><span class="ann-item off" id="annSpeedBrake">SPEED BRAKE ARMED</span>
             <span class="ann-item off">ANTI-ICE</span><span class="ann-item off">FUEL</span>
           </div>
           <div class="ctrl-panel efis-panel efis-capt" data-control="baro" aria-label="EFIS BARO and CRS control panel">
@@ -181,8 +162,9 @@
           <div class="mcp" id="mcpPanel" aria-label="Mode control panel">
             <div class="mcp-col mcp-col-at">
               <span class="mcp-mini">A/T</span>
-              <button class="mcp-btn lit" id="mcpAt" type="button" title="Autothrottle arm">A/T ARM</button>
+              <button class="mcp-at-switch lit" id="mcpAt" type="button" aria-pressed="true" title="Autothrottle arm"><span class="at-lever" aria-hidden="true"></span><span id="mcpAtText">A/T ARM</span></button>
               <button class="mcp-btn" data-mcp="n1" type="button" title="N1 autothrottle mode">N1</button>
+              <button class="mcp-btn lit" data-mcp="fd" id="fdBtn" type="button" title="Captain flight director bars">FD</button>
             </div>
             <div class="mcp-col">
               <div class="mcp-btn-stack">
@@ -192,7 +174,7 @@
               </div>
               <div class="mcp-dial">
                 <div class="mcp-display" id="mcpSpd">210</div>
-                <div class="mcp-knob knob" id="mcpSpdKnob" data-knob="speed" role="slider" tabindex="0" aria-label="MCP speed" aria-valuemin="100" aria-valuemax="340" aria-valuenow="210" title="Drag, scroll or use arrow keys"></div>
+                <div class="mcp-knob knob knob-fluted" id="mcpSpdKnob" data-knob="speed" role="slider" tabindex="0" aria-label="MCP speed" aria-valuemin="100" aria-valuemax="340" aria-valuenow="210" title="Drag, scroll or use arrow keys"></div>
                 <span class="mcp-cap">SPEED</span>
               </div>
             </div>
@@ -203,7 +185,7 @@
               </div>
               <div class="mcp-dial">
                 <div class="mcp-display" id="mcpHdg">064</div>
-                <div class="mcp-knob knob" id="mcpHdgKnob" data-knob="heading" role="slider" tabindex="0" aria-label="MCP heading" aria-valuemin="0" aria-valuemax="359" aria-valuenow="64" title="Drag, scroll or use arrow keys"></div>
+                <div class="mcp-knob knob knob-winged" id="mcpHdgKnob" data-knob="heading" role="slider" tabindex="0" aria-label="MCP heading" aria-valuemin="0" aria-valuemax="359" aria-valuenow="64" title="Drag, scroll or use arrow keys"><span class="knob-wing" aria-hidden="true"></span></div>
                 <span class="mcp-cap">HEADING</span>
               </div>
               <div class="mcp-btn-stack">
@@ -214,7 +196,7 @@
             <div class="mcp-col">
               <div class="mcp-dial">
                 <div class="mcp-display" id="mcpAlt">4000</div>
-                <div class="mcp-knob knob" id="mcpAltKnob" data-knob="altitude" role="slider" tabindex="0" aria-label="MCP altitude" aria-valuemin="0" aria-valuemax="41000" aria-valuenow="4000" title="Drag, scroll or use arrow keys"></div>
+                <div class="mcp-knob knob knob-fluted" id="mcpAltKnob" data-knob="altitude" role="slider" tabindex="0" aria-label="MCP altitude" aria-valuemin="0" aria-valuemax="41000" aria-valuenow="4000" title="Drag, scroll or use arrow keys"></div>
                 <span class="mcp-cap">ALTITUDE</span>
               </div>
               <div class="mcp-btn-stack">
@@ -224,7 +206,7 @@
             <div class="mcp-col">
               <div class="mcp-dial">
                 <div class="mcp-display" id="mcpVs">-1200</div>
-                <div class="mcp-knob knob" id="mcpVsKnob" data-knob="vs" role="slider" tabindex="0" aria-label="MCP vertical speed" aria-valuemin="-6000" aria-valuemax="6000" aria-valuenow="-1200" title="Drag, scroll or use arrow keys"></div>
+                <div class="mcp-knob knob knob-wheel" id="mcpVsKnob" data-knob="vs" role="slider" tabindex="0" aria-label="MCP vertical speed" aria-valuemin="-7900" aria-valuemax="6000" aria-valuenow="-1200" title="Drag, scroll or use arrow keys"></div>
                 <span class="mcp-cap">VERT SPEED</span>
               </div>
               <div class="mcp-btn-stack">
@@ -239,6 +221,27 @@
             </div>
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
           </div>
+          <div class="ctrl-panel efis-panel efis-right" data-control="efis" aria-label="EFIS minimums, range and navigation display mode">
+            <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
+            <div class="panel-title">EFIS <span>MINS · RANGE · MAP/APP</span></div>
+            <div class="efis-mins">
+              <div class="mins-mode">
+                <button id="minsRadioBtn" class="mins-btn active" type="button" title="Radio (RA) minimums">RA</button>
+                <button id="minsBaroBtn" class="mins-btn" type="button" title="Barometric minimums">BARO</button>
+              </div>
+              <div class="baro-readout efis-min-readout"><span class="seg-display" id="minsReadout">---</span></div>
+              <div class="baro-knob knob" id="minsKnob" role="slider" tabindex="0" aria-label="Minimums selector; push to reset or acknowledge" aria-valuemin="0" aria-valuemax="14000" aria-valuenow="200" title="Drag, scroll or arrows to set; push to reset / acknowledge"><span class="knob-pointer"></span></div>
+            </div>
+            <div class="efis-range">
+              <div class="baro-readout efis-range-readout"><span class="seg-display" id="rangeReadout">10</span></div>
+              <div class="baro-knob knob" id="rangeKnob" role="slider" tabindex="0" aria-label="Navigation display range" aria-valuemin="0" aria-valuemax="7" aria-valuenow="1" title="Drag, scroll, click or arrows to change range"><span class="knob-pointer"></span></div>
+              <span class="efis-mini-cap">NM</span>
+            </div>
+            <div class="nd-mode-select">
+              <button id="ndMapBtn" class="nd-mode-btn active" type="button" title="Navigation display MAP track-up">MAP</button>
+              <button id="ndAppBtn" class="nd-mode-btn" type="button" title="Navigation display APP approach HSI">APP</button>
+            </div>
+          </div>
 
         </div>
 
@@ -247,16 +250,18 @@
           <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
 
           <!-- PFD -->
-          <div class="display-bezel pfd-bezel" data-control="pfd">
+          <div class="display-bezel pfd-bezel" data-control="pfd" data-zoom="pfd" role="button" tabindex="0" aria-label="Primary flight display; activate to enlarge">
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
             <div class="display-screen">
               <svg id="pfdSvg" viewBox="0 0 280 374" role="img" aria-label="Primary flight display" font-family="B612, monospace">
                 <defs>
                   <clipPath id="pfdHorizonClip"><rect x="0" y="0" width="280" height="278"/></clipPath>
                   <clipPath id="pfdAttClip"><rect x="52" y="30" width="176" height="238"/></clipPath>
-                  <clipPath id="pfdSpdClip"><rect x="20" y="34" width="42" height="230"/></clipPath>
-                  <clipPath id="pfdAltClip"><rect x="210" y="34" width="40" height="230"/></clipPath>
-                  <clipPath id="pfdVsClip"><rect x="258" y="34" width="22" height="230"/></clipPath>
+                  <!-- Keep the moving ladder inside the fixed roll ticks. -->
+                  <clipPath id="pfdPitchClip"><path d="M72 138 A68 68 0 0 1 208 138 V232 H72 Z"/></clipPath>
+                  <clipPath id="pfdSpdClip"><rect x="20" y="34" width="50" height="230"/></clipPath>
+                  <clipPath id="pfdAltClip"><rect x="202" y="34" width="48" height="230"/></clipPath>
+                  <clipPath id="pfdVsClip"><rect x="246" y="34" width="34" height="230"/></clipPath>
                   <clipPath id="pfdHdgClip"><rect x="0" y="273" width="280" height="88"/></clipPath>
                 </defs>
                 <rect width="280" height="374" fill="#000000"/>
@@ -267,6 +272,10 @@
                     <rect x="-300" y="-600" width="880" height="600" fill="#0d7dd0"/>
                     <rect x="-300" y="0" width="880" height="600" fill="#8b6516"/>
                     <line x1="-300" y1="0" x2="580" y2="0" stroke="#f2f2f2" stroke-width="1.15" opacity=".95"/>
+                  </g>
+                </g>
+                <g clip-path="url(#pfdPitchClip)">
+                  <g id="pitchLadderHorizon" transform="translate(140 138) rotate(0) translate(0 0)">
                     <g id="pitchLadder" stroke="#f2f2f2" stroke-width=".95" fill="none"></g>
                   </g>
                 </g>
@@ -296,8 +305,8 @@
 
                 <!-- ILS and VNAV vertical deviation scales / diamond pointers -->
                 <g id="pfdIlsScale" fill="none" stroke="#f2f2f2" stroke-width="1.05" style="display:none">
-                  <circle cx="98" cy="258" r="1.9"/><circle cx="112" cy="258" r="1.9"/><circle cx="126" cy="258" r="1.9"/>
-                  <circle cx="154" cy="258" r="1.9"/><circle cx="168" cy="258" r="1.9"/><circle cx="182" cy="258" r="1.9"/>
+                  <circle cx="98" cy="247" r="1.9"/><circle cx="112" cy="247" r="1.9"/><circle cx="126" cy="247" r="1.9"/>
+                  <circle cx="154" cy="247" r="1.9"/><circle cx="168" cy="247" r="1.9"/><circle cx="182" cy="247" r="1.9"/>
                   <circle cx="204" cy="170" r="1.9"/><circle cx="204" cy="186" r="1.9"/>
                   <circle cx="204" cy="218" r="1.9"/><circle cx="204" cy="234" r="1.9"/>
                 </g>
@@ -306,7 +315,7 @@
                   <circle cx="204" cy="218" r="1.9"/><circle cx="204" cy="234" r="1.9"/>
                 </g>
                 <g id="pfdIlsDev" style="display:none">
-                  <g id="pfdLocPtr"><path d="M140 252 l6 6 -6 6 -6 -6z" fill="#ff4dff" stroke="#000000" stroke-width=".65"/></g>
+                  <g id="pfdLocPtr"><path d="M140 241 l6 6 -6 6 -6 -6z" fill="#ff4dff" stroke="#000000" stroke-width=".65"/></g>
                   <g id="pfdGsPtr"><path d="M204 196 l6 6 -6 6 -6 -6z" fill="#ff4dff" stroke="#000000" stroke-width=".65"/></g>
                 </g>
                 <g id="pfdVnavDev" style="display:none">
@@ -323,15 +332,17 @@
                   <g id="spdBugVref" transform="translate(0 0)"><path d="M20 133 l8 2.5 v5 l-8 2.5z" fill="#50ff46" stroke="#000000" stroke-width=".5"/></g>
                 </g>
                 <line x1="62" y1="34" x2="62" y2="264" stroke="#f2f2f2" stroke-width=".9" opacity=".7"/>
+                <text id="pfdOverspeed" x="31" y="31" fill="#ff3030" font-size="6.2" font-weight="700" text-anchor="middle" style="display:none">OVERSPEED</text>
                 <path d="M50 128 l10 10 -10 10z" fill="#000000" stroke="#f2f2f2" stroke-width="1.5" stroke-linejoin="round"/>
-                <rect x="6" y="122" width="44" height="30" rx="1.8" fill="#000000" stroke="#f2f2f2" stroke-width="1.6"/>
+                <rect id="pfdIasBox" x="6" y="122" width="44" height="30" rx="1.8" fill="#000000" stroke="#f2f2f2" stroke-width="1.6"/>
                 <text id="pfdIas" x="28" y="144" fill="#f2f2f2" font-size="18.5" font-weight="700" text-anchor="middle">210</text>
 
                 <!-- Altitude tape -->
                 <rect x="210" y="34" width="40" height="230" fill="#62666b" opacity=".58"/>
                 <g clip-path="url(#pfdAltClip)">
                   <g id="altTapeTicks" font-size="8.2" font-weight="700" fill="#f2f2f2"></g>
-                  <g id="altBug" transform="translate(0 0)"><path d="M250 132 l7 3 v6 l-7 3z" fill="none" stroke="#ff4dff" stroke-width="1.55" stroke-linejoin="round"/></g>
+                  <g id="altBug" transform="translate(0 0)"><path d="M250 132 l-7 3 v6 l7 3z" fill="none" stroke="#ff4dff" stroke-width="1.55" stroke-linejoin="round"/></g>
+                  <g id="pfdMinsMarker" style="display:none"><line x1="210" y1="0" x2="250" y2="0" stroke="#50ff46" stroke-width="1.4"/><path d="M210 0 l-6 -3.5 v7z" fill="#50ff46"/></g>
                 </g>
                 <line x1="210" y1="34" x2="210" y2="264" stroke="#f2f2f2" stroke-width=".9" opacity=".7"/>
                 <path d="M200 128 l-10 10 10 10z" fill="#000000" stroke="#f2f2f2" stroke-width="1.5" stroke-linejoin="round"/>
@@ -346,7 +357,7 @@
                     <line x1="258" y1="110" x2="263" y2="110"/><line x1="258" y1="166" x2="263" y2="166"/>
                     <line x1="258" y1="194" x2="263" y2="194"/><line x1="258" y1="228" x2="264" y2="228"/>
                   </g>
-                  <g font-size="6.7" fill="#f2f2f2" text-anchor="end">
+                  <g font-size="7.1" fill="#f2f2f2" text-anchor="end">
                     <text x="256" y="50.5">6</text><text x="256" y="84.5">2</text><text x="256" y="112.5">1</text>
                     <text x="256" y="168.5">1</text><text x="256" y="196.5">2</text><text x="256" y="230.5">6</text>
                   </g>
@@ -367,28 +378,29 @@
                   <rect id="fmaHlRoll" x="114" y="3" width="49" height="13" rx="1" fill="none" stroke="#50ff46" stroke-width=".9" style="display:none"/>
                   <rect id="fmaHlPitch" x="165" y="3" width="48" height="13" rx="1" fill="none" stroke="#50ff46" stroke-width=".9" style="display:none"/>
                   <rect id="fmaHlAp" x="116" y="32" width="48" height="12" rx="1" fill="none" stroke="#50ff46" stroke-width=".9" style="display:none"/>
-                  <text id="fmaAt" x="88" y="13" fill="#50ff46" font-size="7.9">MCP SPD</text>
-                  <text id="fmaRoll" x="138" y="13" fill="#50ff46" font-size="7.9">HDG SEL</text>
-                  <text id="fmaPitch" x="189" y="13" fill="#50ff46" font-size="7.9">V/S</text>
-                  <text id="fmaRollArmed" x="138" y="24.5" fill="#f2f2f2" font-size="6.9"></text>
-                  <text id="fmaPitchArmed" x="189" y="24.5" fill="#f2f2f2" font-size="6.9"></text>
-                  <text id="fmaAp" x="140" y="41" fill="#50ff46" font-size="8.1">CMD</text>
-                  <text id="fmaAp2" x="140" y="50" fill="#ffb629" font-size="6.9"></text>
+                  <text id="fmaAt" x="88" y="13" fill="#50ff46" font-size="8.4">MCP SPD</text>
+                  <text id="fmaRoll" x="138" y="13" fill="#50ff46" font-size="8.4">HDG SEL</text>
+                  <text id="fmaPitch" x="189" y="13" fill="#50ff46" font-size="8.4">V/S</text>
+                  <text id="fmaRollArmed" x="138" y="24.5" fill="#f2f2f2" font-size="7.3"></text>
+                  <text id="fmaPitchArmed" x="189" y="24.5" fill="#f2f2f2" font-size="7.3"></text>
+                  <text id="fmaAp" x="140" y="41" fill="#50ff46" font-size="8.5">CMD</text>
+                  <text id="fmaAp2" x="140" y="50" fill="#ffb629" font-size="7.2"></text>
                 </g>
 
                 <!-- Approach reference block and lower black compass / mini-map region -->
-                <text id="pfdProc" x="57" y="44" fill="#f2f2f2" font-size="5.8" font-weight="700" style="display:none">ILS X</text>
-                <text id="pfdCrs" x="57" y="52" fill="#50ff46" font-size="5.8" font-weight="700" style="display:none">CRS 212</text>
-                <text id="pfdIlsId" x="57" y="59" fill="#f2f2f2" font-size="5.4" font-weight="700" style="display:none">ILS 109.75</text>
-                <text id="pfdDme" x="57" y="66" fill="#50ff46" font-size="5.4" font-weight="700" style="display:none">DME 9.9</text>
+                <text id="pfdProc" x="67" y="44" fill="#f2f2f2" font-size="6.3" font-weight="700" style="display:none">ILS X</text>
+                <text id="pfdCrs" x="67" y="52" fill="#50ff46" font-size="6.3" font-weight="700" style="display:none">CRS 212</text>
+                <text id="pfdIlsId" x="67" y="59" fill="#f2f2f2" font-size="5.9" font-weight="700" style="display:none">ILS 109.75</text>
+                <text id="pfdDme" x="67" y="67" fill="#50ff46" font-size="5.9" font-weight="700" style="display:none">DME 10.1</text>
                 <text id="pfdFlaps" x="0" y="0" display="none">FLAPS 5</text>
-                <text id="pfdMach" x="6" y="273" fill="#f2f2f2" font-size="6.5" font-weight="700"></text>
-                <text id="pfdVref" x="38" y="273" fill="#50ff46" font-size="6.5" font-weight="700">REF 146</text>
-                <text id="pfdQnh" x="240" y="289" fill="#50ff46" font-size="6.8" font-weight="700" text-anchor="end">STD</text>
-                <text id="pfdGs" x="6" y="289" fill="#f2f2f2" font-size="6.8" font-weight="700">GS 238</text>
-                <text id="pfdTas" x="53" y="289" fill="#f2f2f2" font-size="6.8" font-weight="700">TAS 226</text>
-                <text id="pfdRa" x="140" y="270" fill="#f2f2f2" font-size="7.2" font-weight="700" text-anchor="middle" style="display:none">RA 1960</text>
-                <text id="pfdVs" x="278" y="273" fill="#f2f2f2" font-size="7.2" font-weight="700" text-anchor="end">-1200</text>
+                <text id="pfdMach" x="6" y="273" fill="#f2f2f2" font-size="6.9" font-weight="700"></text>
+                <text id="pfdVref" x="38" y="273" fill="#50ff46" font-size="6.9" font-weight="700">REF 146</text>
+                <text id="pfdQnh" x="240" y="289" fill="#50ff46" font-size="7.1" font-weight="700" text-anchor="end">STD</text>
+                <text id="pfdMins" x="240" y="277" fill="#50ff46" font-size="6.3" font-weight="700" text-anchor="end" style="display:none">MINS ---</text>
+                <text id="pfdGs" x="6" y="289" fill="#f2f2f2" font-size="7.1" font-weight="700">GS 238</text>
+                <text id="pfdTas" x="53" y="289" fill="#f2f2f2" font-size="7.1" font-weight="700">TAS 226</text>
+                <text id="pfdRa" x="140" y="267" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle" stroke="#000000" stroke-width=".7" paint-order="stroke" style="display:none">RA 1960</text>
+                <text id="pfdVs" x="278" y="273" fill="#f2f2f2" font-size="7.4" font-weight="700" text-anchor="end">-1200</text>
 
                 <!-- MAX compass arc (lower black region) -->
                 <g clip-path="url(#pfdHdgClip)">
@@ -403,25 +415,57 @@
             </div>
           </div>
 
+          <!-- Combined inboard display: ND and EIS share one bezel divided by a thin line -->
+          <div class="display-bezel inboard-bezel" data-control="inboard">
           <!-- ND -->
-          <div class="display-bezel nd-bezel" data-control="nd">
+          <div class="display-bezel nd-bezel" data-control="nd" data-zoom="nd" role="button" tabindex="0" aria-label="Navigation display; activate to enlarge">
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
             <div class="display-screen">
               <svg id="ndSvg" viewBox="0 0 246 374" role="img" aria-label="Navigation display" font-family="B612, monospace">
-                <defs><clipPath id="ndMapClip"><rect x="0" y="0" width="246" height="374"/></clipPath></defs>
+                <defs>
+                  <clipPath id="ndMapClip"><rect x="0" y="0" width="246" height="374"/></clipPath>
+                  <clipPath id="ndRoseClip"><rect x="0" y="0" width="246" height="310"/></clipPath>
+                </defs>
                 <rect width="246" height="374" fill="#000000"/>
                 <g clip-path="url(#ndMapClip)">
                   <g id="ndRings" fill="none" stroke="#f2f2f2" stroke-width=".65" opacity=".45"></g>
-                  <text x="127" y="168" fill="#f2f2f2" font-size="6.3" opacity=".8">5</text>
-                  <text x="127" y="112" fill="#f2f2f2" font-size="6.3" opacity=".8">10</text>
-                  <circle cx="123" cy="226" r="184" fill="none" stroke="#f2f2f2" stroke-width=".95" opacity=".8"/>
-                  <g id="ndRoseTicks" stroke="#f2f2f2" fill="#f2f2f2"></g>
+                  <text id="ndRingInnerLabel" x="127" y="168" fill="#f2f2f2" font-size="6.3" opacity=".8">5</text>
+                  <text id="ndRingOuterLabel" x="127" y="112" fill="#f2f2f2" font-size="6.3" opacity=".8">10</text>
+                  <path id="ndAltArc" fill="none" stroke="#50ff46" stroke-width="1.4" stroke-linecap="round" style="display:none"/>
+                  <g clip-path="url(#ndRoseClip)">
+                    <circle id="ndRoseCircle" cx="123" cy="226" r="184" fill="none" stroke="#f2f2f2" stroke-width=".95" opacity=".8"/>
+                    <g id="ndRoseTicks" stroke="#f2f2f2" fill="#f2f2f2"></g>
+                  </g>
 
                   <!-- ILS course pointer -->
                   <g id="ndCourse" transform="rotate(0 123 226)" style="display:none">
                     <line x1="123" y1="216" x2="123" y2="104" stroke="#50ff46" stroke-width="1.35" stroke-dasharray="6 4"/>
                     <polygon points="123,87 116,107 123,102 130,107" fill="#50ff46"/>
                     <line x1="116" y1="154" x2="130" y2="154" stroke="#50ff46" stroke-width="1.6"/>
+                  </g>
+
+                  <!-- APP mode raw ILS HSI; course arrow, dots and deviation bar rotate together. -->
+                  <g id="ndApp" style="display:none">
+                    <path id="ndAppLubber" d="M123 33 L117 46 L129 46 Z" fill="#f2f2f2" stroke="#000000" stroke-width=".5"/>
+                    <g id="ndAppCourse" transform="rotate(0 123 226)">
+                      <g id="ndAppLocDots" fill="#f2f2f2">
+                        <circle cx="99" cy="226" r="1.9"/><circle cx="107" cy="226" r="1.9"/><circle cx="115" cy="226" r="1.9"/>
+                        <circle cx="131" cy="226" r="1.9"/><circle cx="139" cy="226" r="1.9"/><circle cx="147" cy="226" r="1.9"/>
+                      </g>
+                      <g id="ndAppLocBar"><line x1="123" y1="182" x2="123" y2="270" stroke="#f2f2f2" stroke-width="2.4"/></g>
+                      <path d="M123 123 V181 M123 271 V298" fill="none" stroke="#50ff46" stroke-width="1.35"/>
+                      <path d="M123 106 L115 129 L123 123 L131 129 Z" fill="#50ff46"/>
+                      <path d="M123 308 L117 292 L123 297 L129 292 Z" fill="#50ff46" opacity=".9"/>
+                    </g>
+                    <g id="ndAppGsDots" fill="#f2f2f2">
+                      <circle cx="200" cy="202" r="1.9"/><circle cx="200" cy="210" r="1.9"/><circle cx="200" cy="218" r="1.9"/>
+                      <circle cx="200" cy="234" r="1.9"/><circle cx="200" cy="242" r="1.9"/><circle cx="200" cy="250" r="1.9"/>
+                    </g>
+                    <g id="ndAppGsPtr"><path d="M200 219 l6 7 -6 7 -6 -7z" fill="#ff4dff" stroke="#000000" stroke-width=".6"/></g>
+                    <path d="M108 226 H138 M123 211 V241" stroke="#f2f2f2" stroke-width="1.25" stroke-linecap="round"/>
+                    <circle cx="123" cy="226" r="2.1" fill="#f2f2f2" stroke="#000000" stroke-width=".6"/>
+                    <text id="ndAppIdent" x="123" y="330" fill="#f2f2f2" font-size="7.6" font-weight="700" text-anchor="middle">ILS ---</text>
+                    <text id="ndAppDme" x="123" y="342" fill="#50ff46" font-size="7.0" font-weight="700" text-anchor="middle">DME ---</text>
                   </g>
 
                   <!-- MAP route (computed from the simulated geographic positions) -->
@@ -435,11 +479,13 @@
                   </g>
 
                   <!-- Selected heading bug and fixed track pointer (track-up map) -->
-                  <g id="ndHdgBug" transform="rotate(0 123 226)">
-                    <path d="M123 43 L134 67 L123 61 L112 67 Z" fill="none" stroke="#ff4dff" stroke-width="1.45" stroke-linejoin="round"/>
+                  <g clip-path="url(#ndRoseClip)">
+                    <g id="ndHdgBug" transform="rotate(0 123 226)">
+                      <path d="M114 43 L114 52 L120 52 L123 47 L126 52 L132 52 L132 43 Z" fill="none" stroke="#ff4dff" stroke-width="1.45" stroke-linejoin="round"/>
+                    </g>
                   </g>
-                  <path d="M123 43 L117 55 L129 55 Z" fill="#f2f2f2" stroke="#000000" stroke-width=".5"/>
-                  <polygon points="123,212 132,239 123,234 114,239" fill="#000000" stroke="#f2f2f2" stroke-width="1.35" stroke-linejoin="round"/>
+                  <path id="ndTrackPtr" d="M123 43 L117 55 L129 55 Z" fill="#f2f2f2" stroke="#000000" stroke-width=".5"/>
+                  <polygon id="ndOwnship" points="123,212 132,239 123,234 114,239" fill="#000000" stroke="#f2f2f2" stroke-width="1.35" stroke-linejoin="round"/>
                 </g>
 
                 <!-- MAP top data block -->
@@ -449,9 +495,11 @@
                   <path d="M51 28 L61 18 M53 18 L61 18 L61 26"/>
                 </g>
                 <text id="ndWind" x="65" y="27" fill="#f2f2f2" font-size="6.2" font-weight="700">250°/12</text>
-                <rect x="6" y="16" width="42" height="13" rx="1" fill="#000000" stroke="#f2f2f2" stroke-width=".75"/>
-                <text x="9" y="25.4" fill="#38d9f5" font-size="5.3" font-weight="700">RANGE</text>
-                <text x="45" y="25.4" fill="#f2f2f2" font-size="6.9" font-weight="700" text-anchor="end">10</text>
+                <g id="ndRangeBox">
+                  <rect x="6" y="16" width="42" height="13" rx="1" fill="#000000" stroke="#f2f2f2" stroke-width=".75"/>
+                  <text x="9" y="25.4" fill="#38d9f5" font-size="5.3" font-weight="700">RANGE</text>
+                  <text id="ndRangeStatic" x="45" y="25.4" fill="#f2f2f2" font-size="6.9" font-weight="700" text-anchor="end">10</text>
+                </g>
                 <text id="ndHdgTop" x="123" y="11" fill="#f2f2f2" font-size="7.2" font-weight="700" text-anchor="middle">TRK 064 MAG</text>
 
                 <!-- Active waypoint block (top right) -->
@@ -462,9 +510,9 @@
                 <!-- Lower corner data blocks (no invented full-width footer) -->
                 <text id="ndProc" x="6" y="336" fill="#f2f2f2" font-size="6.2" font-weight="700">IPTAS 2F</text>
                 <text x="6" y="347" font-size="6.0" font-weight="700"><tspan fill="#38d9f5">CRS </tspan><tspan id="ndCrs" fill="#f2f2f2">080°</tspan></text>
-                <text x="6" y="358" font-size="6.0" font-weight="700"><tspan fill="#38d9f5">DME </tspan><tspan id="ndDme" fill="#f2f2f2">9.9</tspan></text>
-                <text x="6" y="369" font-size="6.0" font-weight="700"><tspan id="ndRxLabel" fill="#f2f2f2">VOR 1</tspan> <tspan id="ndFreq" fill="#f2f2f2">113.60</tspan></text>
-                <text x="240" y="338" fill="#38d9f5" font-size="6.0" font-weight="700" text-anchor="end">FMC L</text>
+                <g id="ndCornerDme"><text x="6" y="358" font-size="6.0" font-weight="700"><tspan id="ndDmeLabel" fill="#38d9f5">DME </tspan><tspan id="ndDme" fill="#f2f2f2">10.1</tspan></text></g>
+                <g id="ndCornerRx"><text x="6" y="369" font-size="6.0" font-weight="700"><tspan id="ndRxLabel" fill="#f2f2f2">VOR 1</tspan> <tspan id="ndFreq" fill="#f2f2f2">113.60</tspan></text></g>
+                <text id="ndFmcLabel" x="240" y="338" fill="#38d9f5" font-size="6.0" font-weight="700" text-anchor="end">FMC L</text>
                 <text id="ndMode" x="240" y="349" fill="#f2f2f2" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">MAP</text>
                 <text id="ndNext" x="240" y="360" fill="#f2f2f2" font-size="6.0" font-weight="700" text-anchor="end" style="display:none">BESTI 3.4 NM</text>
               </svg>
@@ -472,7 +520,7 @@
           </div>
 
           <!-- Engine display (EIS) -->
-          <div class="display-bezel du-bezel" data-control="du">
+          <div class="display-bezel du-bezel" data-control="du" data-zoom="du" role="button" tabindex="0" aria-label="Engine indication display; activate to enlarge">
             <span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
             <div class="display-screen">
               <svg id="duSvg" viewBox="0 0 240 376" role="img" aria-label="Engine indication and crew alerting display" font-family="B612, monospace">
@@ -481,7 +529,7 @@
                 <!-- EIS header -->
                 <text x="6" y="12" fill="#4bd8ff" font-size="7.4" font-weight="700">TAT</text>
                 <text x="25" y="12" fill="#f4f8fb" font-size="9" font-weight="700">-2°C</text>
-                <text x="120" y="12" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">CRZ</text>
+                <text id="eisThrustRef" x="120" y="12" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">CRZ</text>
                 <text x="234" y="12" text-anchor="end" fill="#4bd8ff" font-size="7.4" font-weight="700">GW <tspan fill="#f4f8fb" font-size="9">65.8 t</tspan></text>
                 <line x1="4" y1="17" x2="236" y2="17" stroke="#22303c"/>
 
@@ -490,8 +538,8 @@
                 <text x="184" y="28" fill="#f4f8fb" font-size="9" font-weight="700" text-anchor="middle">ENG 2</text>
 
                 <!-- N1 -->
-                <text x="56" y="38" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">90.0</text>
-                <text x="184" y="38" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">90.0</text>
+                <text id="n1Cmd1" x="56" y="38" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">90.0</text>
+                <text id="n1Cmd2" x="184" y="38" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">90.0</text>
                 <rect x="33" y="41" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
                 <rect x="161" y="41" width="46" height="17" fill="#05080c" stroke="#f4f8fb" stroke-width="1.25"/>
                 <text id="eng1N1" x="56" y="54.5" fill="#f4f8fb" font-size="14.5" font-weight="700" text-anchor="middle">41.9</text>
@@ -526,7 +574,7 @@
                 <text x="120" y="292" fill="#4bd8ff" font-size="9" font-weight="700" text-anchor="middle">FF</text>
 
                 <!-- Lower engine systems: oil and vibration -->
-                <g font-size="5.9" font-weight="700" fill="#4bd8ff" text-anchor="middle">
+                <g font-size="6.7" font-weight="700" fill="#4bd8ff" text-anchor="middle">
                   <text x="64" y="309">OIL PRESS</text>
                   <text x="64" y="320">OIL TEMP</text>
                   <text x="64" y="331">OIL QTY %</text>
@@ -546,19 +594,20 @@
                 </g>
 
                 <!-- Flap position dial -->
-                <circle cx="184" cy="320" r="26" fill="none" stroke="#f4f8fb" stroke-width="1.5"/>
+                <circle cx="184" cy="323" r="24" fill="none" stroke="#f4f8fb" stroke-width="1.5"/>
                 <g id="duFlapGate"></g>
-                <text id="duFlaps" x="184" y="323.5" fill="#46ff86" font-size="10" font-weight="700" text-anchor="middle">5</text>
+                <text id="duFlaps" x="184" y="326.5" fill="#46ff86" font-size="10" font-weight="700" text-anchor="middle">5</text>
 
                 <!-- Fuel quantity box -->
                 <rect x="5" y="349" width="230" height="24" rx="3" fill="#05080c" stroke="#4bd8ff" stroke-width="1.2"/>
-                <text x="120" y="357.5" fill="#4bd8ff" font-size="6.2" font-weight="700" text-anchor="middle">FUEL QTY-KGS X 1000</text>
+                <text x="120" y="357.5" fill="#4bd8ff" font-size="6.8" font-weight="700" text-anchor="middle">FUEL QTY-KGS X 1000</text>
                 <g fill="#f4f8fb" font-size="9" font-weight="700" text-anchor="middle">
                   <text x="26" y="368.5">2.60</text><text x="84" y="368.5">3.30</text><text x="142" y="368.5">2.50</text>
                 </g>
                 <text x="232" y="368.5" fill="#4bd8ff" font-size="7.2" font-weight="700" text-anchor="end">TOTAL <tspan fill="#f4f8fb" font-size="9">8.4</tspan></text>
               </svg>
             </div>
+          </div>
           </div>
 
         </div>
@@ -605,7 +654,7 @@
             </div>
             <div class="ab-readout">
               <div class="seg-display" id="abDisplay">OFF</div>
-              <div class="ab-lamp" id="abLamp"><i></i><span>AUTO BRAKE</span></div>
+              <div class="ab-lamp" id="abLamp"><i></i><span>AUTO BRAKE DISARM</span></div>
               <div class="ab-note" id="abNote">Selector OFF</div>
             </div>
           </div>
@@ -709,6 +758,22 @@
 
       <div class="stage-caption">
         <span class="live-dot"></span> LIVE COCKPIT <span class="cap-sep">·</span> <span id="captionText">Configure the aircraft for landing</span>
+        <button class="fp-toggle" id="fpToggle" type="button" aria-expanded="false" hidden>Flight ▾</button>
+      </div>
+
+      <div class="flight-panel" id="flightPanel" hidden aria-live="polite">
+        <div class="fp-head"><span id="fpPhase">SHORT FINAL</span><span id="fpMode">DUAL CMD</span></div>
+        <div class="fp-live">
+          <span>RA <b id="fpRa">--</b></span>
+          <span>GS <b id="fpGs">--</b></span>
+          <span id="fpRemaining">RWY --</span>
+        </div>
+        <div class="fp-stats" id="fpStats" hidden></div>
+        <button class="fp-btn" id="landingRestart" type="button" hidden>Restart final</button>
+      </div>
+
+      <div class="display-zoom" id="displayZoom" hidden>
+        <div class="display-zoom-hint" id="displayZoomHint">Tap display or press Esc to close</div>
       </div>
 
       <button class="drawer-toggle" id="drawerToggle" type="button" aria-label="Show checklist panel" aria-controls="sidePanel" aria-expanded="false">
@@ -777,6 +842,45 @@
   </div>
 </div>
 
+  <!-- Approach chooser -->
+  <dialog id="approachDialog" class="trainer-dialog approach-dialog" aria-labelledby="approachDialogTitle">
+    <form id="approachForm" class="dialog-card">
+      <div class="dialog-head"><div><p class="eyebrow">EHEH · OFFLINE APPROACH TRAINER</p><h2 id="approachDialogTitle">Choose an approach</h2></div>
+        <button type="button" class="dialog-close" data-close="approachDialog" aria-label="Close approach chooser">×</button></div>
+      <p class="dialog-note">Your flight is paused. Cancel to return to it.</p>
+      <div class="form-grid">
+        <label>Runway<select id="selRunway"><option value="03">RWY 03</option><option value="21">RWY 21</option></select></label>
+        <label>Approach<select id="selVariant"></select></label>
+        <label>Transition / arrival<select id="selTransition"></select></label>
+        <label>Start<select id="selStart"><option value="full">Full procedure (first fix)</option><option value="short">Short final (2 NM)</option></select></label>
+      </div>
+      <div id="weatherPreview" class="weather-preview" aria-live="polite"></div>
+      <div class="weather-actions"><button id="rerollWeather" type="button" class="btn ghost">↻ New weather</button><span>Simulated weather · crosswind up to 12 kt · QNH 990–1030 hPa</span></div>
+      <div id="approachCapabilities" class="capability-note"></div>
+      <div class="dialog-actions"><button type="button" class="btn ghost" data-close="approachDialog">Cancel</button><button id="startApproach" type="button" class="btn primary">Start approach</button></div>
+    </form>
+  </dialog>
+
+  <!-- Locally generated practice plate -->
+  <dialog id="plateDialog" class="trainer-dialog plate-dialog" aria-labelledby="plateTitle">
+    <div class="dialog-card plate-card">
+      <div class="dialog-head"><div><p class="eyebrow">LOCAL PRACTICE PLATE</p><h2 id="plateTitle">Approach plate</h2></div>
+        <button type="button" class="dialog-close" data-close="plateDialog" aria-label="Close practice plate">×</button></div>
+      <div id="plateContent" class="plate-content"></div>
+    </div>
+  </dialog>
+
+  <!-- Non-precision practice decision point -->
+  <dialog id="decisionDialog" class="trainer-dialog decision-dialog" aria-labelledby="decisionTitle">
+    <div class="dialog-card">
+      <div class="dialog-head"><div><p class="eyebrow">PRACTICE ONLY · NOT OPERATIONAL MINIMA</p><h2 id="decisionTitle">Decision point</h2></div></div>
+      <div id="decisionContent"></div>
+      <div class="dialog-actions"><button id="decisionRetry" type="button" class="btn ghost">Retry short final</button><button id="decisionContinue" type="button" class="btn primary">Continue</button></div>
+    </div>
+  </dialog>
+
+<script src="runway.js"></script>
+<script src="approaches.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

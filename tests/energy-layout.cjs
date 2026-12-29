@@ -6,7 +6,9 @@ let chromium;
 try { ({ chromium } = require('playwright')); }
 catch (err) { ({ chromium } = require('/home/ming/.npm-global/lib/node_modules/@playwright/mcp/node_modules/playwright')); }
 
-const URL = process.env.URL || 'http://127.0.0.1:4173/index.html';
+const path = require('path');
+const { pathToFileURL } = require('url');
+const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 const txt = async (p, s) => (await p.locator(s).first().textContent() || '').replace(/\s+/g, ' ').trim();
 const attr = async (p, s, a) => await p.locator(s).first().getAttribute(a);
 async function waitFor(p, fn, timeout = 15000, interval = 30) {
