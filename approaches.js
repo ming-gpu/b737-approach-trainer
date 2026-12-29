@@ -222,9 +222,14 @@
       if (Math.abs(spd * Math.sin(rad(offset))) > 12) spd = Math.max(4, Math.floor(12 / Math.abs(Math.sin(rad(offset)))));
       const cross = spd * Math.sin(rad(offset));
       const head = spd * Math.cos(rad(offset));
-      const base = v.kind === 'ILS' ? 170 : 360;
-      const ceiling = Math.ceil((och + base + rnd() * (v.kind === 'ILS' ? 280 : 520)) / 100) * 100;
-      const visibilityM = Math.round((v.kind === 'ILS' ? 2200 + rnd() * 3800 : 4200 + rnd() * 4800) / 100) * 100;
+      const ceilMin = Math.max(v.kind === 'ILS' ? 300 : 400, och + 100);
+      const ceilMax = v.kind === 'ILS' ? 1800 : 3500;
+      const ceiling = Math.ceil((ceilMin + Math.pow(rnd(), 1.35) * (ceilMax - ceilMin)) / 100) * 100;
+      const visMin = v.kind === 'ILS' ? 2200 : 3000;
+      const visMax = v.kind === 'ILS' ? 6500 : 10000;
+      const ceilFrac = clamp((ceiling - ceilMin) / Math.max(1, ceilMax - ceilMin), 0, 1);
+      const visFrac = clamp(0.12 + ceilFrac * 0.48 + rnd() * 0.5, 0, 1);
+      const visibilityM = Math.round((visMin + visFrac * (visMax - visMin)) / 100) * 100;
       let qnh = Math.round(990 + rnd() * 40);
       if (qnh === 1013) qnh = 1014;
       const dir = mod(r.crs + offset, 360);
@@ -235,7 +240,10 @@
         visKm: (visibilityM / 1000).toFixed(1),
         label: `QNH ${qnh} hPa · wind ${String(dir).padStart(3, '0')}°/${spd} kt MAG · ceiling ${ceiling} ft AGL · vis ${(visibilityM / 1000).toFixed(1)} km`
       };
-    } while (prior && w.qnh === prior.qnh && w.windDir === prior.windDir && ++tries < 8);
+    } while (prior && (
+      (w.qnh === prior.qnh && w.windDir === prior.windDir && w.windSpd === prior.windSpd) ||
+      (w.ceilingFt === prior.ceilingFt && w.visibilityM === prior.visibilityM)
+    ) && ++tries < 12);
     return w;
   }
 

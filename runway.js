@@ -10,6 +10,37 @@
   const M_TO_FT = 3.280839895;
   const DEG = Math.PI / 180;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  const opticalAttenuation = (x) => {
+    const v = Math.max(0, x);
+    return 1 - 1 / (1 + v + 0.5 * v * v);
+  };
+
+  // Weather optics shared by the outside renderer and regression tests.
+  // Visibility uses distance-dependent Koschmieder-style extinction scaled to
+  // meteorological visibility; lights use a smaller extinction coefficient.
+  // Above the cloud base, an overcast deck hides the surface until the
+  // aircraft descends out of the cloud layer.
+  function weatherOptics(weather, raFt, distanceM, opts) {
+    const light = !!(opts && opts.light);
+    const w = weather || {};
+    const visRaw = Number(w.visibilityM);
+    const visibilityM = isFinite(visRaw) && visRaw > 0 ? clamp(visRaw, 300, 80000) : 80000;
+    const ceilRaw = Number(w.ceilingFt);
+    const ceilingFt = isFinite(ceilRaw) && ceilRaw > 0 ? ceilRaw : Infinity;
+    const ra = Math.max(0, Number(raFt) || 0);
+    const cloudT = Number.isFinite(ceilingFt) ? smoothstep(-60, 220, ra - ceilingFt) : 0;
+    const cloudObsc = cloudT * (light ? 0.78 : 0.94);
+    const k = light ? 1.85 : 2.85;
+    const d = Math.max(0, Number(distanceM) || 0);
+    const visObsc = opticalAttenuation((k * d) / visibilityM);
+    const obsc = visObsc + cloudObsc * (1 - visObsc);
+    return { trans: 1 - obsc, obsc, cloudT, cloudObsc, visObsc, visibilityM, ceilingFt };
+  }
 
   // Active runway is identified by its true inbound course (EHEH 035/215 deg).
   function runwayIdForInbound(inboundTrueDeg) {
@@ -590,16 +621,63 @@
         maskY: mobile ? H : o.desktopVisibleHeight
       };
       const weatherWx = pose.weather || null;
-      const visFog = weatherWx ? clamp(1 - weatherWx.visibilityM / 9000, 0, 0.55) : 0;
-      const ceilFog = weatherWx ? clamp((pose.raFt - weatherWx.ceilingFt + 100) / 200, 0, 1) * 0.35 : 0;
-      const fog = clamp((pose.raFt - 100) / 1300 * (1 - visFog * 0.7) + visFog + ceilFog, 0, 1); // weather + low cloud
-      const hazeA = 0.12 + fog * 0.26;
+      // Frame-level optics: same model as weatherOptics(), avoiding per-polygon
+      // object allocation and repeated option parsing.
+      const visRaw = weatherWx ? Number(weatherWx.visibilityM) : NaN;
+      const visM = isFinite(visRaw) && visRaw > 0 ? clamp(visRaw, 300, 80000) : 80000;
+      const ceilRaw = weatherWx ? Number(weatherWx.ceilingFt) : NaN;
+      const ceilingFt = isFinite(ceilRaw) && ceilRaw > 0 ? ceilRaw : Infinity;
+      const raNow = Math.max(0, Number(pose.raFt) || 0);
+      const cloudVeil = Number.isFinite(ceilingFt) ? smoothstep(-60, 220, raNow - ceilingFt) : 0;
+      const cloudSurface = cloudVeil * 0.94;
+      const cloudLight = cloudVeil * 0.78;
+      const kSurface = 2.85 / visM;
+      const kLight = 1.85 / visM;
+      const surfaceObscAtM = (distM) => {
+        const v = opticalAttenuation(kSurface * Math.max(0, distM));
+        return v + cloudSurface * (1 - v);
+      };
+      const lightTransAtM = (distM) => {
+        const v = opticalAttenuation(kLight * Math.max(0, distM));
+        return (1 - v) * (1 - cloudLight);
+      };
+      const horizonMist = clamp(opticalAttenuation(2.4 * 1800 / visM), 0, 1);
+      const horizonHaze = clamp(0.06 + 0.34 * horizonMist + cloudVeil * 0.28, 0, 0.7);
       const landing = pose.lightsOn ? 1.18 : 1.0;
-      const fogTone = (c, distNm, extra) => mix(c, HAZE, clamp(fog * 0.5 + (distNm || 0) / 4.8 * (0.38 + fog * 0.42) + (extra || 0) + visFog * 0.12, 0, 0.9));
-      const layoutMix = (distNm, extra) => clamp(fog * 0.22 + (distNm || 0) * 0.11 + (extra || 0) + visFog * 0.08, 0, 0.68);
+      const fogAtNm = (distNm, extra, light) => {
+        const d = Math.max(0, distNm || 0) * 1852;
+        const obsc = light ? 1 - lightTransAtM(d) : surfaceObscAtM(d);
+        return clamp(obsc + (extra || 0), 0, 0.97);
+      };
+      const fogTone = (c, distNm, extra) => mix(c, HAZE, fogAtNm(distNm, extra, false));
+      const layoutMix = (distNm, extra) => clamp(surfaceObscAtM(Math.max(0, distNm || 0) * 1852) + (extra || 0), 0, 0.96);
       const layoutTone = (c, distNm, extra) => mix(c, HAZE, layoutMix(distNm, extra));
-      const structureTone = (c, distNm) => mix(c, HAZE, clamp(layoutMix(distNm, 0.01) * 0.56, 0, 0.40));
-      const fogColor = (c, distNm, extra) => rgba(fogTone(c, distNm, extra), 1);
+      const structureTone = (c, distNm) => mix(c, HAZE, clamp(layoutMix(distNm, 0.01) * 0.94, 0, 0.94));
+      const cssParseCache = new Map();
+      const parseCssColor = (css) => {
+        let parsed = cssParseCache.get(css);
+        if (parsed !== undefined) return parsed;
+        const m = /^rgba?\(([^)]+)\)$/.exec(css);
+        if (!m) {
+          cssParseCache.set(css, null);
+          return null;
+        }
+        const parts = m[1].split(',').map(Number);
+        if (parts.length < 3 || parts.some((v) => !isFinite(v))) {
+          cssParseCache.set(css, null);
+          return null;
+        }
+        parsed = [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+        cssParseCache.set(css, parsed);
+        return parsed;
+      };
+      const fogCss = (css, obsc) => {
+        if (!css || typeof css !== 'string' || obsc <= 0.0005) return css;
+        const parts = parseCssColor(css);
+        if (!parts) return css;
+        const u = clamp(obsc, 0, 0.97);
+        return `rgba(${Math.round(parts[0] + (HAZE[0] - parts[0]) * u)},${Math.round(parts[1] + (HAZE[1] - parts[1]) * u)},${Math.round(parts[2] + (HAZE[2] - parts[2]) * u)},${parts[3]})`;
+      };
       const groundData = global.EHEH_GROUND;
       if (cachedLayoutGeo !== geo || cachedLayoutGround !== groundData) {
         cachedLayout = buildGroundLayout(geo);
@@ -682,8 +760,22 @@
           if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
         }
         ctx.closePath();
-        if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = alpha == null ? 1 : alpha; ctx.fill(); }
-        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth || 1; ctx.stroke(); }
+        let sumDistM = 0;
+        for (let i = 0; i < clipped.length; i++) {
+          const p = clipped[i];
+          sumDistM += Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) * 0.3048;
+        }
+        const obsc = surfaceObscAtM(sumDistM / clipped.length);
+        if (fill) {
+          ctx.fillStyle = typeof fill === 'string' ? fogCss(fill, obsc) : fill;
+          ctx.globalAlpha = alpha == null ? 1 : alpha;
+          ctx.fill();
+        }
+        if (stroke) {
+          ctx.strokeStyle = typeof stroke === 'string' ? fogCss(stroke, obsc) : stroke;
+          ctx.lineWidth = lineWidth || 1;
+          ctx.stroke();
+        }
         ctx.globalAlpha = 1;
       }
       function quadRunway(a0, a1, c0, c1, up0, up1, fill, stroke, lw, alpha) {
@@ -702,7 +794,10 @@
         const z = p[2];
         const base = clamp(view.fy * (sizePx || 3.5) / z, mobile ? 0.9 : 1.2, mobile ? 4.2 : 6.5);
         const img = sprite(colorName, colorRgb);
-        ctx.globalAlpha = alpha == null ? 1 : alpha;
+        const distM = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) * 0.3048;
+        const trans = lightTransAtM(distM);
+        if (trans < 0.015) return;
+        ctx.globalAlpha = (alpha == null ? 1 : alpha) * clamp(0.05 + 0.95 * Math.pow(trans, 0.78), 0, 1);
         ctx.drawImage(img, s[0] - base * 2.2, s[1] - base * 2.2, base * 4.4, base * 4.4);
         ctx.globalAlpha = 1;
       }
@@ -710,34 +805,32 @@
       // ----- Sky and soft overcast -----
       ctx.clearRect(0, 0, W, H);
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, rgba(mix(SKY_TOP, HAZE, fog * 0.55), 1));
-      sky.addColorStop(mobile ? 0.5 : 0.42, rgba(mix(SKY_HORIZON, HAZE, fog * 0.5), 1));
-      sky.addColorStop(1, rgba([96, 106, 102], 1));
+      const skyMix = clamp(0.08 + 0.35 * horizonMist + cloudVeil * 0.55, 0, 0.92);
+      sky.addColorStop(0, rgba(mix(SKY_TOP, HAZE, skyMix), 1));
+      sky.addColorStop(mobile ? 0.5 : 0.42, rgba(mix(SKY_HORIZON, HAZE, clamp(skyMix + 0.08, 0, 0.96)), 1));
+      sky.addColorStop(1, rgba(mix([96, 106, 102], HAZE, horizonMist * 0.45), 1));
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, W, H);
       const glow = ctx.createRadialGradient(view.vpX, view.vpY, 4, view.vpX, view.vpY, W * 0.6);
-      glow.addColorStop(0, `rgba(225,229,230,${0.34 + fog * 0.25})`);
-      glow.addColorStop(0.45, `rgba(200,207,211,${0.10 + fog * 0.12})`);
+      glow.addColorStop(0, `rgba(225,229,230,${0.20 + horizonHaze * 0.55})`);
+      glow.addColorStop(0.45, `rgba(200,207,211,${0.07 + horizonHaze * 0.28})`);
       glow.addColorStop(1, 'rgba(180,190,196,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, W, H);
 
       // ----- Ground / textured airfield -----
       const grassBase = [70, 86, 64];
-      quadRunway(-4.5, 2.6, -2.2, 2.4, -1.2, -1.2, fogColor(grassBase, 3.2, 0.06));
+      quadRunway(-4.5, 2.6, -2.2, 2.4, -1.2, -1.2, rgba(grassBase, 1));
       const fieldPalette = [[79, 94, 67], [88, 98, 66], [68, 84, 64], [96, 92, 65], [74, 89, 59], [83, 101, 74]];
       for (let i = 0; i < 16; i++) {
         const a0 = -2.55 + i * 0.30, a1 = a0 + 0.30;
         for (let j = 0; j < 12; j++) {
           const c0 = -0.52 + j * 0.105, c1 = c0 + 0.105;
           const idx = (i * 7 + j * 11 + (i * j) % 3) % fieldPalette.length;
-          const mid = projectRunway((a0 + a1) / 2, (c0 + c1) / 2, -1.1);
-          const dist = mid[2] > 0 ? mid[2] / FT_PER_NM : 4;
-          const col = fogColor(fieldPalette[idx], dist, 0.05);
-          quadRunway(a0, a1, c0, c1, -1.1, -1.1, rgba(col, 0.82));
+          quadRunway(a0, a1, c0, c1, -1.1, -1.1, rgba(fieldPalette[idx], 0.82));
           // Fine cultivation strips break up flat plots.
           if ((i + j) % 2 === 0) {
-            quadRunway(a0 + 0.08, a0 + 0.105, c0, c1, -1.09, -1.09, rgba(fogColor([45, 61, 42], dist, 0.08), 0.22));
+            quadRunway(a0 + 0.08, a0 + 0.105, c0, c1, -1.09, -1.09, rgba([45, 61, 42], 0.22));
           }
         }
       }
@@ -751,12 +844,12 @@
       // Bright mown grass shoulders and mowing stripes.
       const shoulder = [94, 111, 78];
       for (const side of [-1, 1]) {
-        quadRunway(-0.28, 1.55, side * 0.032, side * 0.17, -1.03, -1.03, rgba(fogColor(shoulder, 0.7, 0.05), 0.9));
+        quadRunway(-0.28, 1.55, side * 0.032, side * 0.17, -1.03, -1.03, rgba(shoulder, 0.9));
         for (let k = 1; k <= 5; k++) {
           const c0 = side * (0.033 + k * 0.0105);
           const c1 = c0 + side * 0.0045;
           const stripe = [86 + (k % 2) * 9, 104 + (k % 2) * 6, 74 + (k % 2) * 4];
-          quadRunway(-0.6, 1.8, c0, c1, -1.02, -1.02, rgba(fogColor(stripe, 0.55, 0.04), 0.6));
+          quadRunway(-0.6, 1.8, c0, c1, -1.02, -1.02, rgba(stripe, 0.6));
         }
       }
 
@@ -778,9 +871,7 @@
             bottom.push(projectRunway(a, c, 0));
             top.push(projectRunway(a, c, h));
           }
-          const mid = projectRunway((a0 + a1) / 2, side * treeCrossNm, 12);
-          const dist = mid[2] > 0 ? mid[2] / FT_PER_NM : 4;
-          treeRibbon(bottom, top, rgba(fogColor([25, 43, 33], dist, 0.05), 0.94));
+          treeRibbon(bottom, top, rgba([25, 43, 33], 0.94));
         }
       }
       // Far-end treeline beyond the stop end and beyond the chart layout.
@@ -794,17 +885,16 @@
           bottom.push(projectRunway(farTreeAlongNm, c, 0));
           top.push(projectRunway(farTreeAlongNm, c, h));
         }
-        const mid = projectRunway(farTreeAlongNm, (c0 + c1) / 2, 12);
-        const dist = mid[2] > 0 ? mid[2] / FT_PER_NM : 3;
-        treeRibbon(bottom, top, rgba(fogColor([27, 44, 34], dist, 0.05), 0.9));
+        treeRibbon(bottom, top, rgba([27, 44, 34], 0.9));
       }
 
       // Distance haze layer over terrain/trees; chart structures are composited after it
       // so buildings and the tower are not washed out by the atmospheric band.
       const hz = ctx.createLinearGradient(0, Math.max(0, view.vpY - 4), 0, Math.max(30, view.vpY + (mobile ? H * 0.72 : 122)));
-      hz.addColorStop(0, rgba(HAZE, clamp(hazeA * 1.15, 0, 0.62)));
-      hz.addColorStop(0.32, rgba(HAZE, hazeA * 0.74));
-      hz.addColorStop(0.7, rgba(HAZE, hazeA * 0.28));
+      const hazeA = horizonHaze;
+      hz.addColorStop(0, rgba(HAZE, clamp(hazeA * 1.12, 0, 0.66)));
+      hz.addColorStop(0.32, rgba(HAZE, hazeA * 0.72));
+      hz.addColorStop(0.7, rgba(HAZE, hazeA * 0.26));
       hz.addColorStop(1, rgba(HAZE, 0));
       ctx.fillStyle = hz;
       ctx.fillRect(0, 0, W, H);
@@ -959,7 +1049,7 @@
           const line = layout.lines[i];
           if (behind(line)) continue;
           const dist = depthAt(line.along, line.cross);
-          const band = Math.round(layoutMix(dist, 0.02) * 10);
+          const band = Math.round(layoutMix(dist, 0.02) * 20);
           const key = line.style + ':' + band;
           let batch = lineBatches.get(key);
           if (!batch) {
@@ -970,7 +1060,7 @@
         }
         lineBatches.forEach((batch) => {
           const base = batch.style === 1 ? [168, 168, 160] : [56, 62, 64];
-          const tone = mix(base, HAZE, Math.min(0.68, batch.band / 10));
+          const tone = mix(base, HAZE, Math.min(1, batch.band / 20));
           ctx.strokeStyle = rgba(tone, 1);
           ctx.lineWidth = lineWidth;
           ctx.globalAlpha = batch.style === 1 ? 0.72 : 0.62;
@@ -1088,12 +1178,16 @@
           drawCamLine(mastBase, mastTop, rgba(structureTone([58, 64, 68], distNm), 1), mobile ? 1 : 1.35, 0.85);
           if (mastTop[2] > groundNear) {
             const sp = screen(mastTop);
-            if (isFinite(sp[0]) && isFinite(sp[1]) && sp[0] > -20 && sp[0] < W + 20 && sp[1] > -20 && sp[1] < view.maskY + 20) {
+            const beaconTrans = lightTransAtM(distNm * 1852);
+            if (beaconTrans > 0.02 && isFinite(sp[0]) && isFinite(sp[1]) && sp[0] > -20 && sp[0] < W + 20 && sp[1] > -20 && sp[1] < view.maskY + 20) {
               const r = clamp(view.fy * 1.1 / Math.max(1, mastTop[2]), 1.7, mobile ? 3.4 : 4.2);
-              ctx.fillStyle = 'rgba(255,72,58,0.24)';
+              const beaconAlpha = clamp(0.08 + 0.92 * Math.pow(beaconTrans, 0.7), 0, 1);
+              ctx.globalAlpha = beaconAlpha * 0.24;
+              ctx.fillStyle = 'rgb(255,72,58)';
               ctx.beginPath(); ctx.arc(sp[0], sp[1], r * 2.5, 0, Math.PI * 2); ctx.fill();
-              ctx.fillStyle = 'rgba(255,72,58,0.96)';
+              ctx.globalAlpha = beaconAlpha;
               ctx.beginPath(); ctx.arc(sp[0], sp[1], r, 0, Math.PI * 2); ctx.fill();
+              ctx.globalAlpha = 1;
             }
           }
         };
@@ -1218,17 +1312,27 @@
 
       // ----- Runway pavement -----
       const halfW = geo.halfWidthNm;
-      const asphalt = mix([55, 60, 65], HAZE, fog * 0.13);
-      const asphaltDark = mix([42, 47, 52], HAZE, fog * 0.12);
-      const asphaltLight = mix([69, 74, 78], HAZE, fog * 0.14);
-      const runwayAlpha = 1 - fog * 0.16;
+      const asphalt = [55, 60, 65];
+      const asphaltDark = [42, 47, 52];
+      const asphaltLight = [69, 74, 78];
+      const runwayAlpha = 1;
+      // Subdivide long runway surfaces so distance fog follows each segment.
+      const runwayStrip = (a0, a1, c0, c1, up0, up1, fill, stroke, lw, alpha) => {
+        const span = Math.abs(a1 - a0);
+        const segments = Math.max(1, Math.ceil(span / 0.32));
+        for (let s = 0; s < segments; s++) {
+          const sa0 = a0 + (a1 - a0) * s / segments;
+          const sa1 = a0 + (a1 - a0) * (s + 1) / segments;
+          quadRunway(sa0, sa1, c0, c1, up0, up1, fill, stroke, lw, alpha);
+        }
+      };
       // Paved surface includes the 244 m before the displaced threshold.
-      quadRunway(-geo.displacedNm, geo.ldaNm, -halfW, halfW, 0, 0, rgba(asphalt, 1), null, 1, runwayAlpha);
+      runwayStrip(-geo.displacedNm, geo.ldaNm, -halfW, halfW, 0, 0, rgba(asphalt, 1), null, 1, runwayAlpha);
       // Subtle longitudinal paving texture.
       for (let i = -3; i <= 3; i++) {
         const c = i * halfW / 3.6;
         const w = halfW * 0.12;
-        quadRunway(-geo.displacedNm, geo.ldaNm, c - w, c + w, 0.01, 0.01,
+        runwayStrip(-geo.displacedNm, geo.ldaNm, c - w, c + w, 0.01, 0.01,
           rgba(i % 2 ? asphaltLight : asphaltDark, 1), null, 1, 0.16);
       }
       // Dark tire marks around the touchdown zone.
@@ -1238,7 +1342,7 @@
       // White edge stripes.
       const edgeW = 0.9 * M_TO_NM;
       for (const side of [-1, 1]) {
-        quadRunway(0, geo.ldaNm - 0.005, side * (halfW - 1.3 * M_TO_NM) - edgeW / 2,
+        runwayStrip(0, geo.ldaNm - 0.005, side * (halfW - 1.3 * M_TO_NM) - edgeW / 2,
           side * (halfW - 1.3 * M_TO_NM) + edgeW / 2, 0.03, 0.03, 'rgba(236,239,237,0.82)', null, 1, runwayAlpha);
       }
       // Displaced-threshold arrows on the 244 m pre-threshold pavement (real triangular heads).
@@ -1377,11 +1481,12 @@
           isWhite ? 'white' : 'red', isWhite ? [250, 252, 244] : [255, 74, 64], 4.4, 1);
       }
 
-      // Low fog breakout glow near the surface, fading as RA decreases.
-      if (fog > 0.02) {
+      // Low fog breakout glow near the surface, fading as visibility improves.
+      const lowGlow = clamp(horizonMist * 0.55 + horizonHaze * 0.4, 0, 0.55);
+      if (lowGlow > 0.02) {
         const low = ctx.createLinearGradient(0, Math.max(0, view.vpY - 4), 0, Math.max(30, view.maskY));
-        low.addColorStop(0, `rgba(198,205,210,${fog * 0.08})`);
-        low.addColorStop(0.25, `rgba(198,205,210,${fog * 0.12})`);
+        low.addColorStop(0, `rgba(198,205,210,${lowGlow * 0.22})`);
+        low.addColorStop(0.25, `rgba(198,205,210,${lowGlow * 0.30})`);
         low.addColorStop(1, 'rgba(198,205,210,0)');
         ctx.fillStyle = low;
         ctx.fillRect(0, 0, W, H);
@@ -1412,6 +1517,7 @@
     chartToRunway,
     buildGroundLayout,
     createGeometry,
-    createView
+    createView,
+    weatherOptics
   };
 })(window);

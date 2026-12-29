@@ -38,7 +38,7 @@ High entries start at FL070 with STD, 210 KIAS and flaps up. Set QNH at the indi
 
 - **RWY 03** uses course 032°, EHZ 109.75 and FAF EH573. CDO entries are IPTAS 2D, OKLOV 2D, RUMER 2D and SOPVI 2D via ERSUL. ILS/LOC Y uses EH574 with entries from ITILV, MITSA or simulated vectors.
 - **RWY 21** uses course 212°, EHO 109.75 and FAF EH567. CDO entries are IPTAS 2F, OKLOV 2F, RUMER 2F and SOPVI 2F via GILIV. ILS/LOC Y uses EH568 with entries from GEMTI or simulated vectors. The catalog has 42 manual runway/procedure/entry combinations including simulated vectors, and 38 valid random entries.
-- **Weather** is synthetic and steady during a run. The generator selects wind from within 40° of the magnetic course, limits crosswind to 12 kt and varies QNH between 990 and 1030 hPa. ILS practice allows lower ceilings and visibility. Ceiling generation uses the selected Category C obstacle clearance height as a reference. These are exercise settings, independent of live METARs, RVR and actual operating limits.
+- **Weather** is synthetic, steady during a run and randomized when an approach is chosen or **New weather** is pressed. The generator selects wind from within 40° of the magnetic course, limits crosswind to 12 kt, varies QNH between 990 and 1030 hPa, and varies ceiling and visibility from low overcast to clearer conditions. ILS practice allows ceilings up to 1,800 ft and visibility up to 6.5 km; non-precision practice allows up to 3,500 ft and 10 km. Ceiling generation uses the selected Category C obstacle clearance height as a reference. In the outside view, distance haze follows reported visibility and an overcast deck hides the runway until descent through the generated cloud base; approach lights remain visible somewhat farther. These are exercise settings, independent of live METARs, RVR and actual operating limits.
 - **Plate** pauses the flight and opens a local sketch with legs, altitude profile, radio data, obstacle clearance and missed approach notes. Use the official PDF controls for the corresponding LVNL chart online. The sketch uses rounded courses and distances. Profile interpolation and vector starts are simulation assumptions. The trainer does not fly the missed approach or hold.
 - **Practice decision** pauses LOC and RNP finals near a reference altitude rounded up from Category C OCA. The reference is separate from the adjustable EFIS MINS alert. Only the ILS exercises include dual-channel flare and autoland.
 
@@ -154,6 +154,7 @@ The board keeps its natural proportions and is scaled/centred by `resizeCockpit(
 - `tests/display-fidelity.cjs` — Playwright display/state regression checks
 - `tests/energy-layout.cjs` — compact console, pause and energy regression checks
 - `tests/short-final.cjs` — deterministic short-final, pause, stop, reset, single-channel and unsafe-touchdown checks
+- `tests/weather-visibility.cjs` — visibility/cloud-base rendering progression and randomized weather bounds
 - `docs/ENERGY_MODEL.md` — drag/thrust calibration equations, coefficients and FCOM/FCTM sources
 - `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots
 - `assets/fonts.css`, `assets/fonts/` — locally hosted B612, Barlow Condensed, Inter, JetBrains Mono
@@ -169,6 +170,7 @@ node tests/ifr.cjs
 node tests/display-fidelity.cjs
 node tests/energy-layout.cjs
 node tests/short-final.cjs
+node tests/weather-visibility.cjs
 ```
 
 The deterministic approach replay runs locally and checks 6,000 weather samples and 84 flights across the 42 route and guidance combinations. The other tests default to the relative `index.html` file URL via `pathToFileURL`; set `URL=...` to override.

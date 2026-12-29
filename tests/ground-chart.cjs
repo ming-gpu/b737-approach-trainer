@@ -63,10 +63,11 @@ async function measureLayout(page, expectedRunway) {
     });
     const tr = geo.toRunway(sim.x, sim.y);
     const raFt = Math.max(0, sim.alt - geo.surfaceElevFt(tr.alongNm));
+    // Measure chart geometry and landmarks in clear air; live weather varies.
     const pose = {
       x: sim.x, y: sim.y, altFt: sim.alt, hdgMag: sim.hdg,
       pitchDeg: sim.pitch, rollDeg: sim.roll, raFt,
-      gsAngleDeg: sim.gsAngleDeg || 0, lightsOn: true, weather: r.weather
+      gsAngleDeg: sim.gsAngleDeg || 0, lightsOn: true, weather: null
     };
     const W = mobile ? 480 : 1320;
     const H = mobile ? 132 : 840;
