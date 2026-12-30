@@ -499,8 +499,8 @@ async function canvasScan(page) {
         return {
           s, hash,
           boxes: {
-            landLeft: box(landL.x, landL.y, 4),
-            landRight: box(landR.x, landR.y, 4),
+            landLeft: box(landL.x, landL.y, 2),
+            landRight: box(landR.x, landR.y, 2),
             navPort: box(navP.x, navP.y, 2),
             navStar: box(navS.x, navS.y, 2),
             strobePort: box(strobeP.x, strobeP.y, 3)
@@ -548,19 +548,19 @@ async function canvasScan(page) {
       const left = st.leftOnly.s.lights;
       const lOn = left.landing.find((l) => l.side === 'left');
       const lOff = left.landing.find((l) => l.side === 'right');
-      if (!lOn.on || !lOn.visible || lOn.intensity !== 1 || !(lOn.coreRadius > nav.port.radius) ||
-          !(lOn.glowRadius > nav.port.glowRadius) || !(lOn.rayLength > lOn.glowRadius) || lOff.on || lOff.visible) {
+      if (!lOn.on || !lOn.visible || !(lOn.intensity > nav.port.intensity) || !(lOn.coreRadius > nav.port.radius) ||
+          !(lOn.glowRadius > nav.port.glowRadius) || lOff.on || lOff.visible) {
         fail('Left landing light state/prominence wrong: ' + JSON.stringify(left.landing));
       }
       if (!(lOn.intensity > nav.port.intensity)) fail('Landing light intensity not greater than nav');
       const right = st.rightOnly.s.lights;
       const rOn = right.landing.find((l) => l.side === 'right');
       const rOff = right.landing.find((l) => l.side === 'left');
-      if (!rOn.on || !rOn.visible || rOn.intensity !== 1 || rOff.on || rOff.visible) {
+      if (!rOn.on || !rOn.visible || !(rOn.intensity > right.nav[0].intensity) || rOff.on || rOff.visible) {
         fail('Right landing light state wrong: ' + JSON.stringify(right.landing));
       }
       const both = st.bothIdle.s.lights;
-      if (!both.landing.every((l) => l.on && l.visible && l.intensity === 1)) fail('Both landing lights not visible');
+      if (!both.landing.every((l) => l.on && l.visible && l.intensity > both.nav[0].intensity)) fail('Both landing lights not visible');
       // Pixel brightness changes: landing on adds clear bright white glow.
       if (!(st.leftOnly.boxes.landLeft.sum > st.offIdle.boxes.landLeft.sum + 140)) {
         fail('Left landing light did not brighten canvas: ' + JSON.stringify({ off: st.offIdle.boxes.landLeft, on: st.leftOnly.boxes.landLeft }));
@@ -597,8 +597,12 @@ async function canvasScan(page) {
       if (!(landingInfo.glowRadius > nav.port.glowRadius && landingInfo.intensity > nav.port.intensity)) {
         fail('Landing light should exceed nav light prominence: ' + JSON.stringify({ landing: landingInfo, nav: nav.port }));
       }
-      if (!(landingInfo.glowRadius <= strobeInfo.glowRadius && landingInfo.rayLength <= strobeInfo.rayLength * 1.1)) {
-        fail('Landing light halo/rays exaggerated beyond strobe: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
+      if ('rayLength' in landingInfo || 'rayLength' in strobeInfo) {
+        fail('Tower lights must be small glows without star rays: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
+      }
+      if (!(landingInfo.coreRadius <= 1.3 && landingInfo.glowRadius <= 2.2 &&
+            strobeInfo.coreRadius <= 1.35 && strobeInfo.glowRadius <= 2.5)) {
+        fail('Tower lights too large/exaggerated: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
       }
       if (!lightTests.sameDraws) fail('Paused identical light frame redrew: ' + lightTests.d0 + ' -> ' + lightTests.d1);
     }
@@ -942,7 +946,7 @@ async function canvasScan(page) {
           };
         });
         if (!after.lightsLeft || after.lightsRight) fail('Mobile left landing switch wiring wrong: ' + JSON.stringify(after));
-        if (!after.left.on || !after.left.visible || after.left.intensity !== 1 || !(after.left.glowRadius > after.nav[0].glowRadius)) fail('Mobile landing light not prominent: ' + JSON.stringify(after.left));
+        if (!after.left.on || !after.left.visible || !(after.left.intensity > after.nav[0].intensity) || !(after.left.glowRadius > after.nav[0].glowRadius)) fail('Mobile landing light not prominent: ' + JSON.stringify(after.left));
         if (!(after.leftSum > before.leftSum + 80)) fail('Mobile landing light did not brighten canvas: ' + before.leftSum + ' -> ' + after.leftSum);
         if (Math.abs(after.strobe - before.strobe) > 1e-9) fail('Mobile strobe phase moved while paused after light toggle');
         if (!after.strobes.every((l) => l.kind.startsWith('strobe-') && l.period === 1.25)) fail('Mobile strobe debug missing');
@@ -952,7 +956,7 @@ async function canvasScan(page) {
           const s = window.TowerView.snapshot('mobile');
           return s.lights.landing.map((l) => ({ side: l.side, on: l.on, visible: l.visible, intensity: l.intensity }));
         });
-        if (both.length !== 2 || !both.every((l) => l.on && l.visible && l.intensity === 1)) fail('Mobile both landing lights not visible');
+        if (both.length !== 2 || !both.every((l) => l.on && l.visible && l.intensity > 0.6)) fail('Mobile both landing lights not visible');
         await pg.locator('#pauseBtn').click();
         await pg.waitForTimeout(120);
       }

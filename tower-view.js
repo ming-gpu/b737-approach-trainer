@@ -1205,13 +1205,14 @@
 
   function drawAircraftLights(ctx, frame) {
     const H = frame.cssH;
-    const landingCore = clamp(H * 0.0105, 1.3, 1.65);
-    const landingGlow = clamp(H * 0.026, 2.9, 3.7);
-    const landingRay = landingGlow * 1.25;
-    const strobeCore = clamp(H * 0.012, 1.2, 1.7);
-    const strobeGlow = clamp(H * 0.039, 4.1, 5.6);
-    const strobeRay = strobeGlow * 1.4;
-    const navRadius = clamp(H * 0.010, 1.0, 1.3);
+    // Compact point lights: small cores with a faint halo, no rays/stars. They
+    // should read only slightly brighter than the aircraft liveries themselves.
+    const landingCore = clamp(H * 0.0075, 0.95, 1.25);
+    const landingGlow = clamp(H * 0.014, 1.65, 2.15);
+    const strobeCore = clamp(H * 0.008, 1.0, 1.3);
+    const strobeGlow = clamp(H * 0.016, 1.8, 2.4);
+    const navRadius = clamp(H * 0.0065, 0.75, 0.95);
+    const navGlow = navRadius * 1.8;
     const lights = { landing: [], nav: [], strobes: [] };
     const navLights = [];
     const projectLocal = (p) => {
@@ -1221,7 +1222,7 @@
       return frame.camToScreen(c);
     };
 
-    // Navigation position lights: smaller/dimmer red port, green starboard.
+    // Navigation position lights: subtle red port, green starboard dots.
     const navDefs = [
       { side: 'port', kind: 'nav-port', z: -17.9, color: '#ff5d54' },
       { side: 'starboard', kind: 'nav-starboard', z: 17.9, color: '#62ff9a' }
@@ -1237,20 +1238,20 @@
       const p = item.p;
       const entry = {
         kind: item.d.kind, side: item.d.side, color: item.d.color,
-        on: true, visible: navVisible && !!p, intensity: navVisible && p ? 0.55 : 0,
-        radius: navRadius, glowRadius: navVisible && p ? navRadius * 2.4 : 0,
+        on: true, visible: navVisible && !!p, intensity: navVisible && p ? 0.40 : 0,
+        radius: navRadius, glowRadius: navVisible && p ? navGlow : 0,
         x: p ? p[0] : null, y: p ? p[1] : null
       };
       lights.nav.push(entry);
       if (!entry.visible) continue;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], navRadius * 2.4);
-      halo.addColorStop(0, item.d.side === 'port' ? 'rgba(255,93,84,.55)' : 'rgba(98,255,154,.55)');
+      const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], navGlow);
+      halo.addColorStop(0, item.d.side === 'port' ? 'rgba(255,93,84,.26)' : 'rgba(98,255,154,.26)');
       halo.addColorStop(1, item.d.side === 'port' ? 'rgba(255,93,84,0)' : 'rgba(98,255,154,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(p[0], p[1], navRadius * 2.4, 0, Math.PI * 2);
+      ctx.arc(p[0], p[1], navGlow, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       ctx.fillStyle = item.d.color;
@@ -1276,31 +1277,20 @@
         phase: strobePhase, period: STROBE_PERIOD,
         coreRadius: visible ? strobeCore : 0,
         glowRadius: visible ? strobeGlow : 0,
-        rayLength: visible ? strobeRay : 0,
         x: p ? p[0] : null, y: p ? p[1] : null
       });
       if (!visible) continue;
-      const a = Math.min(1, strobeIntensity * 1.15);
+      const a = Math.min(1, strobeIntensity);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], strobeGlow);
-      halo.addColorStop(0, `rgba(246,251,255,${0.95 * a})`);
-      halo.addColorStop(0.35, `rgba(220,238,255,${0.58 * a})`);
+      halo.addColorStop(0, `rgba(246,251,255,${0.55 * a})`);
+      halo.addColorStop(0.45, `rgba(220,238,255,${0.24 * a})`);
       halo.addColorStop(1, 'rgba(195,226,255,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(p[0], p[1], strobeGlow, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = `rgba(240,249,255,${0.62 * a})`;
-      ctx.lineWidth = 1;
-      for (let k = 0; k < 4; k++) {
-        const ang = k * Math.PI / 4 + Math.PI / 8;
-        const len = strobeRay * (k % 2 ? 0.66 : 1);
-        ctx.beginPath();
-        ctx.moveTo(p[0] + Math.cos(ang) * strobeCore, p[1] + Math.sin(ang) * strobeCore);
-        ctx.lineTo(p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len);
-        ctx.stroke();
-      }
       ctx.restore();
       ctx.fillStyle = '#f8fcff';
       ctx.beginPath();
@@ -1308,8 +1298,8 @@
       ctx.fill();
     }
 
-    // Left/right landing lights: compact warm-white glow, more prominent than
-    // navigation lights without overwhelming the aircraft silhouette.
+    // Left/right landing lights: small warm-white point glows, a little larger
+    // and brighter than position lights but never starbursts.
     const landingDefs = [
       { side: 'left', kind: 'landing-left', z: -8.0, on: frame.lightsLeft },
       { side: 'right', kind: 'landing-right', z: 8.0, on: frame.lightsRight }
@@ -1320,38 +1310,26 @@
       const visible = !!(on && p);
       lights.landing.push({
         kind: d.kind, side: d.side, color: '#fff4cf',
-        on, visible, intensity: visible ? 1 : 0,
+        on, visible, intensity: visible ? 0.80 : 0,
         coreRadius: visible ? landingCore : 0,
         glowRadius: visible ? landingGlow : 0,
-        rayLength: visible ? landingRay : 0,
         x: p ? p[0] : null, y: p ? p[1] : null
       });
       if (!visible) continue;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingGlow);
-      halo.addColorStop(0, 'rgba(255,253,238,.82)');
-      halo.addColorStop(0.36, 'rgba(255,244,206,.42)');
-      halo.addColorStop(0.68, 'rgba(255,229,164,.12)');
+      halo.addColorStop(0, 'rgba(255,252,236,.58)');
+      halo.addColorStop(0.45, 'rgba(255,244,206,.22)');
       halo.addColorStop(1, 'rgba(255,220,140,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(p[0], p[1], landingGlow, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,247,218,.36)';
-      ctx.lineWidth = 0.8;
-      for (let k = 0; k < 4; k++) {
-        const ang = k * Math.PI / 2 + 0.5;
-        const len = landingRay * (k % 2 ? 0.72 : 1);
-        ctx.beginPath();
-        ctx.moveTo(p[0] + Math.cos(ang) * landingCore * 0.9, p[1] + Math.sin(ang) * landingCore * 0.9);
-        ctx.lineTo(p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len);
-        ctx.stroke();
-      }
       ctx.restore();
       const core = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingCore);
       core.addColorStop(0, '#ffffff');
-      core.addColorStop(0.55, '#fffbea');
+      core.addColorStop(0.6, '#fffbea');
       core.addColorStop(1, '#ffe6a6');
       ctx.fillStyle = core;
       ctx.beginPath();
