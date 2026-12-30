@@ -230,7 +230,7 @@
                 <button id="minsBaroBtn" class="mins-btn" type="button" title="Barometric minimums">BARO</button>
               </div>
               <div class="baro-readout efis-min-readout"><span class="seg-display" id="minsReadout">---</span></div>
-              <div class="baro-knob knob" id="minsKnob" role="slider" tabindex="0" aria-label="Minimums selector; push to reset or acknowledge" aria-valuemin="0" aria-valuemax="14000" aria-valuenow="200" title="Drag, scroll or arrows to set; push to reset / acknowledge"><span class="knob-pointer"></span></div>
+              <div class="baro-knob knob" id="minsKnob" role="slider" tabindex="0" aria-label="Minimums selector; push to reset or acknowledge" aria-valuemin="0" aria-valuemax="14000" aria-valuenow="200" title="Drag/swipe left/right or up/down, scroll; Alt+scroll = 1 ft; push resets/acknowledges"><span class="knob-pointer"></span></div>
             </div>
             <div class="efis-range">
               <div class="baro-readout efis-range-readout"><span class="seg-display" id="rangeReadout">10</span></div>
@@ -634,22 +634,35 @@
             <span class="screw tl"></span><span class="screw tr"></span>
             <div class="panel-title">LANDING GEAR</div>
             <span class="gear-mark up" aria-hidden="true">UP</span><span class="gear-mark dn" aria-hidden="true">DN</span>
-            <div class="gear-slot" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="gear-slot" aria-hidden="true"></div>
             <button class="gear-handle" id="gearHandle" type="button" role="switch" aria-checked="false" aria-label="Landing gear lever" title="Click or drag the lever">
-              <svg viewBox="0 0 44 44" aria-hidden="true">
-                <defs><radialGradient id="wheelG" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#8c97a3"/><stop offset=".55" stop-color="#434b55"/><stop offset="1" stop-color="#171b20"/></radialGradient></defs>
-                <circle cx="22" cy="22" r="19" fill="#0b0d10" stroke="#050607" stroke-width="2"/>
-                <circle cx="22" cy="22" r="17" fill="url(#wheelG)" stroke="#aab4be" stroke-width="1.2"/>
-                <circle cx="22" cy="22" r="11.5" fill="#171b20" stroke="#6f7a86" stroke-width="1.2"/>
-                <g stroke="#9da8b3" stroke-width="2.4" stroke-linecap="round"><line x1="22" y1="22" x2="22" y2="7"/><line x1="22" y1="22" x2="35" y2="29.5"/><line x1="22" y1="22" x2="9" y2="29.5"/></g>
-                <circle cx="22" cy="22" r="5" fill="#c7d0d8" stroke="#3a424b"/>
+              <svg viewBox="0 0 48 60" aria-hidden="true">
+                <defs>
+                  <linearGradient id="mxGearStem" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#8e969b"/><stop offset=".42" stop-color="#d9dddd"/><stop offset=".7" stop-color="#9aa1a6"/><stop offset="1" stop-color="#4d5358"/>
+                  </linearGradient>
+                  <linearGradient id="mxGearBody" x1=".15" y1="0" x2=".85" y2="1">
+                    <stop offset="0" stop-color="#f5f6f5"/><stop offset=".22" stop-color="#dcdedf"/><stop offset=".55" stop-color="#b9bec1"/><stop offset=".82" stop-color="#8c9398"/><stop offset="1" stop-color="#5d6469"/>
+                  </linearGradient>
+                  <radialGradient id="mxGearSheen" cx=".3" cy=".22" r=".55">
+                    <stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".6" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+                  </radialGradient>
+                  <linearGradient id="mxGearRim" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".55"/>
+                  </linearGradient>
+                </defs>
+                <rect x="19" y="40" width="10" height="20" rx="2.5" fill="url(#mxGearStem)" stroke="#2c3135" stroke-width="1"/>
+                <line x1="21.5" y1="44" x2="21.5" y2="58" stroke="#fff" stroke-opacity=".45" stroke-width="1"/>
+                <path d="M24 1.5 C34 1.5 40.5 5.5 42.3 13.5 C44.2 22 43.2 33.5 40.2 41.2 C37.6 47.8 32 51 24 51 C16 51 10.4 47.8 7.8 41.2 C4.8 33.5 3.8 22 5.7 13.5 C7.5 5.5 14 1.5 24 1.5 Z" fill="url(#mxGearBody)" stroke="#383e43" stroke-width="1.3"/>
+                <path d="M24 3.6 C33.2 3.6 38.9 7.2 40.6 14.1 C42.3 21.8 41.4 33 38.6 40.2 C36.2 46.1 31.2 48.8 24 48.8 C16.8 48.8 11.8 46.1 9.4 40.2 C6.6 33 5.7 21.8 7.4 14.1 C9.1 7.2 14.8 3.6 24 3.6 Z" fill="url(#mxGearSheen)"/>
+                <path d="M24 4.2 C32.8 4.2 38.5 7.7 40.1 14.4 C41.8 21.8 40.9 32.8 38.2 39.9 C35.9 45.8 31 48.5 24 48.5 C17 48.5 12.1 45.8 9.8 39.9 C7.1 32.8 6.2 21.8 7.9 14.4 C9.5 7.7 15.2 4.2 24 4.2 Z" fill="none" stroke="url(#mxGearRim)" stroke-width="1"/>
+                <path d="M12.5 42.6 C16 48.2 32 48.2 35.5 42.6" fill="none" stroke="#3c4247" stroke-opacity=".5" stroke-width="1.1"/>
               </svg>
-              <span class="gear-lever-arm" aria-hidden="true"></span>
             </button>
             <div class="gear-lights" aria-label="Landing gear indicator lights">
-              <div class="gear-light" id="gearLightNose"><i></i><span>NOSE</span></div>
-              <div class="gear-light" id="gearLightLeft"><i></i><span>LEFT</span></div>
-              <div class="gear-light" id="gearLightRight"><i></i><span>RIGHT</span></div>
+              <div class="gear-light" id="gearLightNose"><i></i><span>NOSE<br>GEAR</span></div>
+              <div class="gear-light" id="gearLightLeft"><i></i><span>LEFT<br>GEAR</span></div>
+              <div class="gear-light" id="gearLightRight"><i></i><span>RIGHT<br>GEAR</span></div>
             </div>
             <div class="gear-status" id="gearStatus">GEAR UP</div>
           </div>
@@ -658,15 +671,40 @@
           <div class="ctrl-panel ab-panel" data-control="autobrake">
             <span class="screw tl"></span><span class="screw tr"></span>
             <div class="panel-title">AUTO BRAKE</div>
-            <div class="ab-dial">
-              <div class="ab-knob knob" id="abKnob" role="slider" tabindex="0" aria-label="Autobrake selector" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" title="Click, drag or scroll to select">
-                <span class="knob-pointer"></span>
-              </div>
+            <div class="ab-lamp" id="abLamp"><i></i><span>AUTO BRAKE<br>DISARM</span></div>
+            <div class="ab-dial" id="abDial">
+              <svg class="ab-face" viewBox="0 0 180 140" aria-hidden="true">
+                <g id="abTicks"></g>
+              </svg>
               <div class="ab-labels" id="abLabels"></div>
+              <div class="ab-knob knob" id="abKnob" role="slider" tabindex="0" aria-label="Autobrake selector" aria-valuemin="0" aria-valuemax="5" aria-valuenow="1" title="Click, drag or scroll to select">
+                <span class="ab-knob-flange" aria-hidden="true"></span>
+                <span class="knob-pointer" aria-hidden="true">
+                  <svg viewBox="0 0 66 66" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="mxAbPaddle" x1=".12" y1="0" x2=".88" y2="1">
+                        <stop offset="0" stop-color="#fffdf6"/><stop offset=".32" stop-color="#f4efe2"/><stop offset=".66" stop-color="#e1d9c7"/><stop offset=".9" stop-color="#c2b8a2"/><stop offset="1" stop-color="#a29881"/>
+                      </linearGradient>
+                      <radialGradient id="mxAbFace" cx=".4" cy=".3" r=".78">
+                        <stop offset="0" stop-color="#fffefa"/><stop offset=".45" stop-color="#f3eee1"/><stop offset=".82" stop-color="#ddd5c2"/><stop offset="1" stop-color="#c1b7a1"/>
+                      </radialGradient>
+                      <linearGradient id="mxAbBevel" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".5" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#6b6250" stop-opacity=".55"/>
+                      </linearGradient>
+                    </defs>
+                    <path d="M33 3 C36.5 3 39 5.2 39.8 9 L41.4 16.4 C45 18.6 51.6 20.6 53.6 25.6 C55 29.4 55 36.8 55 42.6 L55 48.4 C55 54 51.2 57.2 45.6 57.2 L20.4 57.2 C14.8 57.2 11 54 11 48.4 L11 42.6 C11 36.8 11 29.4 12.4 25.6 C14.4 20.6 21 18.6 24.6 16.4 L26.2 9 C27 5.2 29.5 3 33 3 Z" fill="url(#mxAbPaddle)" stroke="#8c8370" stroke-width=".9"/>
+                    <path d="M33 6 C35.3 6 36.9 7.5 37.3 10.2 L39 17.8 C42 20 46.6 22 48.4 26.2 C49.7 29.7 50 36.4 50 42.4 L50 47.8 C50 51.8 47.5 54 43.6 54 L22.4 54 C18.5 54 16 51.8 16 47.8 L16 42.4 C16 36.4 16.3 29.7 17.6 26.2 C19.4 22 24 20 27 17.8 L28.7 10.2 C29.1 7.5 30.7 6 33 6 Z" fill="url(#mxAbFace)" stroke="url(#mxAbBevel)" stroke-width="1.2"/>
+                    <path d="M20 30.2 C18.4 34.4 18 40.6 18 46 C18 49.6 20.2 51.8 23.8 51.8" fill="none" stroke="#fff" stroke-opacity=".68" stroke-width="1.1" stroke-linecap="round"/>
+                    <path d="M46.6 51.4 C45 52.2 43 52.6 40.4 52.6" fill="none" stroke="#625a4a" stroke-opacity=".45" stroke-width="1.1" stroke-linecap="round"/>
+                    <path d="M51.6 31.6 C52.2 35.2 52.4 39.2 52.4 42.8" fill="none" stroke="#6b6250" stroke-opacity=".28" stroke-width="1" stroke-linecap="round"/>
+                    <rect x="30.8" y="6.2" width="4.4" height="13.8" rx="2.2" fill="#24221d"/>
+                    <line x1="32" y1="7.5" x2="32" y2="18.4" stroke="#fff" stroke-opacity=".3" stroke-width=".8"/>
+                  </svg>
+                </span>
+              </div>
             </div>
             <div class="ab-readout">
               <div class="seg-display" id="abDisplay">OFF</div>
-              <div class="ab-lamp" id="abLamp"><i></i><span>AUTO BRAKE DISARM</span></div>
               <div class="ab-note" id="abNote">Selector OFF</div>
             </div>
           </div>

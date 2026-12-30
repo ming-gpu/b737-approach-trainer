@@ -80,20 +80,22 @@ The trainer groups the captain’s controls into a compact, single-screen layout
 
 Interaction:
 
-- **Knobs** (BARO, CRS, MINS, RANGE, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag vertically, scroll, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking the EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH and updates both linked altimeters.
-- **Landing gear**: click the lever or drag it up/down. Transit takes about 2 seconds; the three green lights follow.
-- **Flaps**: drag the lever along the nine-detent gate, click a detent label, or focus the lever and use arrow keys. The lever selects the detent immediately, while the surfaces, analog gauge and EIS flap pointer travel with realistic hydraulic delay. Normal system B timing is modelled at 25 s full travel (`UP`↔`40`) and 11 s `UP`↔`1`, consistent with the 737 maintenance-manual 11–14 s check; detent changes in between are proportioned to that travel. The approach checklist completes only after the flaps actually settle at 30 or 40.
-- **Speed brake**: starts in **OFF** at the top of the slot (retracted). ARMED is below OFF, FLIGHT DETENT is toward the bottom, and full deployment goes to the bottom. Click toggles OFF/ARMED, drag down through ARMED toward FLIGHT DETENT, click a detent label, or use arrow keys (ArrowUp toward OFF, ArrowDown toward FLIGHT DETENT). ARMED does not deploy the spoilers in flight; FLIGHT DETENT adds drag. Moving the lever to OFF during autobrake rollout disarms braking and illuminates AUTO BRAKE DISARM. Selecting autobrake OFF clears the lamp.
-- **Engine start switches**: click to toggle CONT/FLT, drag through all four positions, or use arrow keys/wheel. Selecting GRD runs the starter sound and springs back to OFF.
-- **MCP**: click mode switches to engage, arm, or deselect per FCOM logic (see below); drag/scroll/focus the four selectors to set speed, heading, altitude and V/S. The V/S thumbwheel steps by 50 fpm below 1,000 fpm magnitude and by 100 fpm beyond that boundary. A/T ARM is a separate switch.
-- **Switches and buttons**: click landing lights, NAV XFER, and transponder modes.
+Across knobs, switches, dials and levers, horizontal drag/swipe or wheel right increases and left decreases. Vertical drag/wheel keeps each control's native direction. Gestures lock to one axis and do not double-step.
+
+- **Knobs** (BARO, CRS, MINS, RANGE, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag/swipe horizontally or vertically, scroll horizontally or vertically, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking the EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH and updates both linked altimeters.
+- **Landing gear**: click the lever or drag/swipe it up/down or horizontally (right/down lowers). Transit takes about 2 seconds; the three green lights follow.
+- **Flaps**: drag/swipe the lever along the nine-detent gate, scroll it horizontally, click a detent label, or focus the lever and use arrow keys. The lever selects the detent immediately, while the surfaces, analog gauge and EIS flap pointer travel with realistic hydraulic delay. Normal system B timing is modelled at 25 s full travel (`UP`↔`40`) and 11 s `UP`↔`1`, consistent with the 737 maintenance-manual 11–14 s check; detent changes in between are proportioned to that travel. The approach checklist completes only after the flaps actually settle at 30 or 40.
+- **Speed brake**: starts in **OFF** at the top of the slot (retracted). ARMED is below OFF, FLIGHT DETENT is toward the bottom, and full deployment goes to the bottom. Click toggles OFF/ARMED; drag down/right through ARMED toward FLIGHT DETENT, up/left toward OFF; click a detent label or use arrow keys (ArrowUp toward OFF, ArrowDown toward FLIGHT DETENT). ARMED does not deploy the spoilers in flight; FLIGHT DETENT adds drag. Moving the lever to OFF during autobrake rollout disarms braking and illuminates AUTO BRAKE DISARM. Selecting autobrake OFF clears the lamp.
+- **Engine start switches**: click to toggle CONT/FLT, drag/swipe or scroll through all four positions, or use arrow keys. Selecting GRD runs the starter sound and springs back to OFF.
+- **MCP**: click mode switches to engage, arm, or deselect per FCOM logic (see below); drag/swipe or scroll the four selectors to set speed, heading, altitude and V/S. The V/S thumbwheel steps by 50 fpm below 1,000 fpm magnitude and by 100 fpm beyond that boundary. A/T ARM is a separate switch.
+- **Switches and buttons**: click landing lights, A/T ARM, NAV XFER, and transponder modes; landing lights and A/T ARM also respond to drag/swipe/scroll (right/up turns on, left/down turns off).
 
 ## Instrument displays
 
 The captain’s PFD sits beside a shared inboard display with navigation and engine indications. Tap any of the three panes or focus it and press Enter to enlarge it live. Tap again or press Escape to return. Zoom leaves the simulation running.
 
 - **PFD** shows active and armed modes, flight director bars, attitude, airspeed and altitude tapes, speed limits, VREF, green current/next flap maneuver-speed ticks right of the IAS tape (fixed-weight FCOM approximation), vertical speed, radio altitude, ILS or VNAV deviations and selected heading. The F/D switch hides the command bars independently of CMD.
-- **MINS** starts blank. Select RADIO for height above the simulated terrain or BARO for indicated altitude with the current altimeter setting. Turn the knob to adjust in 10 ft steps. The green reference turns amber below the setting. Push to acknowledge an alert or restore the illustrative default (200 ft RADIO or 1,000 ft BARO). These values are examples, not published approach minima.
+- **MINS** starts blank. Select RADIO for height above the simulated terrain or BARO for indicated altitude with the current altimeter setting. Turn or drag the knob to adjust: initial drag motion is fine (1 ft/px for 30 px), then accelerates for long motion (~150 px moves ~750 ft); normal wheel is coarse, Alt+wheel moves 1 ft, and arrow keys move 10 ft. The green reference turns amber below the setting. Push to acknowledge an alert or restore the illustrative default (200 ft RADIO or 1,000 ft BARO). These values are examples, not published approach minima.
 - **MAP** is track-up with a projected route, active waypoint, wind, heading bug and range rings. Turn RANGE to select 5–640 NM. The bright green smooth range arc predicts where the aircraft will reach the selected MCP altitude from the captain indicated altitude and actual V/S, in any closing flight mode while the target is ahead and within range. On RNP MAP the lower-right corner shows `RNP 0.3`.
 - **EFIS APP** displays a heading-up ILS course, raw deviations, station and distance. It changes only the display. **MCP APP** arms capture. Transferring 109.75 to the active receiver makes the raw signal visible. The trainer checks the selected runway course before allowing ILS capture. LOC suppresses G/S. RNP uses GNSS distance to threshold and does not use APP/localizer capture.
 - **Engine indications** include N1, EGT, N2, fuel flow, oil data, vibration, flap position and fuel quantity. The green N1 limit and white actual N1 have different functions. The limit uses an approximate schedule, including a 95% G/A reference after G/S capture. The actual N1 follows the energy model.
@@ -150,7 +152,10 @@ including CFM56 engine audio as an approximation for the MAX. Engine pitch and
 volume follow N1. Airflow changes with airspeed, gear, flaps and speed brakes.
 Touchdown intensity follows sink rate. Wheel rumble and reverse thrust change
 throughout rollout. Quieter switches, motors and checklist chimes leave room
-for alerts and the spoken minimums callout.
+for alerts and the spoken minimums callout. Mode 6 callouts cover the 2,500 ft
+through 10 ft heights (hard-500 option), plus APPROACHING MINIMUMS and MINIMUMS
+on descending gear-down crossings in both RADIO and BARO minimums modes; each
+callout is latched once per approach and minimums calls have priority.
 
 The hosted trainer mixes the recordings in Web Audio. Opening `index.html`
 directly uses native HTML audio for offline playback. Mute, pause or hide
@@ -175,6 +180,8 @@ the tab to silence the trainer. See the
 - `tests/energy-layout.cjs` — compact console, pause and energy regression checks
 - `tests/short-final.cjs` — deterministic short-final, pause, stop, reset, single-channel and unsafe-touchdown checks
 - `tests/audio.cjs` — audio unlock, mix, mute, pause, visibility and file/hosted playback checks
+- `tests/callouts.cjs` — Mode 6 callout playback, triggers, priority, reset, pause/mute and file/hosted checks
+- `tests/gestures.cjs` — minimums progressive drag/wheel precision, horizontal gestures across cockpit controls, touch safeguards and guided-mode checks
 - `tests/weather-visibility.cjs` — visibility/cloud-base rendering progression and randomized weather bounds
 - `docs/ENERGY_MODEL.md` — drag/thrust calibration equations, coefficients and FCOM/FCTM sources
 - `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots

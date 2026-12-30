@@ -8,7 +8,15 @@ catch { ({ chromium } = require(require('os').homedir() + '/.npm-global/lib/node
 
 // Observe actual samples reaching the speakers, even in headless Chromium.
 function monitor() {
-  const meter = window.meter = { analysers: [], media: new Set(), decoded: 0, loops: 0, effects: 0 };
+  const meter = window.meter = { analysers: [], media: new Set(), fetched: new Set(), decoded: 0, loops: 0, effects: 0 };
+  const origFetch = window.fetch;
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : input && input.url;
+    if (url && /\.(?:mp3|wav)(?:$|[?#])/i.test(url)) {
+      try { meter.fetched.add(new URL(url, location.href).pathname); } catch (err) {}
+    }
+    return origFetch.call(window, input, init);
+  };
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (...args) {
     if (this.loop) meter.loops++;
@@ -71,7 +79,12 @@ async function check(browser, url, local) {
   const wait = fn => page.waitForFunction(fn, null, { timeout: 12000 });
   await wait(audible);
   if (!local) {
-    await wait(() => meter.decoded === 19);
+    // Every audio asset the app actually fetched must decode, without hard-coding
+    // the manifest size as callout samples are added or removed.
+    await wait(() => meter.fetched.size > 0 && meter.decoded >= meter.fetched.size);
+    const loaded = await page.evaluate(() => ({ fetched: meter.fetched.size, decoded: meter.decoded }));
+    assert.ok(loaded.fetched >= 19, 'audio manifest did not load');
+    assert.equal(loaded.decoded, loaded.fetched, 'not all audio assets decoded');
     const levels = await page.evaluate(async () => {
       const samples = [];
       for (let i = 0; i < 50; i++) {

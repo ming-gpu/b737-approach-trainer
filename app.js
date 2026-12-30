@@ -119,7 +119,18 @@
     return acc;
   }, [0]);
   const FLAP_TRAVEL_TOTAL = FLAP_TRAVEL_STOPS[FLAP_TRAVEL_STOPS.length - 1];
-  const AB_POSITIONS = ['OFF', '1', '2', '3', 'MAX', 'RTO'];
+  // Single MAX autobrake detent mapping: clockwise order for scroll/keyboard,
+  // pointer rotation and printed label placement (angles from north).
+  const AB_DETENTS = [
+    { pos: 'RTO', angle: -135 },
+    { pos: 'OFF', angle: -90 },
+    { pos: '1', angle: -45 },
+    { pos: '2', angle: 0 },
+    { pos: '3', angle: 45 },
+    { pos: 'MAX', angle: 90 }
+  ];
+  const AB_POSITIONS = AB_DETENTS.map((d) => d.pos);
+  const AB_CYCLE = AB_POSITIONS.filter((p) => p !== 'RTO');
   const START_POSITIONS = ['GRD', 'OFF', 'CONT', 'FLT'];
   const SB_POSITIONS = ['OFF', 'ARMED', 'FLT'];
   const XPDR_POSITIONS = ['STBY', 'ALT', 'TA', 'TA/RA'];
@@ -463,7 +474,7 @@
     'eng1Gauge', 'eng2Gauge', 'egt1Gauge', 'egt2Gauge', 'n2_1Gauge', 'n2_2Gauge',
     'egt1', 'egt2', 'n2_1', 'n2_2', 'ff1', 'ff2', 'duFlaps', 'duFlapGate',
     'gearHandle', 'gearLightNose', 'gearLightLeft', 'gearLightRight', 'gearStatus',
-    'abKnob', 'abLabels', 'abDisplay', 'abLamp', 'abNote',
+    'abKnob', 'abLabels', 'abTicks', 'abDisplay', 'abLamp', 'abNote',
     'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroCaptKnob',
     'navPanel', 'navPanelMode', 'navRnpStatus', 'navRnpValue', 'navGpsUpdate',
     'navActive', 'navStandby', 'navXfer', 'navCrsReadout', 'navCrsKnob',
@@ -502,6 +513,24 @@
     flaps: 'flaps.mp3',
     reverser: 'reverser.mp3'
   };
+  // Mode 6 hard-500 callout schedule. Each clip is a one-shot sample keyed by
+  // its RA crossing, descending only, and is latched once per approach.
+  const RADIO_ALT_CALLOUTS = [
+    { ft: 2500, name: 'altitude2500', file: 'altitude-2500.mp3' },
+    { ft: 1000, name: 'altitude1000', file: 'altitude-1000.mp3' },
+    { ft: 500, name: 'altitude500', file: 'altitude-500.mp3' },
+    { ft: 400, name: 'altitude400', file: 'altitude-400.mp3' },
+    { ft: 300, name: 'altitude300', file: 'altitude-300.mp3' },
+    { ft: 200, name: 'altitude200', file: 'altitude-200.mp3' },
+    { ft: 100, name: 'altitude100', file: 'altitude-100.mp3' },
+    { ft: 50, name: 'altitude50', file: 'altitude-50.mp3' },
+    { ft: 40, name: 'altitude40', file: 'altitude-40.mp3' },
+    { ft: 30, name: 'altitude30', file: 'altitude-30.mp3' },
+    { ft: 20, name: 'altitude20', file: 'altitude-20.mp3' },
+    { ft: 10, name: 'altitude10', file: 'altitude-10.mp3' }
+  ];
+  const RADIO_ALT_CALLOUT_NAMES = RADIO_ALT_CALLOUTS.map((c) => c.name);
+  const RADIO_CALL_NAMES = RADIO_ALT_CALLOUT_NAMES.concat(['approachingMinimums', 'minimums']);
   // Match perceived levels, not peaks. The gear lock is 13 LU louder than
   // the spoken minimums clip before mixing. Leave room for concurrent cues.
   const SOUND_GAINS = {
@@ -509,7 +538,8 @@
     flaps: 0.20, reverser: 0.32, gearMotor: 0.20,
     click: 0.52, toggle: 0.36, lever: 0.32, starter: 0.12, gearLock: 0.12,
     flapStop: 0.06, chimeComplete: 0.13, warning: 0.14,
-    apDisconnect: 0.21, altAlert: 0.23, minimums: 0.78, touchdown: 0.32
+    apDisconnect: 0.21, altAlert: 0.23, minimums: 0.78, touchdown: 0.32,
+    approachingMinimums: 0.78
   };
   const SOUND_SAMPLES = {
     click: { file: 'click.wav', limit: 5 },
@@ -523,8 +553,13 @@
     apDisconnect: { file: 'ap-disconnect.mp3', limit: 2 },
     altAlert: { file: 'alt-alert.mp3', limit: 2 },
     minimums: { file: 'minimums.mp3', limit: 2 },
+    approachingMinimums: { file: 'approaching-minimums.mp3', limit: 1 },
     touchdown: { file: 'touchdown.mp3', limit: 2 }
   };
+  RADIO_ALT_CALLOUTS.forEach((c) => {
+    SOUND_GAINS[c.name] = SOUND_GAINS.minimums;
+    SOUND_SAMPLES[c.name] = { file: c.file, limit: 1 };
+  });
   const SOUND_LOOP_FILES = {};
   Object.keys(SOUND_LOOPS).forEach((name) => { SOUND_LOOP_FILES[SOUND_LOOPS[name]] = name; });
   const SOUND_FILES = Array.from(new Set(Object.values(SOUND_LOOPS).concat(
@@ -964,6 +999,31 @@
       });
     },
 
+    stopSample(name) {
+      if (this._voices) {
+        this._voices.filter((v) => v.tag === name).forEach((v) => this._stopVoice(v, true));
+      }
+      const pool = this._htmlPools && this._htmlPools[name];
+      if (pool) pool.forEach((a) => {
+        try {
+          if (!a.paused) a.pause();
+          if (a.currentTime !== 0) a.currentTime = 0;
+          if (a.volume !== 0) a.volume = 0;
+        } catch (err) {}
+      });
+    },
+
+    stopRadioCallouts() {
+      RADIO_CALL_NAMES.forEach((name) => this.stopSample(name));
+      if (this._lastPlay) RADIO_CALL_NAMES.forEach((name) => { delete this._lastPlay[name]; });
+    },
+
+    isSampleActive(name) {
+      if (this._voices && this._voices.some((v) => v.tag === name && !v.stopped)) return true;
+      const pool = this._htmlPools && this._htmlPools[name];
+      return !!(pool && pool.some((a) => !a.paused && !a.ended));
+    },
+
     _trackSynth(src) {
       if (!this._synth) this._synth = new Set();
       this._synth.add(src);
@@ -1017,8 +1077,8 @@
       const now = soundNow();
       if (!this._lastPlay) this._lastPlay = {};
       const last = this._lastPlay[name];
-      const minGap = Math.max(30, SOUND_COOLDOWNS[name] || 0);
-      if (last != null && now - last < minGap) return true;
+      const minGap = opts && opts.cooldown === false ? 0 : Math.max(30, SOUND_COOLDOWNS[name] || 0);
+      if (minGap > 0 && last != null && now - last < minGap) return true;
       this._lastPlay[name] = now;
       this.ensure();
       const gain = clamp(Number(opts && opts.gain != null ? opts.gain : SOUND_GAINS[name]) || 0, 0, 1);
@@ -1030,6 +1090,13 @@
         return played;
       }
       return this._playHtmlSample(name, gain, rate);
+    },
+
+    playRadioCallout(name) {
+      if (this.muted || this._paused || !this._visible) return false;
+      if (!Object.prototype.hasOwnProperty.call(SOUND_SAMPLES, name) ||
+          RADIO_CALL_NAMES.indexOf(name) === -1) return false;
+      return this.playSample(name, { cooldown: false });
     },
 
     _stopHtmlSamples() {
@@ -1678,11 +1745,18 @@
     dom.duFlapGate.innerHTML = gate;
     dom.duFlapPtr = document.getElementById('duFlapPtr');
 
-    // Autobrake selector labels
-    dom.abLabels.innerHTML = AB_POSITIONS.map((pos, i) => {
-      const a = (i * 60 * Math.PI) / 180;
-      const x = 54 + Math.sin(a) * 43, y = 60 - Math.cos(a) * 43;
-      return `<button type="button" class="ab-pos${pos === 'RTO' ? ' rto' : ''}" data-ab="${pos}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" title="Select autobrake ${pos}">${pos}</button>`;
+    // Autobrake selector: detent ticks, labels and knob rotation all derive
+    // from AB_DETENTS. Positions are percentages of the 180x140 face artwork
+    // so the whole selector scales cleanly with the P2 panel.
+    const abTickLines = AB_DETENTS.map(({ angle }) => {
+      const a = (angle * Math.PI) / 180, s = Math.sin(a), c = Math.cos(a);
+      return `<line x1="${(90 + s * 36.5).toFixed(2)}" y1="${(74 - c * 36.5).toFixed(2)}" x2="${(90 + s * 43.5).toFixed(2)}" y2="${(74 - c * 43.5).toFixed(2)}"/>`;
+    }).join('');
+    dom.abTicks.innerHTML = `<g stroke="rgba(0,0,0,.62)" stroke-width="2.2" stroke-linecap="round" transform="translate(0 .8)">${abTickLines}</g><g stroke="#f0ebdf" stroke-width="2" stroke-linecap="round">${abTickLines}</g>`;
+    dom.abLabels.innerHTML = AB_DETENTS.map(({ pos, angle }) => {
+      const a = (angle * Math.PI) / 180;
+      const x = 90 + Math.sin(a) * 56, y = 74 - Math.cos(a) * 56;
+      return `<button type="button" class="ab-pos${pos === 'RTO' ? ' rto' : ''}" data-ab="${pos}" style="left:${((x / 180) * 100).toFixed(2)}%;top:${((y / 140) * 100).toFixed(2)}%" title="Select autobrake ${pos}">${pos}</button>`;
     }).join('');
 
     // Transponder mode labels
@@ -1761,7 +1835,6 @@
 
   function updateMinsState() {
     const e = state.efis;
-    const wasAlert = e.minsAlert;
     if (!e.minsActive || sim.phase !== 'air') {
       e.minsAlert = false;
       if (sim.phase !== 'air') e.minsAck = false;
@@ -1770,7 +1843,6 @@
     const below = currentMinimumValue() < selectedMinimum();
     if (!below && e.minsAck && currentMinimumValue() > selectedMinimum() + 20) e.minsAck = false;
     e.minsAlert = below && !e.minsAck;
-    if (!wasAlert && e.minsAlert && e.minsMode === 'RADIO') sound.minimums();
   }
 
   function roundRaDisplay(raFt) {
@@ -2561,6 +2633,122 @@
     return RUNWAY.raFt(sim.alt, sim.x, sim.y);
   }
 
+  // Mode 6 advisory callouts (Honeywell MK V/VII guide pp. 21-22; 737 MAX FCOM
+  // 15.20.30-32). The 500 ft callout is the hard-500 option, so it is always
+  // emitted on a descending crossing regardless of approach or glidepath.
+  // Each callout is latched once per approach; DH/MDA callouts need gear down
+  // and have priority over overlapping altitude callouts.
+  const radioCallouts = {
+    seen: new Set(),
+    prevRa: null,
+    prevBaro: null,
+    prevT: null,
+    primed: false,
+
+    anchor() {
+      if (sim.phase === 'air' && !sim.onGround) {
+        this.prevRa = runwayRa();
+        this.prevBaro = indicatedAltFt();
+        this.prevT = sim.t;
+        this.primed = true;
+      } else {
+        this.prevRa = this.prevBaro = this.prevT = null;
+        this.primed = false;
+      }
+    },
+
+    resetApproach() {
+      sound.stopRadioCallouts();
+      this.seen.clear();
+      this.anchor();
+    },
+
+    reanchorMins() {
+      if (sim.phase === 'air' && !sim.onGround) {
+        this.prevRa = runwayRa();
+        this.prevBaro = indicatedAltFt();
+        this.prevT = sim.t;
+        this.primed = true;
+      }
+    },
+
+    goAround() {
+      sound.stopRadioCallouts();
+      this.prevRa = this.prevBaro = this.prevT = null;
+      this.primed = false;
+    },
+
+    update() {
+      if (sim.phase !== 'air' || sim.onGround || sim.missed) return;
+      const ra = runwayRa();
+      const baro = indicatedAltFt();
+      if (!this.primed || this.prevRa == null || this.prevBaro == null) {
+        this.prevRa = ra;
+        this.prevBaro = baro;
+        this.prevT = sim.t;
+        this.primed = true;
+        return;
+      }
+      const dt = sim.t - this.prevT;
+      const maxStep = Math.max(12, (Math.abs(Number(sim.vs) || 0) * dt / 60) * 2 + 6);
+      if (!(dt > 0) || dt > 0.5 || Math.abs(ra - this.prevRa) > maxStep ||
+          Math.abs(baro - this.prevBaro) > maxStep) {
+        // Reset, scenario swap, scrub or another state jump: re-anchor silently.
+        this.prevRa = ra;
+        this.prevBaro = baro;
+        this.prevT = sim.t;
+        return;
+      }
+      const prevRa = this.prevRa;
+      const prevBaro = this.prevBaro;
+      this.prevRa = ra;
+      this.prevBaro = baro;
+      this.prevT = sim.t;
+      if (!(sim.vs < 0)) return;
+
+      const e = state.efis;
+      const minsEligible = e.minsActive && CHECKS.gear(state);
+      const radio = e.minsMode === 'RADIO';
+      const refPrev = radio ? prevRa : prevBaro;
+      const refNow = radio ? ra : baro;
+      const minsLevel = selectedMinimum();
+      const approachingLevel = minsLevel + 80;
+      const crossedMin = [];
+      if (minsEligible && refNow < refPrev) {
+        if (!this.seen.has('approachingMinimums') &&
+            refPrev > approachingLevel && refNow <= approachingLevel) {
+          crossedMin.push('approachingMinimums');
+        }
+        if (!this.seen.has('minimums') && refPrev > minsLevel && refNow <= minsLevel) {
+          crossedMin.push('minimums');
+        }
+      }
+      const crossedAlt = [];
+      if (ra < prevRa) {
+        for (const c of RADIO_ALT_CALLOUTS) {
+          if (!this.seen.has(c.name) && prevRa > c.ft && ra <= c.ft) crossedAlt.push(c);
+        }
+      }
+      if (!crossedMin.length && !crossedAlt.length) return;
+      crossedAlt.forEach((c) => this.seen.add(c.name));
+      crossedMin.forEach((name) => this.seen.add(name));
+      if (crossedMin.length) {
+        // MINIMUMS outranks APPROACHING MINIMUMS if both are crossed in one step.
+        const pick = crossedMin.includes('minimums') ? 'minimums' : 'approachingMinimums';
+        sound.stopRadioCallouts();
+        if (pick === 'minimums') sound.minimums();
+        else sound.playRadioCallout(pick);
+        return;
+      }
+      if (sound.isSampleActive('minimums') || sound.isSampleActive('approachingMinimums')) return;
+      // A fast step can cross more than one height; call the lowest, matching the
+      // current aircraft height, and keep all crossed heights latched.
+      const pick = crossedAlt[crossedAlt.length - 1];
+      sound.stopRadioCallouts();
+      sound.playRadioCallout(pick.name);
+    }
+  };
+
   function isDualCmd(md = state.mcp.modes) {
     return !!(md.cmdA && md.cmdB && !md.cws);
   }
@@ -2914,6 +3102,7 @@
 
   function handleTouchdown(trk) {
     if (sim.phase !== 'air') return;
+    sound.stopRadioCallouts();
     const md = state.mcp.modes;
     const surface = RUNWAY.surfaceElevFt(trk.alongNm);
     sim.alt = surface;
@@ -3341,12 +3530,13 @@
   }
 
   function renderAutoBrake() {
-    const pos = state.autobrake, idx = AB_POSITIONS.indexOf(pos);
+    const pos = state.autobrake, idx = Math.max(0, AB_POSITIONS.indexOf(pos));
+    const detent = AB_DETENTS[idx] || AB_DETENTS[1];
     dom.abDisplay.textContent = pos;
     dom.abDisplay.classList.toggle('armed', pos !== 'OFF' && !state.brakeDisarmed);
     dom.abLamp.classList.toggle('on', state.brakeDisarmed);
     dom.abNote.textContent = state.brakeDisarmed ? 'Disarmed · select OFF' : pos === 'OFF' ? 'Selector OFF' : pos === 'MAX' ? 'Max deceleration · pull-out' : `Decel rate ${pos} · armed`;
-    dom.abKnob.style.setProperty('--rot', (idx * 60).toFixed(1) + 'deg');
+    dom.abKnob.style.setProperty('--rot', detent.angle.toFixed(1) + 'deg');
     dom.abKnob.setAttribute('aria-valuenow', String(idx));
     dom.abKnob.setAttribute('aria-valuetext', pos === 'OFF' ? 'Off' : pos === 'RTO' ? 'RTO' : `Autobrake ${pos}`);
     $$('.ab-pos', dom.abLabels).forEach((b) => b.classList.toggle('active', b.dataset.ab === pos));
@@ -3425,6 +3615,7 @@
     e.minsMode = mode;
     e.minsActive = true;
     e.minsAck = false;
+    radioCallouts.reanchorMins();
     updateMinsState();
     sound.click();
     handleChange();
@@ -3433,10 +3624,11 @@
   function setMinsValue(value) {
     const e = state.efis;
     const max = e.minsMode === 'RADIO' ? 1000 : 14000;
-    const v = clamp(Math.round(value / 10) * 10, 0, max);
+    const v = clamp(Math.round(value), 0, max);
     if (e.minsMode === 'RADIO') e.minsRadio = v; else e.minsBaro = v;
     e.minsActive = true;
     e.minsAck = false;
+    radioCallouts.reanchorMins();
     updateMinsState();
     handleChange();
   }
@@ -3451,6 +3643,7 @@
       if (e.minsMode === 'RADIO') e.minsRadio = 200;
       else e.minsBaro = 1000;
     }
+    radioCallouts.reanchorMins();
     updateMinsState();
     sound.click();
     handleChange();
@@ -3526,7 +3719,6 @@
      Shared UI helpers + guided timer
      ------------------------------------------------------------------------ */
   let gearDrag = null, sbDrag = null, flapDrag = null;
-  let suppressClick = { gear: 0, sb: 0, flap: 0, start: 0 };
   const startTimers = { eng1: null, eng2: null };
 
   function toast(html, kind = 'ok', ms = 3200) {
@@ -4207,6 +4399,7 @@
     Object.assign(sim, deepCopy(snapshot));
     sim.lastFrame = 0;
     sim.lastDisplay = 0;
+    radioCallouts.resetApproach();
   }
 
   function enterFreePlay() {
@@ -4372,6 +4565,7 @@
     updateRouteProgress();
     updateVnavPath();
     updateAltitudeAlert();
+    radioCallouts.resetApproach();
     syncModeButtons();
     renderSoundBtn();
     renderPauseBtn();
@@ -4478,6 +4672,7 @@
       // the approach checklist starts with the transponder item already verified.
       guided.done.transponder = true;
     }
+    radioCallouts.resetApproach();
     syncModeButtons();
     renderSoundBtn();
     renderPauseBtn();
@@ -4799,6 +4994,7 @@
     sim.missed = true;
     sim.missedNav = { leg: 1, laps: 0 };
     sim.visualAssist = sim.flareUsed = sim.baroFinal = sim.shortFinalMode = false;
+    radioCallouts.goAround();
     clearToasts();
     sim.missedStart = sim.t;
     sim.lowestMissedAlt = sim.alt;
@@ -4956,8 +5152,53 @@
   /* ------------------------------------------------------------------------
      Knob / slider binding
      ------------------------------------------------------------------------ */
+  const CLICK_SUPPRESS_MS = 650;
+  const suppressedClicks = new WeakMap();
+
+  function protectControl(el) {
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('selectstart', (e) => e.preventDefault());
+    // A fresh pointer or keyboard interaction is a real click, not the
+    // synthetic click some browsers dispatch after a drag gesture.
+    el.addEventListener('pointerdown', () => suppressedClicks.delete(el), true);
+    el.addEventListener('keydown', () => suppressedClicks.delete(el), true);
+  }
+
+  function suppressControlClick(el) {
+    suppressedClicks.set(el, performance.now() + CLICK_SUPPRESS_MS);
+  }
+
+  function consumeSuppressedClick(el) {
+    const until = suppressedClicks.get(el);
+    if (!until) return false;
+    if (performance.now() < until) return true;
+    suppressedClicks.delete(el);
+    return false;
+  }
+
+  // Resolve a wheel event to one axis. This prevents a diagonal trackpad
+  // event from applying both a horizontal and a vertical step.
+  function pickWheelAxis(e) {
+    const ax = Math.abs(e.deltaX), ay = Math.abs(e.deltaY);
+    if (!ax && !ay) return null;
+    if (ax > ay) return { axis: 'x', delta: e.deltaX };
+    if (ay > ax) return { axis: 'y', delta: e.deltaY };
+    return { axis: 'x', delta: e.deltaX };
+  }
+
+  // EFIS minimums: fine 1 ft/px for the first 30 px, then a progressive
+  // long-motion gain so ~150 px travels ~750 ft for practical phone use.
+  const MINS_DRAG_FINE_PX = 30;
+  const MINS_DRAG_COARSE_GAIN = 6;
+  function minsDragCurve(distance) {
+    const d = Math.abs(distance);
+    if (d <= MINS_DRAG_FINE_PX) return distance;
+    return Math.sign(distance) * (MINS_DRAG_FINE_PX + (d - MINS_DRAG_FINE_PX) * MINS_DRAG_COARSE_GAIN);
+  }
+
   function bindKnob(el, opts) {
     const step = opts.step || 1;
+    const keyStep = opts.keyStep || step;
     const norm = (v) => {
       let x = Math.round(v / step) * step;
       if (opts.wrap) x = mod(x, opts.wrap);
@@ -4965,27 +5206,35 @@
       return x;
     };
     let drag = null;
-    const applyDelta = (dir, mult = 1) => {
+    const applyDelta = (dir, mult = 1, baseStep = keyStep) => {
       const cur = opts.get();
-      const st = typeof opts.stepFor === 'function' ? opts.stepFor(cur, dir) : step;
+      const st = typeof opts.stepFor === 'function' ? opts.stepFor(cur, dir) : baseStep;
       const next = norm(cur + dir * st * mult);
       if (next !== cur) opts.apply(next);
     };
 
+    protectControl(el);
     el.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (e.isPrimary === false) return;
       e.preventDefault();
       try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
-      drag = { id: e.pointerId, y: e.clientY, start: opts.get(), moved: false };
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: opts.get(), axis: null, moved: false };
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     });
     el.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const dy = drag.y - e.clientY;
-      if (!drag.moved && Math.abs(dy) > 3) drag.moved = true;
-      if (!drag.moved) return;
-      const next = norm(drag.start + dy * opts.sensitivity);
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.axis) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) <= 3) return;
+        drag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+        drag.moved = true;
+      }
+      // Horizontal right and vertical up both increase the value. Lock the
+      // axis for the whole gesture so diagonal movement cannot double-step.
+      const along = drag.axis === 'x' ? dx : -dy;
+      const movedValue = opts.dragCurve ? opts.dragCurve(along) : along * opts.sensitivity;
+      const next = norm(drag.start + movedValue);
       if (next !== opts.get()) opts.apply(next);
     });
     const finish = (e) => {
@@ -4998,9 +5247,33 @@
     el.addEventListener('pointerup', finish);
     el.addEventListener('pointercancel', () => { drag = null; });
     el.addEventListener('wheel', (e) => {
+      const picked = pickWheelAxis(e);
+      if (!picked) return;
       e.preventDefault();
-      const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
-      if (dir) applyDelta(dir, e.shiftKey ? 5 : 1);
+      if (opts.wheelMagnitude) {
+        const raw = picked.axis === 'x' ? picked.delta : -picked.delta;
+        const dir = raw < 0 ? -1 : raw > 0 ? 1 : 0;
+        if (!dir) return;
+        // Alt+wheel is always a 1 ft fine adjustment. Normal wheel is coarse:
+        // a conventional mouse notch (100 px) moves 100 ft, with a 10 ft floor
+        // so small trackpad events remain visibly coarse.
+        if (e.altKey) {
+          const next = norm(opts.get() + dir);
+          if (next !== opts.get()) opts.apply(next);
+          return;
+        }
+        let mag = Math.abs(raw);
+        if (e.deltaMode === 1) mag *= 16;
+        else if (e.deltaMode === 2) mag *= 400;
+        const amount = Math.max(10, Math.round(mag)) * (e.shiftKey ? 5 : 1);
+        const next = norm(opts.get() + dir * amount);
+        if (next !== opts.get()) opts.apply(next);
+        return;
+      }
+      const dir = picked.axis === 'x'
+        ? (picked.delta > 0 ? 1 : picked.delta < 0 ? -1 : 0)
+        : (picked.delta < 0 ? 1 : picked.delta > 0 ? -1 : 0);
+      if (dir) applyDelta(dir, e.shiftKey ? 5 : 1, step);
     }, { passive: false });
     el.addEventListener('keydown', (e) => {
       let handled = true;
@@ -5676,7 +5949,11 @@
       get: () => Math.max(0, AB_POSITIONS.indexOf(state.autobrake)),
       apply: (idx) => setAutobrake(AB_POSITIONS[clamp(idx, 0, AB_POSITIONS.length - 1)]),
       step: 1, sensitivity: 1 / 34, min: 0, max: AB_POSITIONS.length - 1,
-      onClick: (idx) => setAutobrake(AB_POSITIONS[(idx + 1) % AB_POSITIONS.length])
+      onClick: (idx) => {
+        // Cycle armable detents only: MAX wraps to OFF instead of stalling on RTO.
+        const cur = AB_CYCLE.indexOf(AB_POSITIONS[idx]);
+        setAutobrake(AB_CYCLE[(cur + 1) % AB_CYCLE.length]);
+      }
     });
     bindKnob(dom.xpdrKnob, {
       get: () => Math.max(0, XPDR_POSITIONS.indexOf(state.transponder)),
@@ -5687,7 +5964,8 @@
     bindKnob(dom.minsKnob, {
       get: () => selectedMinimum(),
       apply: (v) => setMinsValue(v),
-      step: 10, sensitivity: 1 / 8, min: 0, max: 14000,
+      step: 1, keyStep: 10, dragCurve: minsDragCurve, min: 0, max: 14000,
+      wheelMagnitude: true,
       onClick: () => pushMinsKnob()
     });
     bindKnob(dom.rangeKnob, {
@@ -5698,33 +5976,82 @@
     });
   }
 
+  function bindBinarySwitch(el, opts) {
+    protectControl(el);
+    let drag = null;
+    const apply = (axis, delta) => {
+      if (!delta) return;
+      const value = axis === 'x' ? delta > 0 : delta < 0;
+      if (value !== opts.get()) opts.set(value);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.isPrimary === false) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, moved: false };
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.axis) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) <= 5) return;
+        drag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+        drag.moved = true;
+      }
+      apply(drag.axis, drag.axis === 'x' ? dx : dy);
+    });
+    const finish = (e) => {
+      if (!drag) return;
+      const moved = drag.moved;
+      drag = null;
+      try { el.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (moved) suppressControlClick(el);
+    };
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', () => { drag = null; });
+    el.addEventListener('wheel', (e) => {
+      const picked = pickWheelAxis(e);
+      if (!picked) return;
+      e.preventDefault();
+      apply(picked.axis, picked.delta);
+    }, { passive: false });
+  }
+
   function bindBasicControls() {
+    const toggleMcpAt = () => {
+      const m = state.mcp, md = m.modes;
+      m.at = !m.at;
+      if (!m.at) {
+        md.atMode = '';
+        sim.manualN1 = sim.n1;
+      } else if (md.pitchMode === 'MCP SPD') {
+        if (m.alt > sim.alt + 50) md.atMode = 'N1';
+        else if (m.alt < sim.alt - 50) md.atMode = 'RETARD';
+        else md.atMode = 'MCP SPD';
+      } else if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') {
+        md.atMode = 'FMC SPD';
+      } else if (md.pitchMode === 'V/S' || md.pitchMode === 'ALT HOLD' || md.pitchMode === 'ALT ACQ' || md.pitchMode === 'G/S') {
+        md.atMode = 'MCP SPD';
+      } else {
+        md.atMode = 'ARM';
+      }
+      sound.click();
+      renderMCP();
+      renderDisplays();
+    };
     dom.mcpPanel.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
       if (!btn) return;
       if (btn.id === 'mcpAt') {
-        const m = state.mcp, md = m.modes;
-        m.at = !m.at;
-        if (!m.at) {
-          md.atMode = '';
-          sim.manualN1 = sim.n1;
-        } else if (md.pitchMode === 'MCP SPD') {
-          if (m.alt > sim.alt + 50) md.atMode = 'N1';
-          else if (m.alt < sim.alt - 50) md.atMode = 'RETARD';
-          else md.atMode = 'MCP SPD';
-        } else if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') {
-          md.atMode = 'FMC SPD';
-        } else if (md.pitchMode === 'V/S' || md.pitchMode === 'ALT HOLD' || md.pitchMode === 'ALT ACQ' || md.pitchMode === 'G/S') {
-          md.atMode = 'MCP SPD';
-        } else {
-          md.atMode = 'ARM';
-        }
-        sound.click();
-        renderMCP();
-        renderDisplays();
+        if (consumeSuppressedClick(btn)) { e.preventDefault(); return; }
+        toggleMcpAt();
         return;
       }
       if (btn.dataset.mcp) pressMcpMode(btn.dataset.mcp);
+    });
+    bindBinarySwitch(dom.mcpAt, {
+      get: () => state.mcp.at,
+      set: (on) => { if (!!on !== state.mcp.at) toggleMcpAt(); }
     });
 
     dom.navXfer.addEventListener('click', pressXfer);
@@ -5732,23 +6059,34 @@
     $$('.start-switch').forEach((btn) => {
       const eng = btn.dataset.start;
       let drag = null;
+      protectControl(btn);
+      const stepStart = (dir) => {
+        const idx = Math.max(0, START_POSITIONS.indexOf(state.start[eng]));
+        const pos = START_POSITIONS[clamp(idx + dir, 0, START_POSITIONS.length - 1)];
+        if (pos !== state.start[eng]) setStartValue(eng, pos);
+      };
       btn.addEventListener('pointerdown', (e) => {
         if (e.button != null && e.button !== 0) return;
         if (e.isPrimary === false) return;
         const rail = btn.querySelector('.start-rail');
         const stepPx = (rail ? rail.getBoundingClientRect().height : 36) / (START_POSITIONS.length - 1);
         drag = {
-          id: e.pointerId, y: e.clientY, stepPx: Math.max(4, stepPx),
-          startIdx: Math.max(0, START_POSITIONS.indexOf(state.start[eng])), moved: false
+          id: e.pointerId, x: e.clientX, y: e.clientY, stepPx: Math.max(4, stepPx),
+          startIdx: Math.max(0, START_POSITIONS.indexOf(state.start[eng])), axis: null, moved: false
         };
         try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       });
       btn.addEventListener('pointermove', (e) => {
         if (!drag || e.pointerId !== drag.id) return;
-        const dy = drag.y - e.clientY;
-        if (!drag.moved && Math.abs(dy) > 5) drag.moved = true;
-        if (!drag.moved) return;
-        const idx = clamp(drag.startIdx - Math.round(dy / drag.stepPx), 0, START_POSITIONS.length - 1);
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.axis) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) <= 5) return;
+          drag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+          drag.moved = true;
+        }
+        // Native vertical motion is down = higher detent; horizontal is right = higher.
+        const along = drag.axis === 'x' ? dx : dy;
+        const idx = clamp(drag.startIdx + Math.round(along / drag.stepPx), 0, START_POSITIONS.length - 1);
         const pos = START_POSITIONS[idx];
         if (pos !== state.start[eng]) setStartValue(eng, pos);
       });
@@ -5757,12 +6095,12 @@
         const moved = drag.moved;
         drag = null;
         try { btn.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-        if (moved) suppressClick.start = performance.now() + 160;
+        if (moved) suppressControlClick(btn);
       };
       btn.addEventListener('pointerup', end);
       btn.addEventListener('pointercancel', () => { drag = null; });
-      btn.addEventListener('click', () => {
-        if (performance.now() < suppressClick.start) return;
+      btn.addEventListener('click', (e) => {
+        if (consumeSuppressedClick(btn)) { e.preventDefault(); return; }
         toggleStart(eng);
       });
       btn.addEventListener('keydown', (e) => {
@@ -5774,13 +6112,26 @@
         else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStart(eng); }
       });
       btn.addEventListener('wheel', (e) => {
+        const picked = pickWheelAxis(e);
+        if (!picked) return;
         e.preventDefault();
-        const idx = Math.max(0, START_POSITIONS.indexOf(state.start[eng]));
-        const dir = e.deltaY < 0 ? -1 : e.deltaY > 0 ? 1 : 0;
-        if (dir) setStartValue(eng, START_POSITIONS[clamp(idx + dir, 0, START_POSITIONS.length - 1)]);
+        // Native vertical wheel direction is down = higher detent; horizontal right = higher.
+        const dir = picked.delta > 0 ? 1 : picked.delta < 0 ? -1 : 0;
+        if (dir) stepStart(dir);
       }, { passive: false });
     });
-    $$('.light-switch').forEach((btn) => btn.addEventListener('click', () => toggleLight(btn.dataset.light)));
+
+    $$('.light-switch').forEach((btn) => {
+      const which = btn.dataset.light;
+      btn.addEventListener('click', (e) => {
+        if (consumeSuppressedClick(btn)) { e.preventDefault(); return; }
+        toggleLight(which);
+      });
+      bindBinarySwitch(btn, {
+        get: () => !!state.lights[which],
+        set: (on) => { if (!!on !== !!state.lights[which]) toggleLight(which); }
+      });
+    });
 
     dom.abLabels.addEventListener('click', (e) => {
       const btn = e.target.closest('.ab-pos');
@@ -5800,19 +6151,26 @@
      Event bindings: gear lever, speed brake, flap lever
      ------------------------------------------------------------------------ */
   function bindLevers() {
-    // Landing gear handle: click toggles; drag up/down sets target; correct control verifies in landing phase
+    // Landing gear handle: click toggles; drag down/right selects down, up/left selects up; correct control verifies in landing phase
+    protectControl(dom.gearHandle);
     dom.gearHandle.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (e.isPrimary === false) return;
-      gearDrag = { id: e.pointerId, y: e.clientY, moved: false };
+      gearDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, moved: false };
       try { dom.gearHandle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     });
     dom.gearHandle.addEventListener('pointermove', (e) => {
       if (!gearDrag || e.pointerId !== gearDrag.id) return;
-      const dy = e.clientY - gearDrag.y;
-      if (!gearDrag.moved && Math.abs(dy) > 8) { gearDrag.moved = true; renderGear(); }
-      if (!gearDrag.moved) return;
-      const target = dy > 0 ? 'down' : 'up';
+      const dx = e.clientX - gearDrag.x, dy = e.clientY - gearDrag.y;
+      if (!gearDrag.moved) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) <= 8) return;
+        gearDrag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+        gearDrag.moved = true;
+        renderGear();
+      }
+      // Native vertical direction is down = down; horizontal right = down.
+      const along = gearDrag.axis === 'x' ? dx : dy;
+      const target = along > 0 ? 'down' : 'up';
       if (state.gear.handle !== target) setGear(target);
     });
     const endGearDrag = (e) => {
@@ -5820,16 +6178,26 @@
       const moved = gearDrag.moved;
       gearDrag = null;
       try { dom.gearHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      if (moved) suppressClick.gear = performance.now() + 160;
+      if (moved) suppressControlClick(dom.gearHandle);
       renderGear();
     };
     dom.gearHandle.addEventListener('pointerup', endGearDrag);
     dom.gearHandle.addEventListener('pointercancel', () => { gearDrag = null; renderGear(); });
     dom.gearHandle.addEventListener('click', (e) => {
-      if (performance.now() < suppressClick.gear) { e.preventDefault(); return; }
+      if (consumeSuppressedClick(dom.gearHandle)) { e.preventDefault(); return; }
       if (canVerifyIntercept('gear')) { tryVerify('gear'); return; }
       setGear(state.gear.handle === 'down' ? 'up' : 'down');
     });
+    dom.gearHandle.addEventListener('wheel', (e) => {
+      const picked = pickWheelAxis(e);
+      if (!picked) return;
+      e.preventDefault();
+      // Right or down lowers the handle; left or up raises it.
+      const dir = picked.delta > 0 ? 1 : picked.delta < 0 ? -1 : 0;
+      if (!dir) return;
+      const target = dir > 0 ? 'down' : 'up';
+      if (state.gear.handle !== target) setGear(target);
+    }, { passive: false });
     dom.gearHandle.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown') { e.preventDefault(); setGear('down'); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setGear('up'); }
@@ -5842,22 +6210,34 @@
       [dom.sbArmedLabel, 'ARMED'],
       [dom.sbDownLabel, 'OFF']
     ];
+    protectControl(dom.sbHandle);
     dom.sbHandle.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (e.isPrimary === false) return;
       const rect = dom.sbHandle.getBoundingClientRect();
       sbDrag = {
-        id: e.pointerId, startY: e.clientY, grab: e.clientY - (rect.top + rect.height / 2),
-        moved: false
+        id: e.pointerId, x: e.clientX, startY: e.clientY, grab: e.clientY - (rect.top + rect.height / 2),
+        startIdx: Math.max(0, SB_POSITIONS.indexOf(state.speedbrake)), axis: null, moved: false
       };
       dom.sbHandle.classList.add('dragging');
       try { dom.sbHandle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     });
     dom.sbHandle.addEventListener('pointermove', (e) => {
       if (!sbDrag || e.pointerId !== sbDrag.id) return;
+      const dx = e.clientX - sbDrag.x;
       const dy = e.clientY - sbDrag.startY;
-      if (!sbDrag.moved && Math.abs(dy) > 5) sbDrag.moved = true;
-      if (!sbDrag.moved) return;
+      if (!sbDrag.axis) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) <= 5) return;
+        sbDrag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+        sbDrag.moved = true;
+      }
+      if (sbDrag.axis === 'x') {
+        const stepPx = Math.max(24, dom.sbHandle.getBoundingClientRect().height * 1.25 || 35);
+        const idx = clamp(sbDrag.startIdx + Math.round(dx / stepPx), 0, SB_POSITIONS.length - 1);
+        const pos = SB_POSITIONS[idx];
+        if (pos !== state.speedbrake) setSpeedbrake(pos);
+        return;
+      }
       // Match the lever centre to the nearest detent label. Rect-based, so it
       // also works when the mobile board is scaled to fit the viewport.
       const centre = e.clientY - sbDrag.grab;
@@ -5875,14 +6255,25 @@
       sbDrag = null;
       dom.sbHandle.classList.remove('dragging');
       try { dom.sbHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      if (moved) suppressClick.sb = performance.now() + 160;
+      if (moved) suppressControlClick(dom.sbHandle);
     };
     dom.sbHandle.addEventListener('pointerup', endSbDrag);
     dom.sbHandle.addEventListener('pointercancel', () => { sbDrag = null; dom.sbHandle.classList.remove('dragging'); });
-    dom.sbHandle.addEventListener('click', () => {
-      if (performance.now() < suppressClick.sb) return;
+    dom.sbHandle.addEventListener('click', (e) => {
+      if (consumeSuppressedClick(dom.sbHandle)) { e.preventDefault(); return; }
       toggleSpeedbrakeClick();
     });
+    dom.sbHandle.addEventListener('wheel', (e) => {
+      const picked = pickWheelAxis(e);
+      if (!picked) return;
+      e.preventDefault();
+      // Native vertical direction is down = higher detent; horizontal right = higher.
+      const dir = picked.delta > 0 ? 1 : picked.delta < 0 ? -1 : 0;
+      if (!dir) return;
+      const idx = Math.max(0, SB_POSITIONS.indexOf(state.speedbrake));
+      const pos = SB_POSITIONS[clamp(idx + dir, 0, SB_POSITIONS.length - 1)];
+      if (pos !== state.speedbrake) setSpeedbrake(pos);
+    }, { passive: false });
     dom.sbHandle.addEventListener('keydown', (e) => {
       const idx = Math.max(0, SB_POSITIONS.indexOf(state.speedbrake));
       if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); setSpeedbrake(SB_POSITIONS[clamp(idx - 1, 0, SB_POSITIONS.length - 1)]); }
@@ -5900,6 +6291,7 @@
 
     // Flap lever: drag along the gate. The nearest detent label decides the
     // setting, using live rects so it works at any scale or mobile layout.
+    protectControl(dom.flapHandle);
     dom.flapHandle.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (e.isPrimary === false) return;
@@ -5926,11 +6318,22 @@
       flapDrag = null;
       dom.flapHandle.classList.remove('dragging');
       try { dom.flapHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      if (d.moved) suppressClick.flap = performance.now() + 160;
-      else setFlaps(state.flaps, { click: true });
+      if (!d.moved) setFlaps(state.flaps, { click: true });
     };
     dom.flapHandle.addEventListener('pointerup', endFlapDrag);
     dom.flapHandle.addEventListener('pointercancel', () => { flapDrag = null; dom.flapHandle.classList.remove('dragging'); });
+    dom.flapHandle.addEventListener('wheel', (e) => {
+      const picked = pickWheelAxis(e);
+      if (!picked) return;
+      e.preventDefault();
+      // Native horizontal direction is right = higher; vertical wheel up also extends.
+      const dir = picked.axis === 'x'
+        ? (picked.delta > 0 ? 1 : picked.delta < 0 ? -1 : 0)
+        : (picked.delta < 0 ? 1 : picked.delta > 0 ? -1 : 0);
+      if (!dir) return;
+      const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
+      setFlaps(FLAP_VALUES[clamp(idx + dir, 0, FLAP_VALUES.length - 1)]);
+    }, { passive: false });
     dom.flapHandle.addEventListener('keydown', (e) => {
       const idx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
       const last = FLAP_VALUES.length - 1;
@@ -6151,6 +6554,7 @@
       tickFlaps(dt);
       tickFlight(dt);
       updateMinsState();
+      radioCallouts.update();
       checkDecisionPoint();
     }
     const flapMoving = Math.abs(state.flapPos - flapTravelFor(state.flaps)) > 1e-4;

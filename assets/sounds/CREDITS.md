@@ -31,6 +31,12 @@ by Gabriel Hernandez (YV3399) and contributors, distributed under the
 **GNU General Public License version 2.0** (see `LICENSE-GPL-2.0.txt`).
 Source: https://github.com/YV3399/737-800YV/tree/master/Sounds
 
+GPWS Mode 6 callout recordings are from the `Sounds/gpws` tree at commit
+`2bc7d18907d4b9037d6e2eb38df6e1ab6e217abe`
+(https://github.com/YV3399/737-800YV/tree/master/Sounds/gpws); leading/trailing
+silence was trimmed, levels were matched to the minimums recording, and the files
+were converted to mono 44.1 kHz MP3. Only the converted speech files are included.
+
 - `engine-low.mp3` — from `FL2070/cfm11a.wav` and `FL2070/cfm11b.wav`
 - `engine-high.mp3` — from `FL2070/cfm13a.wav` and `FL2070/cfm13b.wav`
 - `starter.mp3` — from `FL2070/abn1strt.wav`
@@ -44,7 +50,17 @@ Source: https://github.com/YV3399/737-800YV/tree/master/Sounds
 - `ap-disconnect.mp3` — from `Apdisco.wav`
 - `alt-alert.mp3` — from `altAlert.wav`
 - `minimums.mp3` — from `gpws/minimums.wav`
+- `approaching-minimums.mp3` — from `gpws/approaching-minimums.wav`
+- `altitude-2500.mp3`, `altitude-1000.mp3`, `altitude-500.mp3`,
+  `altitude-400.mp3`, `altitude-300.mp3`, `altitude-200.mp3`,
+  `altitude-100.mp3`, `altitude-50.mp3`, `altitude-40.mp3`,
+  `altitude-30.mp3`, `altitude-20.mp3`, `altitude-10.mp3` — from
+  `gpws/altitude-{2500,1000,500,400,300,200,100,50,40,30,20,10}.wav`
 - `reverser.mp3` — from `reverser.wav` (steady reverse-thrust section looped)
+
+The Mode 6 callout triggers follow the Honeywell MK V/MK VII EGPWS Pilot Guide
+(060-4241-000, pp. 21-22) and 737 MAX FCOM 15.20.30-32, with the 500 ft callout
+configured as the hard-500 option.
 
 These audio files are not affiliated with or endorsed by The Boeing Company or any
 airline. They are used here as an unofficial familiarisation aid only.

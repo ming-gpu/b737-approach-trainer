@@ -478,84 +478,107 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .panel-title span { color: #7d8d9d; font-weight: 600; margin-left: 4px; letter-spacing: .09em; }
 
-/* Landing gear panel (P2) */
-.gear-panel { left: 12px; top: 26px; width: 400px; height: 128px; }
-.gear-mark {
-  position: absolute; left: 100px; z-index: 3; pointer-events: none;
-  font: 600 6.4px var(--cond); letter-spacing: .12em; color: #7f8f9f;
+/* Landing gear panel (P2): MAX silver paddle lever in black slot, triangular
+   rectangular NOSE/LEFT/RIGHT annunciators (dark up, green down, red transit).
+   Internal geometry uses container units so the same artwork scales across
+   phone, tablet and desktop P2 layouts. */
+.gear-panel { left: 12px; top: 26px; width: 400px; height: 128px; container-type: size; }
+.ab-panel { left: 12px; top: 162px; width: 210px; height: 224px; container-type: size; }
+
+.ctrl-panel.gear-panel, .ctrl-panel.ab-panel {
+  border-color: #59626a;
+  background:
+    radial-gradient(125% 95% at 50% 0%, rgba(255, 255, 255, .12), transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .015) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, #3a4148 0%, #2a3036 46%, #1a1f24 100%);
+  box-shadow: 0 5px 10px rgba(0, 0, 0, .58), inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -2px 3px rgba(0, 0, 0, .46), 0 0 0 2px #090b0d;
 }
-.gear-mark.up { top: 37px; }
-.gear-mark.dn { top: 86px; }
-.gear-slot {
-  position: absolute; left: 58px; top: 32px; width: 16px; height: 64px; border-radius: 8px;
-  background: #050709; box-shadow: inset 0 2px 6px #000, 0 0 0 2px #3d4751, 0 1px 0 rgba(255, 255, 255, .1);
-  z-index: 1;
+
+.gear-panel .gear-slot {
+  position: absolute; left: 17%; top: 13%; bottom: 10%; width: 10cqmin; transform: translateX(-50%);
+  border-radius: 99px; z-index: 1;
+  background: linear-gradient(90deg, #010203 0%, #0b0e11 46%, #000 100%);
+  box-shadow: inset 0 3px 5px #000, inset 0 -1px 1px rgba(255, 255, 255, .08), 0 0 0 1px #050709, 0 0 0 2px rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .6);
 }
-.gear-slot::before {
-  content: ""; position: absolute; left: 3px; right: 3px; top: 0; bottom: 0;
-  background: repeating-linear-gradient(180deg, transparent 0 7px, rgba(140, 160, 178, .45) 7px 8px);
-  border-radius: 5px;
+.gear-panel .gear-slot::before {
+  content: ""; position: absolute; left: 1px; top: 6px; bottom: 6px; width: 1px; border-radius: 1px;
+  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, .17) 18%, rgba(255, 255, 255, .17) 82%, transparent);
 }
-.gear-slot i { display: none; }
-.gear-handle {
-  position: absolute; left: 38px; top: 28px; width: 56px; height: 66px; padding: 0; border: 0; background: none;
+.gear-panel .gear-slot i { display: none; }
+.gear-panel .gear-handle {
+  position: absolute; left: calc(17% - 17cqh); top: 16%; width: 34cqh; height: 42cqh; padding: 0; border: 0; background: none;
   cursor: grab; z-index: 5; touch-action: none;
   transition: top .24s cubic-bezier(.3, 1.35, .5, 1);
 }
-.gear-handle.dragging { cursor: grabbing; }
-.gear-handle.moving { transition: top 2.05s cubic-bezier(.45, .05, .3, 1); }
-.gear-handle svg { position: relative; z-index: 2; display: block; width: 42px; height: 42px; margin: 0 auto; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .6)); }
-.gear-lever-arm {
-  position: absolute; left: 50%; top: 39px; width: 10px; height: 17px; margin-left: -5px; z-index: 1;
-  border-radius: 2px 2px 4px 4px;
-  background: linear-gradient(90deg, #66717d 0%, #333b44 45%, #12161a 100%);
-  box-shadow: 0 2px 3px rgba(0, 0, 0, .6);
+.gear-panel .gear-handle.dragging { cursor: grabbing; }
+.gear-panel .gear-handle.moving { transition: top 2.05s cubic-bezier(.45, .05, .3, 1); }
+.gear-panel .gear-handle svg {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none;
+  filter: drop-shadow(0 3px 2.5px rgba(0, 0, 0, .62));
+  transition: filter .16s;
 }
-.gear-handle[data-pos="up"] { top: 28px; }
-.gear-handle[data-pos="down"] { top: 66px; }
-.gear-lights { position: absolute; left: 150px; top: 34px; display: flex; gap: 18px; z-index: 2; }
-.gear-light { display: flex; flex-direction: column; align-items: center; gap: 6px; font: 600 7.5px var(--cond); letter-spacing: .08em; color: #a1b0be; }
-.gear-light i {
-  width: 20px; height: 20px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #3d4852, #151a20 62%, #0a0c0f);
-  border: 2px solid #07090b;
-  box-shadow: inset 0 1px 2px rgba(255, 255, 255, .16), 0 1px 2px #000;
-  transition: .15s;
+.gear-panel .gear-handle:hover svg, .gear-panel .gear-handle:focus-visible svg {
+  filter: drop-shadow(0 4px 3px rgba(0, 0, 0, .68)) drop-shadow(0 0 3px rgba(255, 226, 160, .45));
 }
-.gear-light.down i {
-  background: radial-gradient(circle at 35% 30%, #d6ffe3, #46ff86 45%, #0b9e3f 100%);
-  box-shadow: 0 0 12px rgba(70, 255, 134, .9), inset 0 1px 2px rgba(255, 255, 255, .55);
-  border-color: #0b2b18;
-}
-.gear-light.transit i {
-  background: radial-gradient(circle at 35% 30%, #ffd5cf, #ff5a4c 46%, #8e160f 100%);
-  box-shadow: 0 0 11px rgba(255, 90, 76, .85), inset 0 1px 2px rgba(255, 255, 255, .45);
-  border-color: #300c09;
-}
-.gear-status {
-  position: absolute; left: 150px; top: 94px; right: 12px; text-align: left; z-index: 2;
-  font: 700 9px var(--cond); letter-spacing: .12em; color: #8e9dad; white-space: nowrap;
-}
-.gear-status.ok { color: var(--green); text-shadow: 0 0 8px rgba(70, 255, 134, .35); }
-.gear-status.transit { color: #ff7c70; text-shadow: 0 0 8px rgba(255, 90, 76, .3); }
+.gear-panel .gear-handle:focus-visible { outline-offset: 2px; border-radius: 40%; }
+.gear-panel .gear-handle[data-pos="up"] { top: 16%; }
+.gear-panel .gear-handle[data-pos="down"] { top: calc(86% - 42cqh); }
 
-/* Autobrake panel (P2) */
-.ab-panel { left: 12px; top: 162px; width: 210px; height: 224px; }
-.ab-dial { position: absolute; left: 44px; top: 22px; width: 122px; height: 112px; }
-.ab-knob { position: absolute; left: 33px; top: 41px; width: 42px; height: 42px; }
-.ab-knob::before { inset: 6px; }
-.ab-knob::after { height: 44%; }
-.ab-labels { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
-.ab-pos {
-  position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
-  background: none; border: 0; padding: 2px 4px; border-radius: 3px; cursor: pointer;
-  font: 700 9px var(--cond); letter-spacing: .07em; color: #a9b7c5; white-space: nowrap; transition: .15s;
-  text-shadow: 0 1px 0 #000;
+.gear-panel .gear-mark {
+  position: absolute; z-index: 3; pointer-events: none;
+  font: 700 max(5.4px, 5.6cqw)/1 var(--cond); letter-spacing: .06em; color: #ece7da;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .85);
 }
-.ab-pos:hover { color: #fff; background: rgba(255, 255, 255, .06); }
-.ab-pos.active { color: #ffd27a; text-shadow: 0 0 8px rgba(255, 200, 90, .45); }
-.ab-pos.rto { color: #8f9caa; }
-.ab-readout { position: absolute; left: 0; right: 0; top: 138px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.gear-panel .gear-mark.up { left: 43%; top: 15%; }
+.gear-panel .gear-mark.dn { left: 43%; top: 65%; }
+
+.gear-panel .gear-lights { position: absolute; inset: 0; display: block; z-index: 3; pointer-events: none; }
+.gear-panel .gear-light {
+  position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  width: 25cqw; height: 26cqh; transform: translateX(-50%); border-radius: max(1px, 1.2cqmin);
+  border: 1px solid #07090b; background: #050607;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .12), 0 2px 4px rgba(0, 0, 0, .62), inset 0 0 0 1px #000;
+  transition: box-shadow .16s;
+}
+.gear-panel #gearLightNose { left: 72%; top: 8%; }
+.gear-panel #gearLightLeft { left: 59%; top: 36%; }
+.gear-panel #gearLightRight { left: 86%; top: 36%; }
+.gear-panel .gear-light i {
+  position: absolute; inset: 1px; z-index: 0; border-radius: inherit;
+  background: linear-gradient(180deg, #131a1c 0%, #0a0e10 55%, #050708 100%);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, .85), inset 0 -1px 0 rgba(255, 255, 255, .06);
+  transition: background .16s, box-shadow .16s;
+}
+.gear-panel .gear-light span {
+  position: relative; z-index: 1; display: block; text-align: center;
+  font: 700 max(5.2px, 4.1cqw)/1.08 var(--cond); letter-spacing: .05em; color: #4f5d55;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .85); transition: color .16s, text-shadow .16s;
+}
+.gear-panel .gear-light.down {
+  box-shadow: 0 2px 5px rgba(0, 0, 0, .55), 0 0 10px rgba(58, 255, 128, .5), inset 0 0 0 1px rgba(0, 62, 26, .55);
+}
+.gear-panel .gear-light.down i {
+  background: radial-gradient(ellipse at 50% 40%, #c2ffd9 0%, #43f286 36%, #12c25b 70%, #067437 100%);
+  box-shadow: inset 0 0 5px rgba(255, 255, 255, .55), inset 0 2px 3px rgba(0, 0, 0, .2);
+}
+.gear-panel .gear-light.down span { color: #f5fff8; text-shadow: 0 0 4px rgba(255, 255, 255, .8), 0 1px 0 rgba(0, 78, 30, .65); }
+.gear-panel .gear-light.transit {
+  box-shadow: 0 2px 5px rgba(0, 0, 0, .55), 0 0 10px rgba(255, 82, 62, .5), inset 0 0 0 1px rgba(72, 10, 5, .55);
+}
+.gear-panel .gear-light.transit i {
+  background: radial-gradient(ellipse at 50% 40%, #ffd5c8 0%, #ff654f 36%, #e52818 70%, #8d0f08 100%);
+  box-shadow: inset 0 0 5px rgba(255, 255, 255, .5), inset 0 2px 3px rgba(0, 0, 0, .2);
+}
+.gear-panel .gear-light.transit span { color: #fff5f1; text-shadow: 0 0 4px rgba(255, 255, 255, .65), 0 1px 0 rgba(92, 15, 8, .7); }
+
+/* Status stays in the DOM for live text/tests and screen readers; the freed
+   panel space goes to the annunciators. */
+.gear-panel .gear-status {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* Shared segmented readout (used by EFIS and other panels) */
 .seg-display {
   display: inline-block; background: #070a0d; border: 1px solid #3f4954; border-radius: 4px;
   color: #f6f8fa; font: 700 22px var(--av); letter-spacing: .04em; line-height: 1.15;
@@ -564,13 +587,137 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .seg-display.ok { color: var(--green); text-shadow: 0 0 9px rgba(70, 255, 134, .45); }
 .seg-display.std { color: #ffd27a; text-shadow: 0 0 9px rgba(255, 200, 90, .35); letter-spacing: .08em; }
-#abDisplay { min-width: 76px; text-align: center; }
-#abDisplay.armed { color: var(--green); text-shadow: 0 0 9px rgba(70, 255, 134, .45); }
-.ab-lamp { display: flex; align-items: center; justify-content: center; gap: 5px; font: 700 8.5px var(--cond); letter-spacing: .12em; color: #778593; white-space: nowrap; }
-.ab-lamp i { width: 7px; height: 7px; border-radius: 50%; background: #1a232c; box-shadow: inset 0 1px 1px #000; }
-.ab-lamp.on { color: var(--green); }
-.ab-lamp.on i { background: var(--green); box-shadow: 0 0 8px rgba(70, 255, 134, .9); }
-.ab-note { font: 500 9px var(--ui); color: #8192a4; text-align: center; line-height: 1.3; min-height: 23px; }
+
+/* Autobrake panel (P2): black-lens AUTO BRAKE DISARM annunciator (dark amber
+   legend off, amber lit) above an ivory paddle selector turning over ivory
+   detent ticks printed directly on the slate panel. The readout nodes stay in
+   the DOM for live text/tests but are visually hidden; the knob and printed
+   labels carry the selection. */
+.ab-panel .ab-lamp {
+  position: absolute; top: 3.5%; right: 4%; width: 43cqw; height: 18.5cqh; z-index: 3;
+  display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden;
+  border-radius: max(1px, 1.2cqmin); border: 1px solid #060708; background: #030404;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .14), 0 2px 4px rgba(0, 0, 0, .6), inset 0 0 0 1px #000;
+  transition: box-shadow .16s;
+}
+.ab-panel .ab-lamp i {
+  position: absolute; inset: 1px; z-index: 0; border-radius: inherit;
+  background: linear-gradient(180deg, #13110d 0%, #0a0907 58%, #050505 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .9), inset 0 -1px 0 rgba(255, 255, 255, .04);
+  transition: background .16s, box-shadow .16s;
+}
+.ab-panel .ab-lamp span {
+  position: relative; z-index: 1; display: block;
+  font: 700 clamp(5px, 3.6cqw, 5.6px)/1.06 var(--cond); letter-spacing: .055em; color: #9a7430;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .9); transition: color .16s, text-shadow .16s;
+}
+.ab-panel .ab-lamp.on {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .12), 0 0 11px rgba(255, 168, 40, .55), inset 0 0 0 1px rgba(95, 52, 0, .65);
+}
+.ab-panel .ab-lamp.on i {
+  background: radial-gradient(ellipse at 50% 32%, #ffefc0 0%, #ffc85e 38%, #ffa51f 72%, #d57a06 100%);
+  box-shadow: 0 0 10px rgba(255, 180, 60, .95), inset 0 0 5px rgba(255, 255, 255, .55);
+}
+.ab-panel .ab-lamp.on span { color: #2b1802; text-shadow: 0 1px 0 rgba(255, 236, 186, .55); }
+
+.ab-panel .ab-dial {
+  --du: min(calc((100cqw - 4px) / 182), calc(82cqh / 140));
+  position: absolute; left: 50%; top: 18%; width: calc(var(--du) * 180); height: calc(var(--du) * 140);
+  margin: 0; transform: translateX(-50%); z-index: 2;
+}
+.ab-panel .ab-face { position: absolute; inset: 0; display: block; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
+.ab-panel .ab-labels { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.ab-panel .ab-pos {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; border-radius: calc(var(--du) * 4); cursor: pointer;
+  padding: calc(var(--du) * 3.2) calc(var(--du) * 5.5);
+  font: 700 calc(var(--du) * 13.5)/1 var(--cond); letter-spacing: .04em; color: #ebe6d8; white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .85), 0 0 3px rgba(0, 0, 0, .5);
+  transition: color .15s, background .15s, text-shadow .15s;
+}
+.ab-panel .ab-pos::before { content: ""; position: absolute; inset: calc(var(--du) * -5.5); border-radius: calc(var(--du) * 8); }
+@media (hover: hover) {
+  .ab-panel .ab-pos:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+  .ab-panel .ab-knob:hover .knob-pointer svg { filter: drop-shadow(0 2.2px 1.6px rgba(0, 0, 0, .6)) brightness(1.05); }
+}
+.ab-panel .ab-pos.active { color: #fff; text-shadow: 0 0 7px rgba(255, 226, 158, .8), 0 1px 0 rgba(0, 0, 0, .9); }
+.ab-panel .ab-pos.rto { color: #e2dccd; }
+.ab-panel .ab-pos.rto.active { color: #fff; }
+
+.ab-panel .ab-knob, .ab-panel .ab-knob:hover {
+  position: absolute; left: calc(50% - var(--du) * 42); top: calc(52.857% - var(--du) * 42);
+  width: calc(var(--du) * 84); height: calc(var(--du) * 84); padding: 0; border: 0; border-radius: 50%;
+  background: none; box-shadow: none; cursor: grab; touch-action: none; z-index: 2;
+}
+.ab-panel .ab-knob:active { cursor: grabbing; }
+.ab-panel .ab-knob::before, .ab-panel .ab-knob::after { content: none; display: none; }
+.ab-panel .ab-knob-flange {
+  position: absolute; left: calc(var(--du) * 15.5); top: calc(var(--du) * 16.3); width: calc(var(--du) * 53); height: calc(var(--du) * 53);
+  border-radius: 50%; z-index: 1; pointer-events: none;
+  background: radial-gradient(circle at 38% 28%, #fbf7ec 0%, #eee7d6 30%, #d6ccb7 58%, #b3a88f 82%, #8b826d 100%);
+  box-shadow: 0 3px 5px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 3px rgba(0, 0, 0, .35), 0 0 0 1px rgba(70, 62, 48, .55);
+}
+.ab-panel .ab-knob-flange::after {
+  content: ""; position: absolute; inset: 9%; border-radius: 50%;
+  border: 1px solid rgba(110, 98, 78, .38); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 1px rgba(0, 0, 0, .22);
+}
+.ab-panel .ab-knob .knob-pointer {
+  display: block; position: absolute; inset: calc(var(--du) * 9); z-index: 2; pointer-events: none;
+  transform: rotate(var(--rot, -90deg)); transform-origin: 50% 50%;
+  transition: transform .2s cubic-bezier(.25, 1.4, .5, 1);
+  will-change: transform;
+}
+.ab-panel .ab-knob .knob-pointer svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2.2px 1.6px rgba(0, 0, 0, .6)); }
+.ab-panel .ab-knob.spring .knob-pointer { animation: abKnobSpring .42s cubic-bezier(.3, 1.4, .5, 1); }
+@keyframes abKnobSpring {
+  0% { transform: rotate(var(--rot, 0deg)); }
+  35% { transform: rotate(calc(var(--rot, 0deg) - 15deg)); }
+  68% { transform: rotate(calc(var(--rot, 0deg) + 5deg)); }
+  100% { transform: rotate(var(--rot, 0deg)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ab-panel .ab-knob .knob-pointer { transition: none; }
+  .ab-panel .ab-knob.spring .knob-pointer { animation: none; }
+}
+
+.ab-panel .ab-readout {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* Wide P2 columns (tablet portrait, desktop stack): larger lamps, dial and legends */
+@container (min-width: 200px) {
+  .gear-panel::before {
+    content: ""; position: absolute; left: 48.5%; top: 16%; bottom: 12%; width: 1px; z-index: 0;
+    background: rgba(0, 0, 0, .5); box-shadow: 1px 0 0 rgba(255, 255, 255, .09);
+  }
+  .gear-panel .gear-mark { font-size: max(7px, 3.2cqw); letter-spacing: .1em; }
+  .gear-panel .gear-mark.up { left: calc(17% + 21cqh); top: 16.5%; }
+  .gear-panel .gear-mark.dn { left: calc(17% + 21cqh); top: auto; bottom: 15%; }
+  .gear-panel .gear-light { width: 15.5cqw; height: 27cqh; border-radius: clamp(1.6px, 1.3cqmin, 2.8px); }
+  .gear-panel #gearLightNose { left: 73.5%; top: 7.5%; }
+  .gear-panel #gearLightLeft { left: 60%; top: 38%; }
+  .gear-panel #gearLightRight { left: 87.5%; top: 38%; }
+  .gear-panel .gear-light span { font-size: max(6.4px, 2.65cqw); letter-spacing: .06em; line-height: 1.08; }
+
+  .ab-panel .ab-lamp {
+    left: 50%; right: auto; top: 3.5%; transform: translateX(-50%);
+    width: 29cqw; height: 15.5cqh; border-radius: clamp(1.5px, 1.1cqmin, 3px);
+  }
+  .ab-panel .ab-lamp span { font-size: clamp(5px, 2.25cqw, 7px); }
+  .ab-panel .ab-dial {
+    --du: min(calc((100cqw - 6px) / 182), calc(82.5cqh / 140));
+    top: 17.5%;
+  }
+  .ab-panel .ab-pos {
+    padding: calc(var(--du) * 3) calc(var(--du) * 5);
+    font-size: calc(var(--du) * 12.5);
+  }
+}
+@container (min-width: 200px) and (min-height: 130px) {
+  .ab-panel .ab-pos { font-size: calc(var(--du) * 10.8); }
+}
 
 /* Toggle switches */
 .toggle-switch {
@@ -1261,33 +1408,7 @@ button:focus-visible, [role="slider"]:focus-visible {
     font-size: 6.2px; top: 3px; left: 6px; letter-spacing: .07em;
   }
 
-  /* Gear */
-  .gear-mark { left: 46px; font-size: 5px; letter-spacing: .04em; }
-  .gear-mark.up { top: 27px; }
-  .gear-mark.dn { top: 70px; }
-  .gear-slot { left: 13px; top: 23px; width: 12px; height: 52px; border-radius: 6px; }
-  .gear-slot::before { left: 2px; right: 2px; background: repeating-linear-gradient(180deg, transparent 0 7px, rgba(140, 160, 178, .45) 7px 8px); }
-  .gear-handle { left: -2px; top: 20px; width: 44px; height: 52px; }
-  .gear-handle svg { width: 32px; height: 32px; }
-  .gear-lever-arm { top: 28px; width: 8px; height: 13px; margin-left: -4px; }
-  .gear-handle[data-pos="up"] { top: 20px; }
-  .gear-handle[data-pos="down"] { top: 46px; }
-  .gear-lights { left: 57px; top: 31px; gap: 7px; }
-  .gear-light { gap: 3px; font-size: 5.1px; letter-spacing: .02em; }
-  .gear-light i { width: 15px; height: 15px; border-width: 1.5px; }
-  .gear-status { left: 57px; top: 72px; right: 3px; font-size: 6.6px; letter-spacing: .05em; }
-
-  /* Autobrake: dial scaled to fit the narrow column */
-  .ab-dial { left: 50%; top: 8px; transform: translateX(-50%) scale(.64); transform-origin: top center; }
-  .ab-pos {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-width: 20px; min-height: 22px; padding: 6px 5px; font-size: 10px; line-height: 1;
-  }
-  .ab-readout { top: 83px; gap: 1px; }
-  #abDisplay { min-width: 52px; font-size: 14px; line-height: 1.15; padding: 2px 5px; }
-  .ab-lamp { font-size: 5.6px; gap: 3px; letter-spacing: .05em; }
-  .ab-lamp i { width: 5px; height: 5px; }
-  .ab-note { display: none; }
+  /* Gear and autobrake internals scale with their P2 panels (container units) */
 
   /* Flap gauge */
   .flap-gauge { left: 50%; top: 12px; width: 86px; height: 86px; margin: 0; transform: translateX(-50%); }
@@ -1737,10 +1858,6 @@ button:focus-visible, [role="slider"]:focus-visible {
 }
 .flap-detent.active { color: #06210f; background: linear-gradient(180deg,#83f6aa,#31c968); border-color: #a9f5c0; }
 .flap-detent:hover { color: #111; background: linear-gradient(180deg,#fffdf5,#d8cfb9); }
-.gear-handle svg { width: 46px; height: 46px; }
-.gear-light i { width: 22px; height: 22px; }
-.gear-status { font-size: 10px; letter-spacing: .1em; }
-.gear-light { font-size: 8px; }
 
 /* Inboard ND + EIS on one bezel */
 .inboard-bezel {
@@ -1756,11 +1873,6 @@ button:focus-visible, [role="slider"]:focus-visible {
 .inboard-bezel .display-screen { height: 100%; }
 .inboard-bezel .display-screen svg { width: 100%; height: 100%; }
 
-/* Autobrake amber disarm lamp */
-.ab-lamp { color: #6f7f8d; }
-.ab-lamp i { background: #2b2418; box-shadow: inset 0 1px 2px #000; }
-.ab-lamp.on { color: #ffb648; }
-.ab-lamp.on i { background: #ffb648; box-shadow: 0 0 9px rgba(255,182,72,.95), inset 0 1px 1px rgba(255,255,255,.4); }
 #annSpeedBrake { letter-spacing: .01em; font-size: 7px; }
 .ann-item.on { color: #50ff46; border-color: #37694d; background: #0d1c15; text-shadow: 0 0 6px rgba(70,255,134,.55); }
 .stage-caption { pointer-events: none; }
@@ -1924,24 +2036,7 @@ button:focus-visible, [role="slider"]:focus-visible {
   .p2-panel { padding: 2px; gap: 2px; border-radius: 6px; }
   .gear-panel, .ab-panel, .flap-gauge-panel { height: 90px !important; border-radius: 5px; }
   .gear-panel .panel-title, .ab-panel .panel-title, .flap-gauge-panel .panel-title { top: 1px; font-size: 5.8px; }
-  .gear-mark { left: 44px; font-size: 4.8px; }
-  .gear-mark.up { top: 17px; }
-  .gear-mark.dn { top: 52px; }
-  .gear-slot { left: 13px; top: 16px; height: 46px; }
-  .gear-slot::before { background: repeating-linear-gradient(180deg, transparent 0 6px, rgba(140,160,178,.45) 6px 7px); }
-  .gear-handle { left: -2px; top: 13px; width: 42px; height: 42px; }
-  .gear-handle svg { width: 30px; height: 30px; }
-  .gear-lever-arm { top: 23px; width: 8px; height: 12px; margin-left: -4px; }
-  .gear-handle[data-pos="up"] { top: 13px; }
-  .gear-handle[data-pos="down"] { top: 38px; }
-  .gear-lights { left: 55px; top: 20px; gap: 6px; }
-  .gear-light { gap: 2px; font-size: 4.9px; }
-  .gear-light i { width: 14px; height: 14px; border-width: 1.5px; }
-  .gear-status { left: 55px; top: 56px; font-size: 6.2px; }
-  .ab-dial { top: 2px; transform: translateX(-50%) scale(.58); }
-  .ab-readout { top: 65px; gap: 0; }
-  #abDisplay { min-width: 48px; font-size: 12.5px; padding: 1px 4px; }
-  .ab-lamp { font-size: 5.2px; }
+  .gear-panel .panel-title, .ab-panel .panel-title { left: 5px; letter-spacing: .05em; }
   .flap-gauge { top: 4px; width: 70px; height: 70px; }
   .flap-gauge-value { top: 76px; font-size: 5px; }
   .flap-gauge-value b { font-size: 7.6px; }
@@ -2321,6 +2416,41 @@ body .weather-badge { color: #a8adb0; }
 .knob-wheel::after { display: none; }
 
 /* ==========================================================================
+   Touch and pointer gesture safeguards
+   Scoped to cockpit controls so text outside controls stays selectable and
+   iOS long-press does not open a callout or context menu while dragging.
+   ========================================================================== */
+.cockpit-canvas .knob,
+.cockpit-canvas .knob *,
+.cockpit-canvas .toggle-switch,
+.cockpit-canvas .toggle-switch *,
+.cockpit-canvas .start-switch,
+.cockpit-canvas .start-switch *,
+.cockpit-canvas .mcp-at-switch,
+.cockpit-canvas .mcp-at-switch *,
+.cockpit-canvas .gear-handle,
+.cockpit-canvas .gear-handle *,
+.cockpit-canvas .sb-handle,
+.cockpit-canvas .sb-handle *,
+.cockpit-canvas .flap-handle,
+.cockpit-canvas .flap-handle * {
+  touch-action: none;
+}
+.cockpit-canvas button,
+.cockpit-canvas button *,
+.cockpit-canvas [role="slider"],
+.cockpit-canvas [role="slider"] *,
+.cockpit-canvas [role="switch"],
+.cockpit-canvas [role="switch"] *,
+.cockpit-canvas [role="button"],
+.cockpit-canvas [role="button"] * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ==========================================================================
    Desktop cockpit finish
    Scoped to desktop only so the phone and landscape boards keep their existing
    geometry. Final desktop layout on a 1320x840 coordinate grid (the outside
@@ -2625,31 +2755,7 @@ body .weather-badge { color: #a8adb0; }
   .ab-panel { left: 8px; top: 139px; width: 279px; height: 152px; border-radius: 8px; }
   .flap-gauge-panel { left: 8px; top: 297px; width: 279px; height: 185px; border-radius: 8px; }
 
-  .gear-mark { left: 80px; font-size: 9.2px; color: #c8c3b6; }
-  .gear-mark.up { top: 27px; }
-  .gear-mark.dn { top: 72px; }
-  .gear-slot { left: 40px; top: 31px; width: 16px; height: 60px; border-radius: 8px; }
-  .gear-slot::before { background: repeating-linear-gradient(180deg, transparent 0 8px, rgba(170, 180, 188, .48) 8px 9px); }
-  .gear-handle { left: 19px; top: 23px; width: 58px; height: 58px; }
-  .gear-handle[data-pos="up"] { top: 23px; }
-  .gear-handle[data-pos="down"] { top: 53px; }
-  .gear-handle svg { width: 46px; height: 46px; }
-  .gear-lever-arm { top: 32px; width: 10px; height: 18px; margin-left: -5px; }
-  .gear-lights { left: 126px; top: 30px; gap: 16px; }
-  .gear-light { gap: 5px; font-size: 9.4px; color: #d0cbbf; }
-  .gear-light i { width: 26px; height: 26px; }
-  .gear-status { left: 126px; top: 82px; right: 8px; font-size: 10.4px; letter-spacing: .065em; }
-
-  .ab-dial { left: 14px; top: 32px; width: 122px; height: 112px; }
-  .ab-knob { left: 33px; top: 41px; width: 42px; height: 42px; }
-  .ab-knob::before { inset: 8px; }
-  .ab-pos { padding: 3px 6px; font-size: 10.8px; color: #c8c4b8; }
-  .ab-readout { left: 144px; right: 8px; top: 36px; gap: 7px; }
-  #abDisplay { min-width: 96px; height: 42px; padding: 2px 5px; font-size: 27px; line-height: 36px; border-radius: 5px; }
-  .ab-lamp { gap: 4px; font-size: 9.2px; letter-spacing: .045em; white-space: nowrap; }
-  .ab-lamp i { width: 7px; height: 7px; }
-  .ab-note { font-size: 11.2px; line-height: 1.35; min-height: 30px; color: #c0bcb0; }
-
+  /* Gear and autobrake internals scale with their panel containers */
   .flap-gauge { left: 10px; top: 34px; width: 146px; height: 146px; }
   .flap-gauge-value {
     left: 160px; right: 6px; top: 79px;
@@ -2805,44 +2911,10 @@ body .weather-badge { color: #a8adb0; }
   .inboard-bezel .nd-bezel { flex: 1.24 1 0; }
   .inboard-bezel .du-bezel { flex: .94 1 0; }
 
-  /* Autobrake selector: real buttons around a compact full-size knob */
-  .ab-dial { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; transform: none !important; }
-  .ab-knob { left: 7px; top: 24px; width: 34px; height: 34px; }
-  .ab-knob::before { inset: 6px; }
-  .ab-knob::after { height: 44%; }
-  .ab-pos {
-    transform: none !important; display: flex !important; align-items: center; justify-content: center;
-    width: calc((100% - 49px) / 2); min-width: 0 !important; min-height: 0 !important; height: 20px; padding: 0 !important;
-    border: 1px solid #2f3234; border-radius: 3px; cursor: pointer;
-    background: linear-gradient(180deg, #2a2c2e, #0c0d0e); color: #e8e3d7;
-    font: 700 7.2px/1 var(--cond); letter-spacing: .03em; text-shadow: 0 1px 0 #000;
-    box-shadow: 1px 2px 2px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .14);
-  }
-  .ab-pos.rto { color: #d8d3c7; }
-  .ab-pos:hover { color: #fff; background: linear-gradient(180deg, #34373a, #111315); }
-  .ab-pos.active { color: #8bffb5; border-color: #405b48; background: linear-gradient(180deg, #272a29, #0b0c0d); box-shadow: 1px 2px 2px rgba(0, 0, 0, .5), 0 0 5px rgba(70, 255, 134, .3); }
-  .ab-pos[data-ab="OFF"] { left: 45px !important; right: auto !important; top: 7px !important; }
-  .ab-pos[data-ab="RTO"] { right: 2px !important; left: auto !important; top: 7px !important; }
-  .ab-pos[data-ab="MAX"] { left: 45px !important; right: auto !important; top: 27px !important; }
-  .ab-pos[data-ab="1"] { right: 2px !important; left: auto !important; top: 27px !important; }
-  .ab-pos[data-ab="3"] { left: 45px !important; right: auto !important; top: 47px !important; }
-  .ab-pos[data-ab="2"] { right: 2px !important; left: auto !important; top: 47px !important; }
-  .ab-readout { left: 3px; right: 3px; top: 68px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 3px; }
-  #abDisplay { min-width: 0; width: 46px; height: 20px; padding: 0 2px; font-size: 11.5px; line-height: 17px; border-radius: 3px; }
-  .ab-lamp { gap: 2px; font-size: 4.9px; letter-spacing: 0; white-space: nowrap; }
-  .ab-lamp i { width: 4px; height: 4px; }
-  .ab-note { display: none; }
+  /* Gear/autobrake internals scale with their panel containers */
+  .gear-panel, .ab-panel { container-type: size; }
 
-  /* Gear/flap targets */
-  .gear-handle { left: 0; top: 12px; width: 38px; height: 46px; }
-  .gear-handle[data-pos="up"] { top: 12px; }
-  .gear-handle[data-pos="down"] { top: 36px; }
-  .gear-handle svg { width: 34px; height: 34px; }
-  .gear-lever-arm { top: 24px; }
-  .gear-slot { top: 14px; height: 48px; }
-  .gear-light i { width: 17px; height: 17px; }
-  .gear-lights { top: 18px; }
-  .gear-status { top: 54px; }
+  /* Flap target */
   .flap-gauge { top: 4px; width: 74px; height: 74px; }
   .flap-gauge-value { top: 79px; }
 
@@ -3055,36 +3127,7 @@ body .weather-badge { color: #a8adb0; }
   .gear-panel, .ab-panel, .flap-gauge-panel { height: 108px !important; border-radius: 7px; }
   .gear-panel .panel-title, .ab-panel .panel-title, .flap-gauge-panel .panel-title { top: 4px; left: 8px; font-size: 7.4px; letter-spacing: .07em; }
 
-  .gear-mark { left: 72px; font-size: 7.2px; }
-  .gear-mark.up { top: 24px; }
-  .gear-mark.dn { top: 68px; }
-  .gear-slot { left: 34px; top: 23px; width: 13px; height: 64px; border-radius: 7px; }
-  .gear-slot::before { background: repeating-linear-gradient(180deg, transparent 0 8px, rgba(170, 180, 188, .48) 8px 9px); }
-  .gear-handle { left: 12px; top: 19px; width: 50px; height: 56px; }
-  .gear-handle[data-pos="up"] { top: 19px; }
-  .gear-handle[data-pos="down"] { top: 44px; }
-  .gear-handle svg { width: 38px; height: 38px; }
-  .gear-lever-arm { top: 29px; width: 9px; height: 15px; margin-left: -4.5px; }
-  .gear-lights { left: 112px; top: 26px; gap: 13px; }
-  .gear-light { gap: 4px; font-size: 6.8px; }
-  .gear-light i { width: 19px; height: 19px; }
-  .gear-status { left: 112px; top: 78px; font-size: 7.8px; }
-
-  .ab-knob { left: 12px; top: 34px; width: 40px; height: 40px; }
-  .ab-knob::before { inset: 7px; }
-  .ab-pos { width: 46px; height: 23px; font-size: 8.8px; border-radius: 4px; }
-  .ab-pos[data-ab="OFF"] { left: 68px !important; top: 10px !important; }
-  .ab-pos[data-ab="RTO"] { left: 116px !important; top: 10px !important; }
-  .ab-pos[data-ab="MAX"] { left: 68px !important; top: 37px !important; }
-  .ab-pos[data-ab="1"] { left: 116px !important; top: 37px !important; }
-  .ab-pos[data-ab="3"] { left: 68px !important; top: 64px !important; }
-  .ab-pos[data-ab="2"] { left: 116px !important; top: 64px !important; }
-  .ab-readout { left: 166px; right: 3px; top: 25px; flex-direction: column; align-items: center; gap: 5px; }
-  #abDisplay { width: 100%; min-width: 0; height: 28px; padding: 1px 2px; font-size: 16px; line-height: 24px; border-radius: 4px; }
-  .ab-lamp { gap: 2px; font-size: 5.8px; line-height: 1.1; letter-spacing: 0; white-space: normal; text-align: center; }
-  .ab-lamp i { width: 5px; height: 5px; }
-  .ab-note { display: none; }
-
+  /* Gear and autobrake internals scale with their panel containers */
   .flap-gauge { left: 8px; top: 16px; width: 78px; height: 78px; transform: none; margin: 0; }
   .flap-gauge-value { left: 92px; right: 4px; top: 38px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 7.4px; letter-spacing: .08em; }
   .flap-gauge-value b { margin-left: 0; font-size: 25px; line-height: 1; }
@@ -3154,7 +3197,6 @@ body .weather-badge { color: #a8adb0; }
 @media (min-width: 1181px), (orientation: landscape) and (min-width: 1101px), (orientation: landscape) and (min-width: 821px) and (min-height: 501px) {
   .mins-btn { min-height: 23px; display: inline-flex; align-items: center; justify-content: center; }
   .nd-mode-btn { min-height: 26px; }
-  .ab-pos { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; min-height: 23px; padding: 4px 6px; }
   .sb-detent { display: flex; align-items: center; min-height: 22px; padding: 3px 5px; }
   .sb-handle { height: 30px; }
   .sb-grip { top: 5px; bottom: 5px; }
