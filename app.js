@@ -498,6 +498,7 @@
   const dom = Object.fromEntries(domIds.map((id) => [id, document.getElementById(id)]));
   domReady = true;
   let outsideView = null;
+  let desktopOutsideExtra = 0;
   let flightPanelOpen = false;
   let zoomedDisplay = null;
 
@@ -4269,7 +4270,7 @@
     if (!outsideView || !dom.outsideCanvas) return;
     const mobile = mobileLayout.matches;
     const w = mobile ? 480 : 1320;
-    const h = mobile ? 132 : 840;
+    const h = mobile ? 132 : 840 + desktopOutsideExtra;
     outsideView.resize(w, h);
     outsideView.draw(RUNWAY, {
       x: sim.x, y: sim.y, altFt: sim.alt,
@@ -4278,7 +4279,7 @@
       phase: sim.phase, onGround: sim.onGround,
       lightsOn: !!(state.lights.left || state.lights.right),
       weather: ACTIVE ? ACTIVE.weather : null
-    }, { mobile });
+    }, { mobile, visibleHeight: mobile ? h : 122 + desktopOutsideExtra });
   }
 
   function renderCaption() {
@@ -6699,6 +6700,8 @@
       const dock = dom.stage.querySelector('.stage-caption');
       const dockH = dock ? dock.getBoundingClientRect().height : 46;
       dom.cockpit.style.transform = 'none';
+      dom.cockpit.style.removeProperty('--outside-extra');
+      desktopOutsideExtra = 0;
       const scene = dom.outsideCanvas.parentElement;
       scene.style.removeProperty('height');
       const cw = dom.cockpit.offsetWidth;
@@ -6726,9 +6729,16 @@
     // Reserve the bottom caption strip so it never covers pedestal controls on smaller desktops.
     const reservedBottom = 42;
     const availH = Math.max(1, h - reservedBottom);
-    const cw = dom.cockpit.offsetWidth || 1320;
-    const ch = dom.cockpit.offsetHeight || 840;
-    const scale = Math.min(w / cw, availH / ch);
+    const cw = 1320, baseH = 840;
+    // When width limits the scale, spend spare stage height on a taller windshield view.
+    const widthScale = w / cw;
+    const spareNatural = Math.max(0, availH / widthScale - baseH);
+    const maxExtra = Math.max(0, cw * 132 / 480 - 84);
+    const extra = Math.max(0, Math.floor(Math.min(spareNatural, maxExtra)));
+    desktopOutsideExtra = extra;
+    dom.cockpit.style.setProperty('--outside-extra', extra + 'px');
+    const ch = baseH + extra;
+    const scale = Math.min(widthScale, availH / ch);
     const ox = (w - cw * scale) / 2;
     const oy = (availH - ch * scale) / 2;
     dom.cockpit.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px) scale(${scale.toFixed(4)})`;

@@ -675,6 +675,9 @@
       const W = canvas.width, H = canvas.height;
       const mobile = !!(opts && opts.mobile);
       const o = geo.opts || DEFAULTS;
+      const visibleHeight = opts && Number.isFinite(opts.visibleHeight)
+        ? clamp(opts.visibleHeight, 1, H)
+        : o.desktopVisibleHeight;
       // Fixed perspective: no runway auto-framing. Headings, crab, turns and pitch
       // move the runway out of view naturally; vpX stays screen-centred (captain view).
       const view = {
@@ -684,7 +687,7 @@
         fx: mobile ? 680 : 1000,
         fy: mobile ? 680 : 1000,
         f: mobile ? 680 : 1000,
-        maskY: mobile ? H : o.desktopVisibleHeight
+        maskY: mobile ? H : visibleHeight
       };
       const weatherWx = pose.weather || null;
       // Frame-level optics shared with weatherOptics(), using slant distance
@@ -951,7 +954,7 @@
 
       // Distance haze layer over terrain/trees; chart structures are composited after it
       // so buildings and the tower are not washed out by the atmospheric band.
-      const hz = ctx.createLinearGradient(0, Math.max(0, view.vpY - 4), 0, Math.max(30, view.vpY + (mobile ? H * 0.72 : 122)));
+      const hz = ctx.createLinearGradient(0, Math.max(0, view.vpY - 4), 0, Math.max(30, view.vpY + (mobile ? H * 0.72 : view.maskY)));
       const hazeA = horizonHaze;
       hz.addColorStop(0, rgba(HAZE, clamp(hazeA * 1.12, 0, 0.66)));
       hz.addColorStop(0.32, rgba(HAZE, hazeA * 0.72));

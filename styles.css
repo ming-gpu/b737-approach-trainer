@@ -190,16 +190,6 @@ button:focus-visible, [role="slider"]:focus-visible {
 /* Outside view: low overcast / fog */
 .outside { position: absolute; left: 0; right: 0; top: 88px; bottom: 0; overflow: hidden; background: linear-gradient(180deg, #697682 0%, #aab2b7 46%, #7c8582 100%); z-index: 0; }
 .outside > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.windshield-pillar {
-  position: absolute; top: 0; width: 88px; height: 142px;
-  background: linear-gradient(180deg, #04060a 0%, #0b1017 55%, #070a0e 100%);
-  z-index: 3; pointer-events: none;
-}
-.windshield-pillar.left { left: 0; clip-path: polygon(0 0, 100% 0, 58% 100%, 0 100%); box-shadow: inset -6px 0 12px rgba(0, 0, 0, .6); }
-.windshield-pillar.right { right: 0; clip-path: polygon(42% 0, 100% 0, 100% 100%, 0 100%); }
-.windshield-pillar::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 55%, rgba(120, 160, 210, .14) 70%, transparent 74%); }
-.windshield-pillar.left { left: 0; }
-.windshield-pillar.right { right: 0; }
 
 /* Forward overhead panel */
 .overhead {
@@ -1284,7 +1274,6 @@ button:focus-visible, [role="slider"]:focus-visible {
     border-radius: 6px; border: 1px solid #2b3b4e; z-index: 1;
     box-shadow: 0 3px 8px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .1);
   }
-  .windshield-pillar { display: none; }
 
   /* 1. Forward overhead: landing lights + engine start side by side */
   .overhead {
@@ -2458,10 +2447,9 @@ body .weather-badge { color: #a8adb0; }
    instrument wells and EFIS/MCP controls, and a matte graphite/ivory finish.
    ========================================================================== */
 @media (min-width: 1181px), (orientation: landscape) and (min-width: 1101px), (orientation: landscape) and (min-width: 821px) and (min-height: 501px) {
-  /* Canvas and side panel */
-  .cockpit-canvas { width: 1320px; height: 840px; }
+  /* Canvas and side panel. --outside-extra grows the windshield scene into spare stage height. */
+  .cockpit-canvas { width: 1320px; height: calc(840px + var(--outside-extra, 0px)); }
   .outside { top: 0; }
-  .windshield-pillar { width: 92px; height: 132px; }
   .side-panel { width: 348px; }
 
   /* Application chrome */
@@ -2570,7 +2558,7 @@ body .weather-badge { color: #a8adb0; }
   .overhead .start-tick { font-size: 8.1px; line-height: 1.08; padding: 0 2px; }
 
   /* Glareshield and flanking EFIS panels */
-  .glareshield { top: 84px; height: 154px; }
+  .glareshield { top: calc(84px + var(--outside-extra, 0px)); height: 154px; }
   .glareshield-ann { top: 8px; width: 150px; gap: 3px; }
   .glareshield-ann.left { left: 12px; }
   .glareshield-ann.right { right: 12px; }
@@ -2727,7 +2715,7 @@ body .weather-badge { color: #a8adb0; }
   .knob-wheel::before { inset: 2px; border-radius: 5px; background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .24) 0 1px, rgba(0, 0, 0, .3) 1px 3px); }
 
   /* Main instrument slab and enlarged display wells */
-  .main-panel { left: 10px; top: 242px; width: 997px; height: 490px; border-radius: 16px; }
+  .main-panel { left: 10px; top: calc(242px + var(--outside-extra, 0px)); width: 997px; height: 490px; border-radius: 16px; }
   .main-panel > .screw.tl { left: 5px; top: 5px; }
   .main-panel > .screw.tr { right: 5px; top: 5px; }
   .main-panel > .screw.bl { left: 5px; bottom: 5px; }
@@ -2744,7 +2732,7 @@ body .weather-badge { color: #a8adb0; }
   .pfd-bezel > .screw.br, .inboard-bezel > .screw.br { right: 6px; bottom: 6px; }
 
   /* Right stack: gear, autobrake and flap indication */
-  .p2-panel { left: 1015px; top: 242px; width: 295px; height: 490px; border-radius: 14px; }
+  .p2-panel { left: 1015px; top: calc(242px + var(--outside-extra, 0px)); width: 295px; height: 490px; border-radius: 14px; }
   .p2-panel > .screw.tl { left: 5px; top: 5px; }
   .p2-panel > .screw.tr { right: 5px; top: 5px; }
   .p2-panel > .screw.bl { left: 5px; bottom: 5px; }
@@ -2765,7 +2753,7 @@ body .weather-badge { color: #a8adb0; }
   .flap-gauge-value b { margin-left: 0; font-size: 38px; line-height: 1; color: #f3f1e9; text-shadow: 0 0 8px rgba(255, 255, 255, .2); }
 
   /* Pedestal: speed brake, flap quadrant, transponder and NAV */
-  .pedestal { left: 12px; top: 740px; width: 1296px; height: 94px; border-radius: 12px; }
+  .pedestal { left: 12px; top: calc(740px + var(--outside-extra, 0px)); width: 1296px; height: 94px; border-radius: 12px; }
   .pedestal > .screw.tl { left: 4px; top: 4px; }
   .pedestal > .screw.tr { right: 4px; top: 4px; }
   .pedestal > .screw.bl { left: 4px; bottom: 4px; }
