@@ -143,18 +143,45 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
   if (!rollout) fail('Dual-channel short final did not reach rollout');
   const rollingStats = await txt(p, '#fpStats');
   if (/STATUS STOPPED/.test(rollingStats)) fail('Rollout reported STOPPED while still moving');
-  const stopped = await waitFor(p, async () => (await attr(p, '#flightPanel', 'data-phase')) === 'stopped', 20000);
+  const taxi = await waitFor(p, async () => (await attr(p, '#flightPanel', 'data-phase')) === 'taxi', 30000, 20);
+  if (!taxi) fail('Dual-channel short final did not enter taxi phase');
+  const taxiInfo = await p.evaluate(() => {
+    const t = (id) => (document.getElementById(id)?.textContent || '').trim();
+    const s = window.__trainerSnapshot();
+    return {
+      phase: s.sim.phase,
+      title: t('fpPhase'),
+      mode: t('fpMode'),
+      rem: t('fpRemaining'),
+      stats: t('fpStats'),
+      taxi: s.sim.taxi ? { stand: s.sim.taxi.stand, exit: s.sim.taxi.exit, crossing: s.sim.taxi.crossing, parked: !!s.sim.taxi.parked } : null
+    };
+  }).catch(() => null);
+  if (taxiInfo) {
+    console.log('taxi:', JSON.stringify(taxiInfo));
+    if (!taxiInfo.taxi || !/^S([1-9]|1[0-4])$/.test(taxiInfo.taxi.stand || '')) fail('Taxi stand invalid: ' + JSON.stringify(taxiInfo));
+    if (!/^R[3-7]$/.test(taxiInfo.taxi ? taxiInfo.taxi.exit : '')) fail('Taxi exit not R3..R7: ' + JSON.stringify(taxiInfo));
+    if (taxiInfo.taxi && taxiInfo.taxi.crossing !== 'R2/L2') fail('Taxi crossing not R2/L2');
+    if (taxiInfo.taxi && taxiInfo.taxi.parked) fail('Taxi reported parked before reaching stand');
+    if (!/^TAXI TO S([1-9]|1[0-4])$/.test(taxiInfo.title)) fail('Taxi title wrong: ' + taxiInfo.title);
+    if (!/^TAXI 25 KT · VIA R[3-7] \+ R2\/L2$/.test(taxiInfo.mode)) fail('Taxi mode wrong: ' + taxiInfo.mode);
+    if (!/^S([1-9]|1[0-4]) · \d\.\d NM$/.test(taxiInfo.rem)) fail('Taxi remaining wrong: ' + taxiInfo.rem);
+    if (!/STATUS TAXI TO S([1-9]|1[0-4])/.test(taxiInfo.stats)) fail('Taxi status wrong: ' + taxiInfo.stats);
+  }
+  const stopped = await waitFor(p, async () => (await attr(p, '#flightPanel', 'data-phase')) === 'stopped', 120000);
   if (!stopped) fail('Dual-channel short final did not reach stopped phase');
   await p.waitForTimeout(80);
   const stoppedInfo = await p.evaluate(() => {
     const t = (id) => (document.getElementById(id)?.textContent || '').trim();
     const fp = document.getElementById('flightPanel');
+    const s = window.__trainerSnapshot();
     return {
       phase: fp.dataset.phase,
       success: fp.dataset.success,
       flare: fp.dataset.flare,
       stats: t('fpStats'),
       title: t('fpPhase'),
+      mode: t('fpMode'),
       gs: t('fpGs'),
       ias: t('pfdIas'),
       rem: t('fpRemaining'),
@@ -162,17 +189,25 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
       restart: !document.getElementById('landingRestart').hidden,
       atOn: document.getElementById('mcpAt').classList.contains('lit'),
       atText: t('mcpAt'),
-      n1: parseFloat(t('eng1N1'))
+      n1: parseFloat(t('eng1N1')),
+      taxi: s.sim.taxi ? { stand: s.sim.taxi.stand, exit: s.sim.taxi.exit, crossing: s.sim.taxi.crossing, parked: !!s.sim.taxi.parked } : null
     };
   });
   console.log('stopped:', JSON.stringify(stoppedInfo));
   if (stoppedInfo.phase !== 'stopped' || stoppedInfo.success !== 'true' || stoppedInfo.flare !== 'true') fail('Dual-channel landing not successful');
+  if (!stoppedInfo.taxi || !/^S([1-9]|1[0-4])$/.test(stoppedInfo.taxi.stand || '')) fail('Parked stand missing/invalid: ' + JSON.stringify(stoppedInfo));
+  if (!/^R[3-7]$/.test(stoppedInfo.taxi ? stoppedInfo.taxi.exit : '')) fail('Parked exit not R3..R7: ' + JSON.stringify(stoppedInfo));
+  if (stoppedInfo.taxi && (stoppedInfo.taxi.crossing !== 'R2/L2' || !stoppedInfo.taxi.parked)) fail('Parked taxi state wrong: ' + JSON.stringify(stoppedInfo.taxi));
+  const stand = stoppedInfo.taxi ? stoppedInfo.taxi.stand : '';
+  if (stoppedInfo.title !== `PARKED · ${stand}`) fail('Parked title wrong: ' + stoppedInfo.title);
+  if (stoppedInfo.mode !== `PARKED · ${stand}`) fail('Parked mode wrong: ' + stoppedInfo.mode);
+  if (stoppedInfo.rem !== `${stand} · PARKED`) fail('Parked remaining wrong: ' + stoppedInfo.rem);
+  if (!new RegExp('STATUS PARKED ' + stand + '(\\s|$)').test(stoppedInfo.stats)) fail('Parked status missing: ' + stoppedInfo.stats);
   if (!/FLARE YES/.test(stoppedInfo.stats) || !/SPD BRK DEPLOYED/.test(stoppedInfo.stats) || !/AB 3/.test(stoppedInfo.stats)) fail('Touchdown stats incomplete: ' + stoppedInfo.stats);
   const sink = parseFloat((stoppedInfo.stats.match(/SINK (-?\d+) fpm/) || [])[1]);
   if (!(sink > -500 && sink < -60)) fail('Flare sink rate not smooth: ' + stoppedInfo.stats);
   if (!/REMAIN [\d,]+ ft/.test(stoppedInfo.stats)) fail('Runway remaining missing');
   if (stoppedInfo.gs !== '0 kt' || stoppedInfo.ias !== '0') fail('Aircraft did not stop: ' + stoppedInfo.gs + '/' + stoppedInfo.ias);
-  if (!/RWY [\d,]+ FT/.test(stoppedInfo.rem)) fail('Live runway remaining missing');
   if (!stoppedInfo.restart) fail('Restart final button hidden after stop');
   if (stoppedInfo.fma.join('|') !== '|') fail('Autopilot modes stayed displayed after touchdown: ' + stoppedInfo.fma.join('|'));
   if (stoppedInfo.atOn || stoppedInfo.atText !== 'A/T OFF') fail('A/T did not disengage after touchdown');
@@ -278,7 +313,7 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
   if (single.fma[4] !== 'SINGLE CH') fail('Single channel not annunciated: ' + single.fma.join('|'));
   if (single.fma[2] !== 'G/S') fail('Single channel left G/S mode');
   if (single.fma[3] !== '' || single.flare !== 'false' || /FLARE/.test(single.mode)) fail('Single channel armed or displayed FLARE');
-  const tdSingle = await waitFor(p, async () => ['rollout', 'stopped', 'unsafe'].includes(await attr(p, '#flightPanel', 'data-phase')), 15000);
+  const tdSingle = await waitFor(p, async () => ['rollout', 'taxi', 'stopped', 'unsafe'].includes(await attr(p, '#flightPanel', 'data-phase')), 15000);
   if (!tdSingle) fail('Single-channel approach did not reach touchdown');
   await p.waitForTimeout(80);
   const singleTd = await p.evaluate(() => {

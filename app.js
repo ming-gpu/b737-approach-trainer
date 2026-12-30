@@ -408,7 +408,7 @@
     cmdVs: -1200, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0,
     altAlert: 'none', modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
     modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
-    phase: 'air', onGround: false, touchdown: null, overrun: false,
+    phase: 'air', onGround: false, touchdown: null, overrun: false, taxi: null,
     groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
     reverser: 0, reverserCmd: false,
     atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
@@ -433,7 +433,7 @@
       cmdVs: st.vs, cmdBank: 0, fdPitchPx: 0, fdRollPx: 0, altAlert: 'none',
       modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
       modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
-      phase: 'air', onGround: false, touchdown: null, overrun: false,
+      phase: 'air', onGround: false, touchdown: null, overrun: false, taxi: null,
       groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
       reverser: 0, reverserCmd: false,
       atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
@@ -1268,7 +1268,7 @@
       const ias = sim ? Math.max(0, Number(sim.ias) || 0) : 0;
       const n1 = sim ? Math.max(0, Number(sim.n1) || 0) : 0;
       const gs = sim ? Math.max(0, Number(sim.groundSpeed) || 0) : 0;
-      const onGround = !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
+      const onGround = !!(sim && (sim.onGround || ['rollout', 'taxi', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
       const n1Mix = clamp((n1 - 42) / 22, 0, 1);
       const lowWeight = Math.cos(n1Mix * Math.PI / 2);
       const highWeight = Math.sin(n1Mix * Math.PI / 2);
@@ -3136,6 +3136,9 @@
       hard,
       success: reason === null,
       reason,
+      taxiing: false,
+      parked: false,
+      parkedStand: null,
       time: sim.t
     };
     sim.onGround = true;
@@ -3274,10 +3277,90 @@
       toast('<b>Runway excursion</b> — aircraft left the paved surface.', 'warn', 5000);
       return;
     }
+    if (sim.phase === 'rollout' && !sim.taxi && sim.groundSpeed < EHEHTaxi.TAXI_SPEED_KT) {
+      const alongM = sim.runwayAlongNm * 1852;
+      const crossM = sim.runwayCrossNm * 1852;
+      const start = EHEHTaxi.runwayToChart(RUNWAY.runwayId, alongM, crossM);
+      const standId = EHEHTaxi.pickStand(Math.random);
+      const route = EHEHTaxi.buildRoute({
+        runwayId: RUNWAY.runwayId,
+        startA: start.a,
+        startC: start.c,
+        standId,
+        rng: Math.random
+      });
+      if (route) {
+        sim.taxi = route;
+        sim.phase = 'taxi';
+        sim.touchdown.taxiing = true;
+        return;
+      }
+    }
     if (sim.groundSpeed <= 0.4) {
       sim.groundSpeed = 0; sim.gs = 0; sim.ias = 0; sim.tas = 0; sim.vs = 0;
       sim.touchdown.stopped = true;
       if (sim.phase === 'rollout') sim.phase = 'stopped';
+    }
+  }
+
+  function taxiWorldPoint(a, c) {
+    const chart = RUNWAY.chartToRunway(a, c);
+    const alongNm = chart.alongM / 1852;
+    const crossNm = chart.crossM / 1852;
+    const world = RUNWAY.fromRunway(alongNm, crossNm);
+    return { x: world.x, y: world.y, alongNm, crossNm };
+  }
+
+  function tickTaxi(s) {
+    if (sim.phase !== 'taxi' || !sim.taxi) return;
+    tickGroundSystems(s);
+    const route = sim.taxi;
+    const target = Number(route.speedKt) || EHEHTaxi.TAXI_SPEED_KT;
+    sim.groundSpeed += clamp(target - sim.groundSpeed, -2 * s, 2 * s);
+    const step = sim.groundSpeed * 0.514444 * s;
+    route.distanceM = Math.min(route.lengthM, (Number(route.distanceM) || 0) + step);
+    if (!route.parked && route.distanceM >= route.lengthM - 1e-9) {
+      route.distanceM = route.lengthM;
+      route.parked = true;
+    }
+    const sample = EHEHTaxi.sampleRoute(route, route.distanceM);
+    if (!sample) return;
+    const here = taxiWorldPoint(sample.a, sample.c);
+    const ahead = EHEHTaxi.sampleRoute(route, Math.min(route.lengthM, route.distanceM + 1));
+    const behind = EHEHTaxi.sampleRoute(route, Math.max(0, route.distanceM - 1));
+    const wAhead = taxiWorldPoint(ahead.a, ahead.c);
+    const wBehind = taxiWorldPoint(behind.a, behind.c);
+    let dEast = wAhead.x - wBehind.x;
+    let dNorth = wAhead.y - wBehind.y;
+    if (Math.hypot(dEast, dNorth) < 1e-10) {
+      dEast = here.x - wBehind.x;
+      dNorth = here.y - wBehind.y;
+    }
+    const heading = mod((Math.atan2(dEast, dNorth) * 180) / Math.PI - VAR_DEG, 360);
+    sim.x = here.x; sim.y = here.y;
+    sim.runwayAlongNm = here.alongNm;
+    sim.runwayCrossNm = here.crossNm;
+    sim.hdg = heading; sim.track = heading;
+    sim.roll = 0; sim.vs = 0;
+    sim.groundPitch += (0 - sim.groundPitch) * Math.min(1, 4 * s);
+    sim.pitch += (0 - sim.pitch) * Math.min(1, 4 * s);
+    sim.gs = sim.groundSpeed;
+    sim.ias += (sim.groundSpeed - sim.ias) * Math.min(1, 1.2 * s);
+    sim.tas += (sim.groundSpeed - sim.tas) * Math.min(1, 1.2 * s);
+    sim.alt = RUNWAY.surfaceElevFt(clamp(here.alongNm, 0, RUNWAY.ldaNm));
+    sim.onGround = true;
+    if (sim.touchdown) sim.touchdown.taxiing = !route.parked;
+    if (route.parked) {
+      sim.groundSpeed = 0; sim.gs = 0; sim.ias = 0; sim.tas = 0;
+      sim.vs = 0; sim.roll = 0; sim.pitch = 0; sim.groundPitch = 0;
+      if (sim.touchdown) {
+        sim.touchdown.stopped = true;
+        sim.touchdown.taxiing = false;
+        sim.touchdown.parked = true;
+        sim.touchdown.parkedStand = route.stand;
+      }
+      sim.phase = 'stopped';
+      toast(`<b>Parked</b> — ${route.stand}.`, 'info', 3200);
     }
   }
 
@@ -3293,6 +3376,13 @@
     updateVnavPath();
     if (sim.phase === 'rollout' || sim.phase === 'overrun') {
       tickRollout(s);
+      updateIlsGeometry();
+      updateRouteProgress();
+      updateVnavPath();
+      return;
+    }
+    if (sim.phase === 'taxi') {
+      tickTaxi(s);
       updateIlsGeometry();
       updateRouteProgress();
       updateVnavPath();
@@ -4095,9 +4185,15 @@
     const trk = RUNWAY.toRunway(sim.x, sim.y);
     const ra = Math.max(0, Math.round(runwayRa()));
     const remainingFt = (RUNWAY.ldaNm - trk.alongNm) * Runway.FT_PER_NM;
+    const taxi = sim.taxi;
+    const parked = !!(taxi && taxi.parked && sim.phase === 'stopped');
     let title = sim.missed ? MissedApproach.phase(MISSED, sim.missedNav) : 'SHORT FINAL';
     if (sim.phase === 'rollout') title = sim.touchdown && sim.touchdown.success ? 'ROLLOUT' : 'ROLLOUT · NOT SUCCESSFUL';
-    else if (sim.phase === 'stopped') title = sim.touchdown && sim.touchdown.success ? 'STOPPED ON RUNWAY' : 'LANDED · NOT SUCCESSFUL';
+    else if (sim.phase === 'taxi' && taxi) title = sim.touchdown && sim.touchdown.reason ? 'ROLLOUT · NOT SUCCESSFUL' : `TAXI TO ${taxi.stand}`;
+    else if (sim.phase === 'stopped') {
+      if (parked) title = sim.touchdown && sim.touchdown.reason ? 'LANDED · NOT SUCCESSFUL' : `PARKED · ${taxi.stand}`;
+      else title = sim.touchdown && sim.touchdown.success ? 'STOPPED ON RUNWAY' : 'LANDED · NOT SUCCESSFUL';
+    }
     else if (sim.phase === 'overrun') title = 'RUNWAY OVERRUN';
     else if (sim.phase === 'unsafe') title = 'UNSAFE TOUCHDOWN';
     const dual = isDualCmd(md);
@@ -4106,6 +4202,10 @@
       if (md.flareEngaged) mode += ' · FLARE';
       else if (md.atMode === 'RETARD') mode += ' · RETARD';
       else if (md.flareArmed) mode += ' · FLARE ARM';
+    } else if (sim.phase === 'taxi' && taxi) {
+      mode = `TAXI ${Math.round(Number(taxi.speedKt) || EHEHTaxi.TAXI_SPEED_KT)} KT · VIA ${taxi.runwayId === '21' ? taxi.exit + ' + R2/L2' : taxi.exit}`;
+    } else if (parked && taxi) {
+      mode = `PARKED · ${taxi.stand}`;
     } else if (sim.phase !== 'unsafe') {
       mode = state.brakeDisarmed ? 'AUTO BRAKE DISARM' : 'AUTOBRAKE ' + state.autobrake;
       if (sim.spoilersDeployed) mode += ' · SPD BRK';
@@ -4129,6 +4229,8 @@
       const next = activeNextWaypoint();
       dom.fpRemaining.textContent = `${next.wp.name} ${next.dist.toFixed(1)} NM`;
     } else if (sim.phase === 'air') dom.fpRemaining.textContent = `RWY ${Math.max(0, -trk.alongNm).toFixed(1)} NM`;
+    else if (sim.phase === 'taxi' && taxi) dom.fpRemaining.textContent = `${taxi.stand} · ${(Math.max(0, (Number(taxi.lengthM) || 0) - (Number(taxi.distanceM) || 0)) / 1852).toFixed(1)} NM`;
+    else if (parked && taxi) dom.fpRemaining.textContent = `${taxi.stand} · PARKED`;
     else if (remainingFt >= 0) dom.fpRemaining.textContent = `RWY ${Math.round(remainingFt).toLocaleString('en-US')} FT`;
     else dom.fpRemaining.textContent = `OVER ${Math.round(-remainingFt).toLocaleString('en-US')} FT`;
     panel.dataset.phase = sim.phase;
@@ -4137,7 +4239,12 @@
     const td = sim.touchdown;
     if (td) {
       const over = td.remainingFt < 0;
-      const reason = td.reason || (td.success ? (td.stopped ? 'STOPPED' : 'ROLLING') : (td.stopped ? 'NOT SUCCESSFUL' : 'ROLLOUT'));
+      let reason = td.reason;
+      if (!reason) {
+        if (sim.phase === 'taxi' && taxi) reason = `TAXI TO ${taxi.stand}`;
+        else if (parked && taxi) reason = `PARKED ${taxi.stand}`;
+        else reason = td.success ? (td.stopped ? 'STOPPED' : 'ROLLING') : (td.stopped ? 'NOT SUCCESSFUL' : 'ROLLOUT');
+      }
       const revNow = clamp(Number(sim.reverser) || 0, 0, 1);
       const revText = sim.reverserCmd ? (revNow < 0.5 ? 'DEPLOYING' : 'DEPLOYED') : (revNow > 0.05 ? 'STOWING' : 'STOWED');
       dom.fpStats.hidden = false;
@@ -4198,8 +4305,14 @@
     dom.landBtn.disabled = !available || !!sim.landCall;
     dom.landBtn.classList.toggle('selected', !!sim.landCall && !sim.missed);
     if (sim.touchdown) {
-      const result = sim.touchdown.reason || (sim.phase === 'stopped' ? 'Stopped' : 'Rollout');
-      text = sim.decision ? `${result} · ${sim.decision.summary}` : result;
+      const taxi = sim.taxi;
+      let result;
+      if (sim.touchdown.reason) result = sim.touchdown.reason;
+      else if (sim.phase === 'taxi' && taxi) result = `Taxi to ${taxi.stand}`;
+      else if (sim.phase === 'stopped' && taxi && taxi.parked) result = `Parked ${taxi.stand}`;
+      else result = sim.phase === 'stopped' ? 'Stopped' : 'Rollout';
+      const taxiCaption = !sim.touchdown.reason && (sim.phase === 'taxi' || (sim.phase === 'stopped' && taxi && taxi.parked));
+      text = taxiCaption ? result : (sim.decision ? `${result} · ${sim.decision.summary}` : result);
     } else if (sim.missed) {
       const nav = sim.missedNav;
       const prompt = sim.vs > 0 && state.gear.handle === 'down' ? 'Climbing · gear UP' :
@@ -4571,6 +4684,7 @@
     sim.phase = 'air';
     sim.onGround = false;
     sim.touchdown = null;
+    sim.taxi = null;
     sim.overrun = false;
     sim.spoilersDeployed = false;
     sim.flareUsed = false;
@@ -5855,7 +5969,7 @@
   }
 
   function speedbrakeGroundMode() {
-    return !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
+    return !!(sim && (sim.onGround || ['rollout', 'taxi', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
   }
 
   function setSpeedbrake(pos, opts) {

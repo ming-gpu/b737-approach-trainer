@@ -241,7 +241,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   await p.locator('.ab-pos[data-ab="OFF"]').click();
   if (await p.locator('#abLamp').evaluate(el => el.classList.contains('on'))) fail('OFF did not clear the disarm warning');
   await p.locator('.ab-pos[data-ab="3"]').click();
-  const landed = await waitFor(p, async () => (await attr(p, '#flightPanel', 'data-phase')) === 'stopped', 15000, 20);
+  const landed = await waitFor(p, async () => (await attr(p, '#flightPanel', 'data-phase')) === 'stopped', 120000, 20);
   if (!landed) fail('Short final did not reach stopped for ground EIS check');
   const groundRef = await p.evaluate(() => ({ ref: document.getElementById('n1Cmd1').textContent.trim(), label: document.getElementById('eisThrustRef').textContent.trim(), hidden: document.getElementById('eng1Bug').style.display }));
   if (groundRef.ref !== '' || groundRef.label !== '' || groundRef.hidden !== 'none') fail('EIS reference not blank on ground: ' + JSON.stringify(groundRef));
