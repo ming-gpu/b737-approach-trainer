@@ -6080,7 +6080,7 @@
     if (dom.drawerToggle) dom.drawerToggle.setAttribute('aria-expanded', String(open));
   }
 
-  const mobileLayout = window.matchMedia('(max-width: 820px), (max-width: 960px) and (max-height: 500px)');
+  const mobileLayout = window.matchMedia('(max-width: 820px), (max-width: 1180px) and (orientation: portrait), (max-width: 1100px) and (max-height: 500px)');
 
   function placeFlightPanel() {
     if (!dom.flightPanel) return;

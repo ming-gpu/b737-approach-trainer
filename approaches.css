@@ -133,7 +133,7 @@
   .approach-entry { display: inline; color: #b6c9dc; font: 700 10px var(--cond); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 28vw; }
 }
 
-@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
+@media (max-width: 820px), (max-width: 1180px) and (orientation: portrait), (max-width: 1100px) and (max-height: 500px) {
   .approach-bar { min-height: 50px; height: 50px; max-height: 50px; overflow: hidden; align-content: center; padding: 2px 6px; gap: 2px 4px; flex-wrap: wrap; }
   .approach-pick, .plate-btn, .random-btn { padding: 4px 6px; font-size: 9px; gap: 4px; border-radius: 6px; }
   .random-full { display: none; }
@@ -195,13 +195,13 @@
 .decision-dialog .caution, .capability-note.caution { color: #ffad86; }
 .decision-dialog summary { cursor: pointer; color: #b7daf7; font: 600 12px var(--ui); }
 
-@media (max-width: 820px), (max-width: 960px) and (max-height: 500px) {
+@media (max-width: 820px), (max-width: 1180px) and (orientation: portrait), (max-width: 1100px) and (max-height: 500px) {
   .approach-bar { min-height: 44px; height: 44px; max-height: 44px; padding: 1px 5px; gap: 1px 4px; }
   .approach-pick, .plate-btn, .random-btn { padding: 3px 6px; font-size: 8.8px; }
   .weather-badge { height: 14px; font-size: 8.4px; line-height: 14px; }
 }
 
-@media (min-width: 560px) and (max-width: 960px) and (max-height: 500px) {
+@media (min-width: 560px) and (max-width: 1100px) and (max-height: 500px) {
   .approach-bar { position: absolute; top: 0; right: 0; width: 48%; }
   .approach-pick b { max-width: 18vw; }
   .approach-entry { max-width: 8vw; }

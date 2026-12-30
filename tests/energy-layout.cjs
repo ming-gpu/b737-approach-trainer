@@ -26,7 +26,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
   const fail = (m) => errors.push('ASSERT: ' + m);
 
   // Phone-size one-screen layout, real time.
-  for (const [w, h] of [[430, 932], [430, 745], [390, 844], [360, 800], [375, 667], [320, 640], [844, 390], [667, 375]]) {
+  for (const [w, h] of [[430, 932], [430, 745], [390, 844], [360, 800], [375, 667], [320, 640], [844, 390], [667, 375], [932, 430], [768, 1024], [834, 1194], [1024, 1366], [1080, 480], [1152, 1536]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const p = await ctx.newPage();
     p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${w} console: ${m.text()}`); });
@@ -50,18 +50,17 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
       });
       const panels = Array.from(document.querySelectorAll('.cockpit-canvas > .outside, .cockpit-canvas > .overhead, .cockpit-canvas > .glareshield, .cockpit-canvas > .main-panel, .cockpit-canvas > .p2-panel, .cockpit-canvas > .pedestal')).map(el => ({ name: el.className, ...r(el) }));
       const outside = panels[0], overhead = panels[1];
-      const portraitPhone = window.matchMedia('(orientation: portrait) and (max-width: 500px)').matches;
       const overheadContained = overhead.l >= outside.l - 1 && overhead.r <= outside.r + 1 && overhead.t >= outside.t - 1 && overhead.b <= outside.b + 1;
       const overlaps = [];
       panels.forEach((a, i) => panels.slice(i + 1).forEach((b, j) => {
         const pair = a.name + ' ' + b.name;
         const outsideOverhead = /outside/.test(pair) && /overhead/.test(pair);
-        if (outsideOverhead && portraitPhone && overheadContained) return;
+        if (outsideOverhead && overheadContained) return;
         if (Math.min(a.b, b.b) > Math.max(a.t, b.t) + 1 && Math.min(a.r, b.r) > Math.max(a.l, b.l) + 1) overlaps.push(i + ':' + (i + 1 + j));
       }));
       return {
         scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
-        cockpit: r(c), top: top.bottom, dock: dock.top, overlaps, portraitPhone, overheadContained, offscreen, blocked,
+        cockpit: r(c), top: top.bottom, dock: dock.top, overlaps, overheadContained, offscreen, blocked,
         efisFo: !!document.querySelector('.efis-fo'), baroKnobs: document.querySelectorAll('#baroCaptKnob, #baroFoKnob').length,
         crsInEfis: !!document.querySelector('.efis-capt #navCrsKnob'),
         dme: document.getElementById('hudDme')?.textContent.trim() || '',
@@ -69,19 +68,44 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
         brandMark: !!document.querySelector('.brand-mark'), brand: document.querySelector('.brand')?.textContent.trim() || '',
         sb: document.getElementById('sbStatus').textContent.trim(),
         xpdr: document.querySelector('.xpdr-mode.active')?.textContent.trim(),
-        pause: !!document.getElementById('pauseBtn')
+        pause: !!document.getElementById('pauseBtn'),
+        mcpWellBg: getComputedStyle(document.querySelector('.mcp-col')).backgroundImage,
+        mcpCapOrder: getComputedStyle(document.querySelector('.mcp-cap')).order,
+        mcpCapFont: parseFloat(getComputedStyle(document.querySelector('.mcp-cap')).fontSize),
+        outsideFit: getComputedStyle(document.querySelector('.outside > canvas')).objectFit,
+        gearInside: (() => {
+          const h = document.getElementById('gearHandle').getBoundingClientRect();
+          const p = document.querySelector('.gear-panel').getBoundingClientRect();
+          return h.left >= p.left - 0.5 && h.right <= p.right + 0.5 && h.top >= p.top - 0.5 && h.bottom <= p.bottom + 0.5;
+        })(),
+        abInside: Array.from(document.querySelectorAll('.ab-pos')).every(el => {
+          const b = el.getBoundingClientRect(), p = document.querySelector('.ab-panel').getBoundingClientRect();
+          return b.left >= p.left - 0.5 && b.right <= p.right + 0.5 && b.top >= p.top - 0.5 && b.bottom <= p.bottom + 0.5;
+        }),
+        tabletEfisLabels: innerWidth >= 501 && innerHeight >= 701 ? {
+          crs: getComputedStyle(document.querySelector('.efis-crs .crs-cap')).display !== 'none',
+          baro: parseFloat(getComputedStyle(document.querySelector('.efis-panel .baro-name')).fontSize) >= 6,
+          mins: getComputedStyle(document.querySelector('.efis-mins'), '::before').content !== 'none',
+          range: getComputedStyle(document.querySelector('.efis-range'), '::before').content !== 'none'
+        } : null
       };
     });
     if (info.scrollW !== w || info.scrollH !== h) fail(`${w}x${h}: page scroll ${info.scrollW}x${info.scrollH}`);
     if (info.cockpit.t < info.top - 1 || info.cockpit.b > info.dock + 1 || info.cockpit.l < 0 || info.cockpit.r > w) fail(`${w}: cockpit outside stage`);
     if (info.overlaps.length) fail(`${w}: panels overlap ${JSON.stringify(info.overlaps)}`);
-    if (info.portraitPhone && !info.overheadContained) fail(`${w}: docked overhead is not contained in the outside view`);
+    if (!info.overheadContained) fail(`${w}: corner overhead pods are not contained in the outside view`);
     if (info.offscreen.length) fail(`${w}: offscreen controls ${JSON.stringify(info.offscreen.slice(0, 4))}`);
     if (info.blocked.length) fail(`${w}: blocked controls ${JSON.stringify(info.blocked.slice(0, 4))}`);
     if (info.efisFo || info.baroKnobs !== 1 || !info.crsInEfis) fail(`${w}: EFIS BARO/CRS layout wrong`);
     if (info.hud || info.ident || info.brandMark || /737\s*MAX/i.test(info.brand)) fail(`${w}: removed clutter still present`);
     if (!/DME.*\d+\.\d/.test(info.dme)) fail(`${w}: top-bar DME missing`);
     if (info.sb !== 'OFF' || info.xpdr !== 'TA/RA' || !info.pause) fail(`${w}: defaults wrong ${info.sb}/${info.xpdr}/${info.pause}`);
+    if (info.mcpWellBg !== 'none') fail(`${w}: MCP columns still draw dark wells`);
+    if (info.mcpCapOrder !== '-1' || info.mcpCapFont < 5) fail(`${w}: MCP window titles not above/legible`);
+    if (info.outsideFit !== 'cover') fail(`${w}: windshield canvas not proportionally cropped (${info.outsideFit})`);
+    if (!info.gearInside) fail(`${w}: gear lever extends outside gear panel`);
+    if (!info.abInside) fail(`${w}: autobrake button clipped by panel`);
+    if (info.tabletEfisLabels && !(info.tabletEfisLabels.crs && info.tabletEfisLabels.baro && info.tabletEfisLabels.mins && info.tabletEfisLabels.range)) fail(`${w}: tablet EFIS labels missing`);
     await p.tap('#shortFinalBtn');
     for (const id of ['landBtn', 'goAroundBtn', 'fpToggle', 'drawerToggle']) {
       const reachable = await p.evaluate(id => {
@@ -91,6 +115,72 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
         return el.contains(hit) && b.height >= 32 && b.bottom <= innerHeight;
       }, id);
       if (!reachable) fail(`${w}x${h} cannot tap ${id}`);
+    }
+    await p.screenshot({ path: `/tmp/opencode/energy-layout-${w}.png` });
+    await ctx.close();
+  }
+
+  // Short landscape desktop/tablet-board hit tests and geometry.
+  for (const [w, h] of [[1024, 768], [1366, 768], [1200, 1600]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    const p = await ctx.newPage();
+    p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${w} console: ${m.text()}`); });
+    p.on('pageerror', e => errors.push(`${w} pageerror: ${e.message}`));
+    await p.goto(URL, { waitUntil: 'networkidle' });
+    await p.waitForTimeout(250);
+    const info = await p.evaluate(() => {
+      const b = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+      const top = document.querySelector('.topbar').getBoundingClientRect();
+      const dock = document.querySelector('.stage-caption').getBoundingClientRect();
+      const offscreen = [], blocked = [];
+      document.querySelectorAll('#cockpit button, #cockpit [role="slider"], #cockpit [role="switch"]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < top.bottom - 0.5 || r.bottom > dock.top + 0.5) offscreen.push(el.id || el.className);
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!hit || !(hit === el || el.contains(hit))) blocked.push(el.id || el.className);
+      });
+      const boxes = ['.glareshield', '.main-panel', '.p2-panel', '.pedestal'].map(s => ({ n: s, ...b(document.querySelector(s)) }));
+      const overlaps = [];
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], c = boxes[j];
+        if (Math.min(a.b, c.b) > Math.max(a.t, c.t) + 1 && Math.min(a.r, c.r) > Math.max(a.l, c.l) + 1) overlaps.push(a.n + ' ' + c.n);
+      }
+      return {
+        scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
+        offscreen, blocked, overlaps,
+        cockpit: b(document.getElementById('cockpit')),
+        pfd: b(document.querySelector('.pfd-bezel .display-screen')),
+        mcpFont: parseFloat(getComputedStyle(document.querySelector('.mcp-btn')).fontSize)
+      };
+    });
+    if (info.scrollW !== w || info.scrollH !== h) fail(`${w}x${h}: desktop page scroll ${info.scrollW}x${info.scrollH}`);
+    if (info.cockpit.t < -1 || info.cockpit.b > h + 1 || info.cockpit.l < -1 || info.cockpit.r > w + 1) fail(`${w}x${h}: cockpit outside viewport`);
+    if (info.overlaps.length) fail(`${w}x${h}: desktop panels overlap ${JSON.stringify(info.overlaps)}`);
+    if (info.offscreen.length) fail(`${w}x${h}: desktop offscreen controls ${JSON.stringify(info.offscreen.slice(0, 4))}`);
+    if (info.blocked.length) fail(`${w}x${h}: desktop blocked controls ${JSON.stringify(info.blocked.slice(0, 4))}`);
+    const minPfd = h > w ? 200 : 230;
+    if (info.pfd.w < minPfd || info.mcpFont < 10) fail(`${w}x${h}: desktop displays/MCP too small ${info.pfd.w.toFixed(1)}/${info.mcpFont}`);
+    await p.locator('#shortFinalBtn').click();
+    for (const id of ['landBtn', 'goAroundBtn']) {
+      const reachable = await p.evaluate(id => {
+        const el = document.getElementById(id);
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return el.contains(hit) && r.height >= 32 && r.bottom <= innerHeight;
+      }, id);
+      if (!reachable) fail(`${w}x${h} cannot reach ${id}`);
+    }
+    if (w <= 1180) {
+      await p.locator('#drawerToggle').click();
+      await p.waitForTimeout(360);
+      const drawerReachable = await p.evaluate(() => {
+        const el = document.getElementById('drawerClose');
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return el.contains(hit) && r.height >= 32 && r.bottom <= innerHeight;
+      });
+      if (!drawerReachable) fail(`${w}x${h} cannot reach checklist drawer close`);
     }
     await p.screenshot({ path: `/tmp/opencode/energy-layout-${w}.png` });
     await ctx.close();
