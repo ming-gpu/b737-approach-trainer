@@ -960,6 +960,21 @@
         <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
       </div>
 
+      <section class="tower-panel" id="towerPanel" aria-label="EHEH tower view">
+        <div class="tower-head">
+          <span class="tower-title"><span class="tower-dot" aria-hidden="true"></span>EHEH Tower</span>
+          <span class="tower-meta" id="towerMeta">RWY 21 · LIVE</span>
+        </div>
+        <div class="tower-frame">
+          <canvas id="towerCanvas" width="0" height="0" role="img" aria-label="Perspective view from the EHEH control tower tracking the aircraft"></canvas>
+          <div class="tower-telemetry" aria-hidden="true">
+            <span>HDG <b id="towerHdg">---°</b></span>
+            <span>ALT <b id="towerAlt">--- FT</b></span>
+            <span>GS <b id="towerGs">--- KT</b></span>
+          </div>
+        </div>
+      </section>
+
       <div class="side-body" id="sideBody">
         <div class="focus-card" id="focusCard"></div>
         <div class="free-card" id="freeCard" hidden></div>
@@ -1049,6 +1064,7 @@
 <script src="eheh-taxi.js"></script>
 <script src="approaches.js"></script>
 <script src="missed.js"></script>
+<script src="tower-view.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

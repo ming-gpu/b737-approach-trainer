@@ -6783,6 +6783,17 @@
       renderLandingPanel();
       renderCaption();
       drawOutside();
+      if (window.TowerView && window.TowerView.isDesktop()) {
+        window.TowerView.update({
+          geometry: RUNWAY,
+          x: sim.x, y: sim.y, altFt: sim.alt,
+          hdgMag: sim.hdg, pitchDeg: sim.pitch, rollDeg: sim.roll,
+          gsKt: sim.gs, phase: sim.phase, onGround: sim.onGround,
+          gearDown: state.gear.position === 'down', flaps: state.flaps,
+          spoilersDeployed: sim.spoilersDeployed, paused,
+          runwayId: RUNWAY ? RUNWAY.runwayId : ''
+        });
+      }
     }
     requestAnimationFrame(tick);
   }

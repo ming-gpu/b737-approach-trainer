@@ -3423,3 +3423,58 @@ body .weather-badge { color: #a8adb0; }
   55% { transform: translateY(2%) scale(.995); }
   100% { transform: none; }
 }
+
+/* ==========================================================================
+   Desktop-only EHEH tower view (fixed tower camera tracking the aircraft)
+   ========================================================================== */
+.tower-panel { display: none; }
+@media (min-width: 1181px) {
+  .tower-panel {
+    display: block; flex: none; padding: 9px 14px 10px;
+    border-bottom: 1px solid #1c2a39;
+    background: linear-gradient(180deg, rgba(13, 22, 32, .96), rgba(9, 15, 23, .92));
+  }
+  .tower-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 6px;
+  }
+  .tower-title {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 700 9.5px var(--cond); letter-spacing: .16em; text-transform: uppercase;
+    color: #d6e4f0;
+  }
+  .tower-dot {
+    width: 5px; height: 5px; border-radius: 50%; flex: none;
+    background: var(--cyan); box-shadow: 0 0 7px rgba(56, 232, 255, .8);
+  }
+  .tower-panel.paused .tower-dot { background: var(--amber); box-shadow: 0 0 7px rgba(255, 182, 72, .75); }
+  .tower-meta { font: 600 8px var(--av); letter-spacing: .035em; color: #8ea4b8; white-space: nowrap; }
+  .tower-panel.paused .tower-meta { color: var(--amber-2); }
+  .tower-frame {
+    position: relative; width: 100%; height: 122px; border-radius: 9px; overflow: hidden;
+    border: 1px solid #26394c; background: #0b131c;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .04), 0 6px 16px rgba(0, 0, 0, .35);
+  }
+  .tower-frame canvas { display: block; width: 100%; height: 100%; }
+  .tower-telemetry {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 7px 8px 4px;
+    background: linear-gradient(180deg, rgba(5, 10, 15, 0), rgba(5, 10, 15, .74) 48%);
+    font: 600 8px var(--av); color: #b5c8d9; pointer-events: none;
+    text-shadow: 0 1px 2px #000;
+  }
+  .tower-telemetry span { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; white-space: nowrap; }
+  .tower-telemetry b { color: #f2f8fd; font-weight: 700; letter-spacing: .01em; }
+  .tower-telemetry span:last-child { text-align: right; }
+}
+@media (min-width: 1181px) and (max-height: 680px) {
+  .side-panel {
+    overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: #2a3c4f transparent;
+  }
+  .side-panel::-webkit-scrollbar { width: 6px; }
+  .side-panel::-webkit-scrollbar-thumb { background: #2a3c4f; border-radius: 99px; }
+  .side-head, .tower-panel, .side-foot { flex: none; }
+  .side-body { flex: 1 0 auto; min-height: 230px; overflow-y: visible; }
+}
