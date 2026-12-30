@@ -336,7 +336,8 @@ async function runQuadrantFlow(page, io, label, reportFail) {
   const browser = await chromium.launch({
     headless: true,
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
-    args: ['--no-sandbox']
+    // Accelerated frames can trigger audio before the first pointer event on HTTPS.
+    args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required']
   });
   const errors = [];
   const fail = (m) => errors.push('ASSERT: ' + m);
