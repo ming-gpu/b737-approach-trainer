@@ -594,8 +594,11 @@ async function canvasScan(page) {
       if (!(strobeInfo.coreRadius >= nav.port.radius && strobeInfo.glowRadius > nav.port.glowRadius && strobeInfo.intensity > nav.port.intensity)) {
         fail('Strobe not clearly brighter than nav: ' + JSON.stringify({ strobe: strobeInfo, nav: nav.port }));
       }
-      if (!(landingInfo.glowRadius > strobeInfo.glowRadius && landingInfo.rayLength > strobeInfo.rayLength)) {
-        fail('Landing light halo/rays should exceed strobe: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
+      if (!(landingInfo.glowRadius > nav.port.glowRadius && landingInfo.intensity > nav.port.intensity)) {
+        fail('Landing light should exceed nav light prominence: ' + JSON.stringify({ landing: landingInfo, nav: nav.port }));
+      }
+      if (!(landingInfo.glowRadius <= strobeInfo.glowRadius && landingInfo.rayLength <= strobeInfo.rayLength * 1.1)) {
+        fail('Landing light halo/rays exaggerated beyond strobe: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
       }
       if (!lightTests.sameDraws) fail('Paused identical light frame redrew: ' + lightTests.d0 + ' -> ' + lightTests.d1);
     }

@@ -1205,9 +1205,9 @@
 
   function drawAircraftLights(ctx, frame) {
     const H = frame.cssH;
-    const landingCore = clamp(H * 0.017, 1.7, 2.4);
-    const landingGlow = clamp(H * 0.046, 4.6, 6.6);
-    const landingRay = landingGlow * 1.85;
+    const landingCore = clamp(H * 0.0105, 1.3, 1.65);
+    const landingGlow = clamp(H * 0.026, 2.9, 3.7);
+    const landingRay = landingGlow * 1.25;
     const strobeCore = clamp(H * 0.012, 1.2, 1.7);
     const strobeGlow = clamp(H * 0.039, 4.1, 5.6);
     const strobeRay = strobeGlow * 1.4;
@@ -1308,8 +1308,8 @@
       ctx.fill();
     }
 
-    // Left/right landing lights: warm-white bright core, larger halo and rays,
-    // clearly more prominent than navigation lights and visible at long range.
+    // Left/right landing lights: compact warm-white glow, more prominent than
+    // navigation lights without overwhelming the aircraft silhouette.
     const landingDefs = [
       { side: 'left', kind: 'landing-left', z: -8.0, on: frame.lightsLeft },
       { side: 'right', kind: 'landing-right', z: 8.0, on: frame.lightsRight }
@@ -1330,28 +1330,28 @@
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingGlow);
-      halo.addColorStop(0, 'rgba(255,255,246,.95)');
-      halo.addColorStop(0.26, 'rgba(255,247,215,.66)');
-      halo.addColorStop(0.58, 'rgba(255,229,164,.24)');
+      halo.addColorStop(0, 'rgba(255,253,238,.82)');
+      halo.addColorStop(0.36, 'rgba(255,244,206,.42)');
+      halo.addColorStop(0.68, 'rgba(255,229,164,.12)');
       halo.addColorStop(1, 'rgba(255,220,140,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(p[0], p[1], landingGlow, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,247,218,.70)';
-      ctx.lineWidth = 1.05;
-      for (let k = 0; k < 8; k++) {
-        const ang = k * Math.PI / 4 + 0.18;
-        const len = landingRay * (k % 2 ? 0.58 : 1);
+      ctx.strokeStyle = 'rgba(255,247,218,.36)';
+      ctx.lineWidth = 0.8;
+      for (let k = 0; k < 4; k++) {
+        const ang = k * Math.PI / 2 + 0.5;
+        const len = landingRay * (k % 2 ? 0.72 : 1);
         ctx.beginPath();
-        ctx.moveTo(p[0] + Math.cos(ang) * landingCore * 0.85, p[1] + Math.sin(ang) * landingCore * 0.85);
+        ctx.moveTo(p[0] + Math.cos(ang) * landingCore * 0.9, p[1] + Math.sin(ang) * landingCore * 0.9);
         ctx.lineTo(p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len);
         ctx.stroke();
       }
       ctx.restore();
       const core = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingCore);
       core.addColorStop(0, '#ffffff');
-      core.addColorStop(0.55, '#fffdf0');
+      core.addColorStop(0.55, '#fffbea');
       core.addColorStop(1, '#ffe6a6');
       ctx.fillStyle = core;
       ctx.beginPath();
