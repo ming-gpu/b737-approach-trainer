@@ -60,7 +60,7 @@ const mod = (n, m) => ((n % m) + m) % m;
   if (s.state.baro.capt !== 1008 || s.state.baro.captStd) fail('Horizontal BARO drag did not set 1008 QNH: ' + JSON.stringify(s.state.baro));
   if (!s.guided.done.baro) fail('Guided BARO item not verified after horizontal drag: ' + JSON.stringify(s.guided));
 
-  // 2. EFIS minimums: progressive drag, exact 1 ft precision, coarse wheel and Alt+wheel fine.
+  // 2. EFIS minimums: progressive drag, 10 ft step precision, coarse wheel and Alt+wheel fine.
   await p.locator('#minsBaroBtn').click();
   await p.locator('#minsKnob').focus();
   await p.keyboard.press('Home');
@@ -79,7 +79,7 @@ const mod = (n, m) => ((n % m) + m) % m;
   await p.keyboard.press('ArrowDown');
   if ((await val('#minsKnob')) !== 1000) fail('MINS keyboard did not return to 1000');
   await drag('#minsKnob', -20, 0, 6);
-  if ((await val('#minsKnob')) !== 980) fail('MINS initial fine drag not 1 ft/px: ' + (await val('#minsKnob')));
+  if ((await val('#minsKnob')) !== 980) fail('MINS initial fine drag did not reach 980: ' + (await val('#minsKnob')));
   await drag('#minsKnob', 20, 0, 6);
   if ((await val('#minsKnob')) !== 1000) fail('MINS fine drag did not return to 1000');
   await drag('#minsKnob', -150, 0, 16);
@@ -87,20 +87,23 @@ const mod = (n, m) => ((n % m) + m) % m;
   if (mv !== 250) fail('MINS progressive 150 px drag should move about 750 ft to 250: ' + mv);
   await drag('#minsKnob', -4, 0, 4);
   mv = await val('#minsKnob');
-  if (mv !== 246) fail('MINS short fine drag after coarse motion did not reach 246: ' + mv);
-  if ((await p.locator('#minsReadout').textContent()) !== '246') fail('MINS readout not 246');
+  if (mv !== 250) fail('MINS short fine drag should stay on 10 ft step: ' + mv);
+  await drag('#minsKnob', -6, 0, 4);
+  mv = await val('#minsKnob');
+  if (mv !== 240) fail('MINS 10 ft fine drag step failed: ' + mv);
+  if ((await p.locator('#minsReadout').textContent()) !== '240') fail('MINS readout not 240');
   await p.keyboard.down('Alt');
   await wheel('#minsKnob', 0, -100);
   await p.keyboard.up('Alt');
-  if ((await val('#minsKnob')) !== 247) fail('MINS Alt+wheel fine +1 failed: ' + (await val('#minsKnob')));
+  if ((await val('#minsKnob')) !== 250) fail('MINS Alt+wheel fine +10 failed: ' + (await val('#minsKnob')));
   await p.keyboard.down('Alt');
   await wheel('#minsKnob', -100, 0);
   await p.keyboard.up('Alt');
-  if ((await val('#minsKnob')) !== 246) fail('MINS Alt+horizontal wheel fine -1 failed: ' + (await val('#minsKnob')));
+  if ((await val('#minsKnob')) !== 240) fail('MINS Alt+horizontal wheel fine -10 failed: ' + (await val('#minsKnob')));
   await wheel('#minsKnob', 0, -100);
-  if ((await val('#minsKnob')) !== 346) fail('MINS normal coarse wheel +100 failed: ' + (await val('#minsKnob')));
+  if ((await val('#minsKnob')) !== 340) fail('MINS normal coarse wheel +100 failed: ' + (await val('#minsKnob')));
   await wheel('#minsKnob', 0, -1);
-  if ((await val('#minsKnob')) !== 356) fail('MINS small normal wheel event not coarse: ' + (await val('#minsKnob')));
+  if ((await val('#minsKnob')) !== 350) fail('MINS small normal wheel event not coarse: ' + (await val('#minsKnob')));
 
   await p.locator('#minsRadioBtn').click();
   await p.locator('#minsKnob').focus();
@@ -109,11 +112,11 @@ const mod = (n, m) => ((n % m) + m) % m;
   await p.keyboard.down('Alt');
   await wheel('#minsKnob', 200, 0);
   await p.keyboard.up('Alt');
-  if ((await val('#minsKnob')) !== 1) fail('RA Alt+wheel precision should be 1 ft: ' + (await val('#minsKnob')));
+  if ((await val('#minsKnob')) !== 10) fail('RA Alt+wheel precision should be 10 ft: ' + (await val('#minsKnob')));
   await p.keyboard.down('Alt');
   await wheel('#minsKnob', 0, 100);
   await p.keyboard.up('Alt');
-  if ((await val('#minsKnob')) !== 0) fail('RA Alt+wheel -1 ft failed');
+  if ((await val('#minsKnob')) !== 0) fail('RA Alt+wheel -10 ft failed');
   await wheel('#minsKnob', 100, 0);
   await wheel('#minsKnob', 100, 0);
   if ((await val('#minsKnob')) !== 200) fail('RA coarse horizontal wheel exact 200 failed');
@@ -445,7 +448,7 @@ const mod = (n, m) => ((n % m) + m) % m;
   if (mod(mhDiag - mhBefore, 360) !== 15) fail('Touch diagonal knob drag double-stepped: ' + mhBefore + ' -> ' + mhDiag);
   await touchDrag('#mcpHdgKnob', -30, -30, 8);
 
-  // Touch MINS on phone: a short progressive drag plus a 4 px fine drag reaches exact 246.
+  // Touch MINS on phone: a short progressive drag plus 10 ft fine steps.
   await mp.locator('#minsBaroBtn').click();
   await touchDrag('#minsKnob', -150, 0, 16);
   let ms = await msnap();
@@ -454,8 +457,11 @@ const mod = (n, m) => ((n % m) + m) % m;
   }
   await touchDrag('#minsKnob', -4, 0, 4);
   ms = await msnap();
-  if (ms.state.efis.minsBaro !== 246) fail('Phone fine drag after coarse drag did not reach 246: ' + JSON.stringify(ms.state.efis));
-  if ((await mp.locator('#minsReadout').textContent()) !== '246') fail('Phone MINS readout not 246');
+  if (ms.state.efis.minsBaro !== 250) fail('Phone fine drag moved below 10 ft step: ' + JSON.stringify(ms.state.efis));
+  await touchDrag('#minsKnob', -20, 0, 8);
+  ms = await msnap();
+  if (ms.state.efis.minsBaro !== 230) fail('Phone fine drag after coarse drag did not reach 230: ' + JSON.stringify(ms.state.efis));
+  if ((await mp.locator('#minsReadout').textContent()) !== '230') fail('Phone MINS readout not 230');
 
   // Touch light switch: on, then remain on after synthetic click delay.
   const lightSel = '.light-switch[data-light="left"]';

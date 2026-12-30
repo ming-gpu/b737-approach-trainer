@@ -3737,7 +3737,7 @@
   function setMinsValue(value) {
     const e = state.efis;
     const max = e.minsMode === 'RADIO' ? 1000 : 14000;
-    const v = clamp(Math.round(value), 0, max);
+    const v = clamp(roundTo(value, 10), 0, max);
     if (e.minsMode === 'RADIO') e.minsRadio = v; else e.minsBaro = v;
     e.minsActive = true;
     e.minsAck = false;
@@ -5321,8 +5321,9 @@
     return { axis: 'x', delta: e.deltaX };
   }
 
-  // EFIS minimums: fine 1 ft/px for the first 30 px, then a progressive
-  // long-motion gain so ~150 px travels ~750 ft for practical phone use.
+  // EFIS minimums: fine 1 ft/px for the first 30 px (quantized to 10 ft
+  // steps), then a progressive long-motion gain so ~150 px travels ~750 ft
+  // for practical phone use.
   const MINS_DRAG_FINE_PX = 30;
   const MINS_DRAG_COARSE_GAIN = 6;
   function minsDragCurve(distance) {
@@ -5389,11 +5390,11 @@
         const raw = picked.axis === 'x' ? picked.delta : -picked.delta;
         const dir = raw < 0 ? -1 : raw > 0 ? 1 : 0;
         if (!dir) return;
-        // Alt+wheel is always a 1 ft fine adjustment. Normal wheel is coarse:
+        // Alt+wheel is a 10 ft fine adjustment. Normal wheel is coarse:
         // a conventional mouse notch (100 px) moves 100 ft, with a 10 ft floor
         // so small trackpad events remain visibly coarse.
         if (e.altKey) {
-          const next = norm(opts.get() + dir);
+          const next = norm(opts.get() + dir * step);
           if (next !== opts.get()) opts.apply(next);
           return;
         }
@@ -6136,7 +6137,7 @@
     bindKnob(dom.minsKnob, {
       get: () => selectedMinimum(),
       apply: (v) => setMinsValue(v),
-      step: 1, keyStep: 10, dragCurve: minsDragCurve, min: 0, max: 14000,
+      step: 10, dragCurve: minsDragCurve, min: 0, max: 14000,
       wheelMagnitude: true,
       onClick: () => pushMinsKnob()
     });
