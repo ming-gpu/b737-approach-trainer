@@ -122,15 +122,14 @@ async function canvasScan(page) {
     if (snapStart.canvas.width < 250 || snapStart.canvas.height < 90) fail('Tower canvas backing store too small: ' + JSON.stringify(snapStart.canvas));
     if (snapStart.aircraft.scale !== 1) fail('Aircraft geometry scale is not 1.0: ' + snapStart.aircraft.scale);
     if (snapStart.aircraft.naturalExtentPx >= 6) fail('Start aircraft expected distant sub-6px model');
-    if (snapStart.aircraft.renderMode !== 'marker') fail('Distant aircraft should use compact marker/tag, not enlarged mesh: ' + snapStart.aircraft.renderMode);
-    if (!(snapStart.aircraft.markerLengthPx > 0 && snapStart.aircraft.markerLengthPx <= 5)) {
-      fail('Distant marker exceeds 5 px cap: ' + snapStart.aircraft.markerLengthPx);
+    if (snapStart.aircraft.renderMode !== 'model') fail('Distant aircraft must keep true-scale model, got: ' + snapStart.aircraft.renderMode);
+    if ('markerLengthPx' in snapStart.aircraft) fail('Distant marker field should be removed');
+    if ('tag' in snapStart.aircraft) fail('Aircraft label field should be removed');
+    if (!snapStart.aircraft.bbox || snapStart.aircraft.bbox.maxX - snapStart.aircraft.bbox.minX > 5 ||
+        snapStart.aircraft.bbox.maxY - snapStart.aircraft.bbox.minY > 5) {
+      fail('Distant model is oversized: ' + JSON.stringify(snapStart.aircraft.bbox));
     }
-    if (!snapStart.aircraft.bbox || snapStart.aircraft.bbox.maxX - snapStart.aircraft.bbox.minX > 7 ||
-        snapStart.aircraft.bbox.maxY - snapStart.aircraft.bbox.minY > 7) {
-      fail('Distant marker is oversized: ' + JSON.stringify(snapStart.aircraft.bbox));
-    }
-    if (snapStart.aircraft.tag !== 'B38M') fail('Aircraft tag is not B38M: ' + snapStart.aircraft.tag);
+    if (snapStart.aircraft.faces < 200) fail('Distant aircraft missing true-scale faces');
     if (!snapStart.aircraft.shadowVisible) fail('Aircraft ground shadow not drawn at start');
     const startCanvas = await canvasScan(page);
     if (!startCanvas || startCanvas.colors < 80 || startCanvas.green < 100 || startCanvas.gray < 100 || startCanvas.sky < 100 || startCanvas.bright < 10) {
@@ -177,12 +176,10 @@ async function canvasScan(page) {
     }
     if (sShort.aircraft.groundY <= sShort.aircraft.screenY) fail('Short-final ground point not below airborne aircraft');
     if (sShort.aircraft.scale !== 1) fail('Short-final geometry scaled: ' + sShort.aircraft.scale);
-    if (sShort.aircraft.renderMode === 'marker') {
-      if (!(sShort.aircraft.markerLengthPx > 0 && sShort.aircraft.markerLengthPx <= 5)) {
-        fail('Short-final distant marker exceeds 5 px cap: ' + sShort.aircraft.markerLengthPx);
-      }
-    } else if (sShort.aircraft.faces < 200) {
-      fail('Short-final 3D model missing faces');
+    if (sShort.aircraft.renderMode !== 'model' || sShort.aircraft.faces < 200) {
+      fail('Short-final true-scale 3D model missing faces: ' + JSON.stringify({
+        mode: sShort.aircraft.renderMode, faces: sShort.aircraft.faces
+      }));
     }
     const shortCanvas = await canvasScan(page);
     if (shortCanvas.hash === startCanvas.hash) fail('Tower view did not update from initial approach to short final');
@@ -354,12 +351,8 @@ async function canvasScan(page) {
         fail(c.name + ': aircraft silhouette out of frame');
       }
       if (s.aircraft.scale !== 1) fail(c.name + ': scale changed from true 1.0');
-      if (s.aircraft.renderMode === 'marker') {
-        if (!(s.aircraft.markerLengthPx > 0 && s.aircraft.markerLengthPx <= 5)) fail(c.name + ': marker exceeds 5 px cap');
-      } else {
-        const ext = Math.max(s.aircraft.bbox.maxX - s.aircraft.bbox.minX, s.aircraft.bbox.maxY - s.aircraft.bbox.minY);
-        if (ext < 5) fail(c.name + ': 3D model unexpectedly tiny without marker: ' + ext);
-      }
+      if (s.aircraft.renderMode !== 'model') fail(c.name + ': aircraft should always render true-scale model');
+      if (s.aircraft.faces < 200) fail(c.name + ': true-scale 3D faces missing');
       seenYaw.add(Math.round(s.camera.yawDeg));
     }
     if (seenYaw.size < 3) fail('Tower camera did not yaw-track aircraft across bearings: ' + Array.from(seenYaw).join(','));
@@ -419,10 +412,11 @@ async function canvasScan(page) {
     {
       for (const x of track.sweep) {
         if (x.scale !== 1) fail('Heading sweep changed model scale');
-        if (x.max > track.approach.aircraft.runwayWidthAtPointPx * 1.25 && x.mode === 'model') {
+        if (x.mode !== 'model') fail('Heading sweep used marker instead of model: ' + JSON.stringify(x));
+        if (x.max > track.approach.aircraft.runwayWidthAtPointPx * 1.25) {
           fail('Heading sweep ballooned beyond runway scale: ' + JSON.stringify(x));
         }
-        if (x.mode === 'marker' ? x.max > 7 : x.max < 5) fail('Heading sweep bad mode/size: ' + JSON.stringify(x));
+        if (!(x.max > 0)) fail('Heading sweep model collapsed: ' + JSON.stringify(x));
       }
     }
     {

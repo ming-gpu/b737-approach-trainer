@@ -19,8 +19,6 @@
   // Telephoto lens keeps parked/abeam aircraft readable while every scene
   // object stays under one uniform perspective projection (no model scaling).
   const TELEPHOTO_FACTOR = 6.0;
-  const MARKER_BELOW_PX = 6.0;
-  const MARKER_LENGTH_PX = 5.0;
   const SUN = normalize3([0.36, 0.78, 0.50]);
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -1100,70 +1098,14 @@
       ctx.fill('nonzero');
     }
 
-    const markerMode = frame.naturalExtent < MARKER_BELOW_PX;
-    const markerLen = clamp(frame.naturalExtent * 1.5, 3.5, MARKER_LENGTH_PX);
     let bbox = { minX: W, minY: H, maxX: -W, maxY: -H };
     const navLights = [];
     let drawFacesCount = 0;
     let screenVertices = 0;
 
-    if (markerMode) {
-      // Sub-5 px spotting marker only when the true-scale 3D aircraft would
-      // collapse to a few pixels; it never replaces or enlarges close geometry.
-      const nW = frame.toWorld(19.75, -0.15, 0, 1);
-      const tW = frame.toWorld(-19.75, 1.0, 0, 1);
-      const np = frame.project(nW[0], nW[1], nW[2]);
-      const tp = frame.project(tW[0], tW[1], tW[2]);
-      let ux = 1, uy = 0;
-      if (np && tp) {
-        const dx = np[0] - tp[0], dy = np[1] - tp[1];
-        const l = Math.hypot(dx, dy);
-        if (l > 1e-5) { ux = dx / l; uy = dy / l; }
-      }
-      const vx = -uy, vy = ux;
-      const cx = frame.center[0], cy = frame.center[1];
-      const half = markerLen / 2;
-      const nose = [cx + ux * half, cy + uy * half];
-      const tail = [cx - ux * half, cy - uy * half];
-      const wingCx = cx - ux * half * 0.12, wingCy = cy - uy * half * 0.12;
-      const wingHalf = half * 0.72;
-      const wL = [wingCx + vx * wingHalf, wingCy + vy * wingHalf];
-      const wR = [wingCx - vx * wingHalf, wingCy - vy * wingHalf];
-      const tailCx = cx - ux * half * 0.62, tailCy = cy - uy * half * 0.62;
-      const tailHalf = half * 0.34;
-      const tL = [tailCx + vx * tailHalf, tailCy + vy * tailHalf];
-      const tR = [tailCx - vx * tailHalf, tailCy - vy * tailHalf];
-      const drawMarker = (color, width) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(tail[0], tail[1]); ctx.lineTo(nose[0], nose[1]);
-        ctx.moveTo(wL[0], wL[1]); ctx.lineTo(wR[0], wR[1]);
-        ctx.moveTo(tL[0], tL[1]); ctx.lineTo(tR[0], tR[1]);
-        ctx.stroke();
-      };
-      drawMarker('rgba(4,10,15,.85)', 2.1);
-      drawMarker('#e4f3fc', 1.0);
-      // Port red / starboard green tip dots when the projected tips separate.
-      if (markerLen >= 4.0) {
-        const port = frame.project(...frame.toWorld(-6.8, 0.62, -17.9, 1));
-        const star = frame.project(...frame.toWorld(-6.8, 0.62, 17.9, 1));
-        const sep = port && star ? Math.hypot(port[0] - star[0], port[1] - star[1]) : 0;
-        if (port && star && sep >= 8.5) {
-          ctx.fillStyle = '#ff5d54';
-          ctx.beginPath(); ctx.arc(port[0], port[1], 0.85, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#62ff9a';
-          ctx.beginPath(); ctx.arc(star[0], star[1], 0.85, 0, Math.PI * 2); ctx.fill();
-          navLights.push({ side: 'port', color: '#ff5d54', x: port[0], y: port[1] });
-          navLights.push({ side: 'starboard', color: '#62ff9a', x: star[0], y: star[1] });
-        }
-      }
-      bbox = {
-        minX: cx - half, minY: cy - half, maxX: cx + half, maxY: cy + half
-      };
-    } else {
+    {
       // True-scale shaded 3D faces: no geometry scaling or silhouette boost.
+      // At long range this naturally resolves to a dot or vanishes.
       const drawFaces = [];
       const srcFaces = frame.gearDown ? model.faces.concat(model.gear) : model.faces;
       const allScreen = [];
@@ -1248,23 +1190,6 @@
       }
     }
 
-    // Compact B38M tag for distance legibility.
-    if (bbox.maxX > bbox.minX) {
-      const label = 'B38M';
-      ctx.font = '700 7px "JetBrains Mono", ui-monospace, monospace';
-      const tw = ctx.measureText(label).width;
-      const lx = clamp(frame.center[0] + Math.max(17, (bbox.maxX - bbox.minX) * 0.5 + 7), 5, W - tw - 10);
-      const ly = clamp((bbox.minY + bbox.maxY) * 0.5 - 6, 5, H - 30);
-      ctx.fillStyle = 'rgba(5,11,17,.72)';
-      ctx.fillRect(lx - 3, ly - 1, tw + 6, 10);
-      ctx.strokeStyle = 'rgba(126,198,226,.45)';
-      ctx.lineWidth = 0.7;
-      ctx.strokeRect(lx - 3, ly - 1, tw + 6, 10);
-      ctx.fillStyle = '#dff4ff';
-      ctx.textBaseline = 'top';
-      ctx.fillText(label, lx, ly + 0.5);
-    }
-
     frame.debug = {
       shadowVisible: shadowProjected,
       shadowAlpha: shAlpha,
@@ -1272,12 +1197,9 @@
       shadowBounds,
       shadowStretch,
       bbox,
-      renderMode: markerMode ? 'marker' : 'model',
-      markerLengthPx: markerMode ? markerLen : 0,
       faces: drawFacesCount,
       screenVertices,
       navLights,
-      tag: 'B38M',
       center: frame.center,
       ground: frame.ground
     };
@@ -1425,8 +1347,7 @@
         naturalLengthPx: f.naturalLength,
         naturalExtentPx: f.naturalExtent,
         runwayWidthAtPointPx: f.runwayWidthAtPointPx,
-        renderMode: d.renderMode || 'model',
-        markerLengthPx: d.markerLengthPx || 0,
+        renderMode: 'model',
         bbox: d.bbox || null,
         shadowVisible: !!d.shadowVisible,
         shadowAlpha: d.shadowAlpha || 0,
@@ -1434,8 +1355,7 @@
         shadowStretch: d.shadowStretch || 1,
         faces: d.faces || 0,
         screenVertices: d.screenVertices || 0,
-        navLights: d.navLights || [],
-        tag: d.tag || 'B38M'
+        navLights: d.navLights || []
       },
       hud: Object.assign({}, state.domCache)
     };
