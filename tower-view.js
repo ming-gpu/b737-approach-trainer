@@ -41,22 +41,42 @@
     return !!(desktopMq && desktopMq.matches);
   }
 
-  const state = {
-    initialized: false,
-    canvas: null,
-    els: null,
-    world: null,
-    worldGeo: null,
-    worldGround: null,
-    worldVersion: 0,
-    cssW: 0,
-    cssH: 0,
-    dpr: 1,
-    lastSig: '',
-    frame: null,
-    drawCount: 0,
-    domCache: {}
-  };
+  const STROBE_PERIOD = 1.25;
+  const STROBE_FLASHES = [
+    { start: 0.00, duration: 0.075, peak: 1.00 },
+    { start: 0.17, duration: 0.085, peak: 0.86 }
+  ];
+
+  function strobeIntensityAt(time) {
+    const p = mod(Number(time) || 0, STROBE_PERIOD);
+    let out = 0;
+    for (const f of STROBE_FLASHES) {
+      if (p < f.start || p > f.start + f.duration) continue;
+      const u = (p - f.start) / f.duration;
+      const edge = 0.22;
+      const shape = u < edge ? u / edge : (u > 1 - edge ? (1 - u) / edge : 1);
+      out = Math.max(out, f.peak * shape);
+    }
+    return clamp(out, 0, 1);
+  }
+
+  function createSurface(name, canvasId, opts) {
+    const o = opts || {};
+    return {
+      name, canvasId, panelId: o.panelId || null,
+      desktopOnly: !!o.desktopOnly, mobileOnly: !!o.mobileOnly,
+      telemetry: !!o.telemetry,
+      initialized: false, active: false, canvas: null, ctx: null, els: null,
+      cssW: 0, cssH: 0, dpr: 1, lastSig: '', frame: null, drawCount: 0, domCache: {}
+    };
+  }
+  const desktopSurface = createSurface('desktop', 'towerCanvas', {
+    panelId: 'towerPanel', desktopOnly: true, telemetry: true
+  });
+  const mobileSurface = createSurface('mobile', 'mobileTowerCanvas', {
+    panelId: 'mobileTowerPanel', mobileOnly: true
+  });
+  const worldCache = { geo: null, ground: null, world: null, version: 0 };
 
   /* ------------------------------------------------------------------------
      Static airport world (reuses Runway.buildGroundLayout and EHEH_GROUND)
@@ -546,7 +566,7 @@
     [13.0, -3.0, 0], [-0.75, -3.0, 3.37], [-0.75, -3.0, -3.37]
   ];
 
-  function computeFrame(input, world) {
+  function computeFrame(input, world, surface) {
     const geo = input.geometry;
     const rw = geo.toRunway(Number(input.x) || 0, Number(input.y) || 0);
     const alongM = rw.alongNm * NM_TO_M;
@@ -560,7 +580,7 @@
     let dirX = 1, dirZ = 0;
     if (D > 1e-4) { dirX = acX / D; dirZ = acZ / D; } else D = 0.001;
 
-    const cssW = state.cssW, cssH = state.cssH;
+    const cssW = surface.cssW, cssH = surface.cssH;
     const cy = cssH / 2;
 
     // Surface elevation comes from the shared runway geometry; the airport
@@ -735,7 +755,12 @@
       naturalSpan: axes.span, naturalLength: axes.length, naturalExtent: axes.max,
       runwayWidthAtPointPx,
       acF, acR, acU, toWorld: cam.toWorld,
-      gearDown: !!input.gearDown
+      gearDown: !!input.gearDown,
+      lightsLeft: input.lightsLeft != null ? !!input.lightsLeft : !!(input.lights && input.lights.left),
+      lightsRight: input.lightsRight != null ? !!input.lightsRight : !!(input.lights && input.lights.right),
+      time: Number.isFinite(Number(input.time)) ? Number(input.time) : 0,
+      paused: !!input.paused,
+      surfaceName: surface.name
     };
     return frame;
   }
@@ -893,11 +918,11 @@
     return `rgb(${clamp(Math.round(color[0] * factor), 0, 255)},${clamp(Math.round(color[1] * factor), 0, 255)},${clamp(Math.round(color[2] * factor), 0, 255)})`;
   }
 
-  function renderScene(frame) {
-    const ctx = state.ctx;
+  function renderScene(surface, frame) {
+    const ctx = surface.ctx;
     const W = frame.cssW, H = frame.cssH;
     const world = frame.world;
-    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    ctx.setTransform(surface.dpr, 0, 0, surface.dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
     // Sky and horizon.
@@ -1099,7 +1124,6 @@
     }
 
     let bbox = { minX: W, minY: H, maxX: -W, maxY: -H };
-    const navLights = [];
     let drawFacesCount = 0;
     let screenVertices = 0;
 
@@ -1158,37 +1182,10 @@
           if (p[1] < bbox.minY) bbox.minY = p[1];
           if (p[1] > bbox.maxY) bbox.maxY = p[1];
         }
-        const span = Math.hypot(
-          Math.max(0, bbox.maxX - bbox.minX), Math.max(0, bbox.maxY - bbox.minY)
-        );
-        // Navigation lights at the winglets: port (-z) red, starboard (+z) green.
-        // In edge-on views the two tips overlap; suppress overlap clutter.
-        if (span > 6) {
-          const nav = [
-            [-6.8, 0.62, -17.9, '#ff5d54', 'port'],
-            [-6.8, 0.62, 17.9, '#62ff9a', 'starboard']
-          ];
-          const projected = nav.map(([lx, ly, lz, col, side]) => {
-            const w = frame.toWorld(lx, ly, lz, 1);
-            const c = frame.toCam(w[0], w[1], w[2]);
-            const p = c[2] > NEAR_M ? frame.camToScreen(c) : null;
-            return { p, col, side };
-          });
-          const a = projected[0].p, b = projected[1].p;
-          const sep = a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0;
-          if (sep >= 8.5) {
-            for (const item of projected) {
-              if (!item.p) continue;
-              ctx.fillStyle = item.col;
-              ctx.beginPath();
-              ctx.arc(item.p[0], item.p[1], 1.25, 0, Math.PI * 2);
-              ctx.fill();
-              navLights.push({ side: item.side, color: item.col, x: item.p[0], y: item.p[1] });
-            }
-          }
-        }
       }
     }
+
+    const lightInfo = drawAircraftLights(ctx, frame);
 
     frame.debug = {
       shadowVisible: shadowProjected,
@@ -1199,37 +1196,200 @@
       bbox,
       faces: drawFacesCount,
       screenVertices,
-      navLights,
+      navLights: lightInfo.navLights,
+      lights: lightInfo.lights,
       center: frame.center,
       ground: frame.ground
     };
   }
 
+  function drawAircraftLights(ctx, frame) {
+    const H = frame.cssH;
+    const landingCore = clamp(H * 0.017, 1.7, 2.4);
+    const landingGlow = clamp(H * 0.046, 4.6, 6.6);
+    const landingRay = landingGlow * 1.85;
+    const strobeCore = clamp(H * 0.012, 1.2, 1.7);
+    const strobeGlow = clamp(H * 0.039, 4.1, 5.6);
+    const strobeRay = strobeGlow * 1.4;
+    const navRadius = clamp(H * 0.010, 1.0, 1.3);
+    const lights = { landing: [], nav: [], strobes: [] };
+    const navLights = [];
+    const projectLocal = (p) => {
+      const w = frame.toWorld(p[0], p[1], p[2], 1);
+      const c = frame.toCam(w[0], w[1], w[2]);
+      if (c[2] <= NEAR_M) return null;
+      return frame.camToScreen(c);
+    };
+
+    // Navigation position lights: smaller/dimmer red port, green starboard.
+    const navDefs = [
+      { side: 'port', kind: 'nav-port', z: -17.9, color: '#ff5d54' },
+      { side: 'starboard', kind: 'nav-starboard', z: 17.9, color: '#62ff9a' }
+    ];
+    const navProjected = navDefs.map((d) => ({
+      d, p: projectLocal([-6.8, 0.62, d.z])
+    }));
+    const navSep = navProjected[0].p && navProjected[1].p
+      ? Math.hypot(navProjected[0].p[0] - navProjected[1].p[0], navProjected[0].p[1] - navProjected[1].p[1])
+      : 0;
+    const navVisible = navSep >= 8.5;
+    for (const item of navProjected) {
+      const p = item.p;
+      const entry = {
+        kind: item.d.kind, side: item.d.side, color: item.d.color,
+        on: true, visible: navVisible && !!p, intensity: navVisible && p ? 0.55 : 0,
+        radius: navRadius, glowRadius: navVisible && p ? navRadius * 2.4 : 0,
+        x: p ? p[0] : null, y: p ? p[1] : null
+      };
+      lights.nav.push(entry);
+      if (!entry.visible) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], navRadius * 2.4);
+      halo.addColorStop(0, item.d.side === 'port' ? 'rgba(255,93,84,.55)' : 'rgba(98,255,154,.55)');
+      halo.addColorStop(1, item.d.side === 'port' ? 'rgba(255,93,84,0)' : 'rgba(98,255,154,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], navRadius * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = item.d.color;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], navRadius, 0, Math.PI * 2);
+      ctx.fill();
+      navLights.push({ side: item.d.side, color: item.d.color, x: p[0], y: p[1] });
+    }
+
+    // Wingtip strobes: synchronized double-flash cycle, frozen with sim time.
+    const strobePhase = mod(frame.time, STROBE_PERIOD);
+    const strobeIntensity = strobeIntensityAt(frame.time);
+    const strobeDefs = [
+      { side: 'port', kind: 'strobe-port', z: -17.95 },
+      { side: 'starboard', kind: 'strobe-starboard', z: 17.95 }
+    ];
+    for (const d of strobeDefs) {
+      const p = projectLocal([-7.15, 0.62, d.z]);
+      const visible = !!(p && strobeIntensity > 0.035);
+      lights.strobes.push({
+        kind: d.kind, side: d.side, color: '#eef6ff',
+        on: true, visible, intensity: visible ? strobeIntensity : 0,
+        phase: strobePhase, period: STROBE_PERIOD,
+        coreRadius: visible ? strobeCore : 0,
+        glowRadius: visible ? strobeGlow : 0,
+        rayLength: visible ? strobeRay : 0,
+        x: p ? p[0] : null, y: p ? p[1] : null
+      });
+      if (!visible) continue;
+      const a = Math.min(1, strobeIntensity * 1.15);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], strobeGlow);
+      halo.addColorStop(0, `rgba(246,251,255,${0.95 * a})`);
+      halo.addColorStop(0.35, `rgba(220,238,255,${0.58 * a})`);
+      halo.addColorStop(1, 'rgba(195,226,255,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], strobeGlow, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(240,249,255,${0.62 * a})`;
+      ctx.lineWidth = 1;
+      for (let k = 0; k < 4; k++) {
+        const ang = k * Math.PI / 4 + Math.PI / 8;
+        const len = strobeRay * (k % 2 ? 0.66 : 1);
+        ctx.beginPath();
+        ctx.moveTo(p[0] + Math.cos(ang) * strobeCore, p[1] + Math.sin(ang) * strobeCore);
+        ctx.lineTo(p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = '#f8fcff';
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], strobeCore, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Left/right landing lights: warm-white bright core, larger halo and rays,
+    // clearly more prominent than navigation lights and visible at long range.
+    const landingDefs = [
+      { side: 'left', kind: 'landing-left', z: -8.0, on: frame.lightsLeft },
+      { side: 'right', kind: 'landing-right', z: 8.0, on: frame.lightsRight }
+    ];
+    for (const d of landingDefs) {
+      const p = projectLocal([0.25, -0.30, d.z]);
+      const on = !!d.on;
+      const visible = !!(on && p);
+      lights.landing.push({
+        kind: d.kind, side: d.side, color: '#fff4cf',
+        on, visible, intensity: visible ? 1 : 0,
+        coreRadius: visible ? landingCore : 0,
+        glowRadius: visible ? landingGlow : 0,
+        rayLength: visible ? landingRay : 0,
+        x: p ? p[0] : null, y: p ? p[1] : null
+      });
+      if (!visible) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingGlow);
+      halo.addColorStop(0, 'rgba(255,255,246,.95)');
+      halo.addColorStop(0.26, 'rgba(255,247,215,.66)');
+      halo.addColorStop(0.58, 'rgba(255,229,164,.24)');
+      halo.addColorStop(1, 'rgba(255,220,140,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], landingGlow, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,247,218,.70)';
+      ctx.lineWidth = 1.05;
+      for (let k = 0; k < 8; k++) {
+        const ang = k * Math.PI / 4 + 0.18;
+        const len = landingRay * (k % 2 ? 0.58 : 1);
+        ctx.beginPath();
+        ctx.moveTo(p[0] + Math.cos(ang) * landingCore * 0.85, p[1] + Math.sin(ang) * landingCore * 0.85);
+        ctx.lineTo(p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+      ctx.restore();
+      const core = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingCore);
+      core.addColorStop(0, '#ffffff');
+      core.addColorStop(0.55, '#fffdf0');
+      core.addColorStop(1, '#ffe6a6');
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], landingCore, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return { navLights, lights };
+  }
+
   /* ------------------------------------------------------------------------
      DOM + public API
      ------------------------------------------------------------------------ */
-  function ensureDom() {
-    if (state.els && state.els.panel && state.els.canvas && state.ctx) return true;
+  function ensureDom(surface) {
+    if (surface.els && surface.els.panel && surface.els.canvas && surface.ctx) return true;
     if (typeof document === 'undefined') return false;
-    const panel = document.getElementById('towerPanel');
-    const canvas = document.getElementById('towerCanvas');
+    const panel = document.getElementById(surface.panelId);
+    const canvas = document.getElementById(surface.canvasId);
     if (!panel || !canvas) return false;
     const ctx = canvas.getContext('2d');
     if (!ctx) return false;
-    state.canvas = canvas;
-    state.ctx = ctx;
-    state.els = {
-      panel, canvas,
-      meta: document.getElementById('towerMeta'),
-      hdg: document.getElementById('towerHdg'),
-      alt: document.getElementById('towerAlt'),
-      gs: document.getElementById('towerGs')
-    };
+    surface.canvas = canvas;
+    surface.ctx = ctx;
+    const els = { panel, canvas };
+    if (surface.telemetry) {
+      els.meta = document.getElementById('towerMeta');
+      els.hdg = document.getElementById('towerHdg');
+      els.alt = document.getElementById('towerAlt');
+      els.gs = document.getElementById('towerGs');
+    } else {
+      els.meta = document.getElementById('mobileTowerMeta');
+    }
+    surface.els = els;
     return true;
   }
 
-  function resizeCanvas() {
-    const canvas = state.canvas;
+  function resizeCanvas(surface) {
+    const canvas = surface.canvas;
     if (!canvas) return false;
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.round(rect.width || canvas.clientWidth || 0);
@@ -1241,7 +1401,7 @@
       canvas.width = bw;
       canvas.height = bh;
     }
-    state.cssW = cssW; state.cssH = cssH; state.dpr = dpr;
+    surface.cssW = cssW; surface.cssH = cssH; surface.dpr = dpr;
     return true;
   }
 
@@ -1249,76 +1409,120 @@
     if (el && el.textContent !== text) el.textContent = text;
   }
 
-  function updateDom(frame, input) {
-    const els = state.els;
+  function updateDom(surface, frame, input) {
+    const els = surface.els;
     if (!els) return;
-    const hdgText = `${String(Math.round(mod(frame.hdgMag, 360))).padStart(3, '0')}°`;
-    const altText = `${Math.round(frame.altFt).toLocaleString('en-US')} FT`;
-    const gs = Number(input.gsKt) || 0;
-    const gsText = `${Math.round(gs)} KT`;
-    const runway = input.runwayId || (frame.world.geo && frame.world.geo.runwayId) || '--';
-    const metaText = `RWY ${runway} · ${input.paused ? 'PAUSED' : 'LIVE'}`;
-    setText(els.hdg, hdgText);
-    setText(els.alt, altText);
-    setText(els.gs, gsText);
-    setText(els.meta, metaText);
+    const runway = input.runwayId || (frame.world && frame.world.geo && frame.world.geo.runwayId) || '--';
+    const metaText = surface.telemetry
+      ? `RWY ${runway} · ${input.paused ? 'PAUSED' : 'LIVE'}`
+      : `${runway} · ${input.paused ? 'PAUSED' : 'LIVE'}`;
+    if (surface.telemetry) {
+      const gs = Number(input.gsKt) || 0;
+      const hdgText = `${String(Math.round(mod(frame.hdgMag, 360))).padStart(3, '0')}°`;
+      const altText = `${Math.round(frame.altFt).toLocaleString('en-US')} FT`;
+      const gsText = `${Math.round(gs)} KT`;
+      setText(els.hdg, hdgText);
+      setText(els.alt, altText);
+      setText(els.gs, gsText);
+      setText(els.meta, metaText);
+      surface.domCache = { hdgText, altText, gsText, metaText, paused: !!input.paused };
+    } else {
+      setText(els.meta, metaText);
+      surface.domCache = { metaText, paused: !!input.paused };
+    }
     els.panel.classList.toggle('paused', !!input.paused);
     els.panel.dataset.ready = '1';
     els.panel.dataset.runway = String(runway);
-    state.domCache = { hdgText, altText, gsText, metaText, paused: !!input.paused };
+  }
+
+  function getWorld(geo) {
+    const G = global.EHEH_GROUND;
+    if (!worldCache.world || worldCache.geo !== geo || worldCache.ground !== G) {
+      worldCache.geo = geo;
+      worldCache.ground = G;
+      worldCache.world = buildWorld(geo);
+      worldCache.version++;
+    }
+    return worldCache.world;
+  }
+
+  function updateSurface(surface, input) {
+    if (!input || !input.geometry) return;
+    if (surface.desktopOnly && !isDesktop()) return;
+    if (surface.mobileOnly && isDesktop()) return;
+    if (!ensureDom(surface)) return;
+    if (!resizeCanvas(surface)) return;
+    const world = getWorld(input.geometry);
+    const sig = [
+      worldCache.version, surface.canvas.width, surface.canvas.height, surface.dpr,
+      surface.cssW, surface.cssH,
+      input.x, input.y, input.altFt, input.hdgMag, input.pitchDeg, input.rollDeg,
+      input.gsKt, input.gearDown ? 1 : 0, input.flaps, input.spoilersDeployed ? 1 : 0,
+      input.onGround ? 1 : 0,
+      input.lightsLeft ? 1 : 0, input.lightsRight ? 1 : 0,
+      Number.isFinite(Number(input.time)) ? Number(input.time) : 0,
+      input.paused ? 1 : 0, input.runwayId || ''
+    ].join('|');
+    surface.active = true;
+    if (sig === surface.lastSig && surface.frame) {
+      updateDom(surface, surface.frame, input);
+      return;
+    }
+    const frame = computeFrame(input, world, surface);
+    surface.frame = frame;
+    surface.lastSig = sig;
+    renderScene(surface, frame);
+    surface.drawCount++;
+    surface.initialized = true;
+    updateDom(surface, frame, input);
   }
 
   function update(input) {
-    if (!isDesktop()) return;
-    if (!input || !input.geometry) return;
-    if (!ensureDom()) return;
-    if (!resizeCanvas()) return;
-    const G = global.EHEH_GROUND;
-    if (!state.world || state.worldGeo !== input.geometry || state.worldGround !== G) {
-      state.world = buildWorld(input.geometry);
-      state.worldGeo = input.geometry;
-      state.worldGround = G;
-      state.worldVersion++;
-      state.lastSig = '';
-    }
-    const sig = [
-      state.worldVersion, state.canvas.width, state.canvas.height, state.dpr,
-      input.x, input.y, input.altFt, input.hdgMag, input.pitchDeg, input.rollDeg,
-      input.gsKt, input.gearDown ? 1 : 0, input.flaps, input.spoilersDeployed ? 1 : 0,
-      input.onGround ? 1 : 0, input.paused ? 1 : 0, input.runwayId || ''
-    ].join('|');
-    if (sig === state.lastSig && state.frame) {
-      updateDom(state.frame, input);
-      return;
-    }
-    const frame = computeFrame(input, state.world);
-    state.frame = frame;
-    state.lastSig = sig;
-    renderScene(frame);
-    state.drawCount++;
-    state.initialized = true;
-    updateDom(frame, input);
+    updateSurface(desktopSurface, input);
   }
 
-  function snapshot() {
-    if (!state.initialized || !state.frame || !state.world) {
+  function updateMobile(input) {
+    updateSurface(mobileSurface, input);
+  }
+
+  function deactivateMobile() {
+    mobileSurface.active = false;
+    mobileSurface.lastSig = '';
+  }
+
+  function snapshot(target) {
+    const surface = target === 'mobile' ? mobileSurface : desktopSurface;
+    if (!surface.initialized || !surface.frame || !worldCache.world) {
       return {
         initialized: false,
         desktop: isDesktop(),
-        drawCount: state.drawCount
+        surface: surface.name,
+        active: surface.active,
+        drawCount: surface.drawCount
       };
     }
-    const f = state.frame, w = state.world, d = f.debug || {};
+    const f = surface.frame, w = worldCache.world, d = f.debug || {};
     const yawDeg = Math.atan2(f.dirX, f.dirZ) / DEG;
     const pitchDeg = f.pitch / DEG;
     return {
       initialized: true,
       desktop: isDesktop(),
-      drawCount: state.drawCount,
+      surface: surface.name,
+      active: surface.active,
+      drawCount: surface.drawCount,
       canvas: {
-        width: state.canvas ? state.canvas.width : 0,
-        height: state.canvas ? state.canvas.height : 0,
-        cssW: state.cssW, cssH: state.cssH, dpr: state.dpr
+        width: surface.canvas ? surface.canvas.width : 0,
+        height: surface.canvas ? surface.canvas.height : 0,
+        cssW: surface.cssW, cssH: surface.cssH, dpr: surface.dpr
+      },
+      input: {
+        lightsLeft: f.lightsLeft,
+        lightsRight: f.lightsRight,
+        time: f.time,
+        paused: f.paused,
+        strobePeriod: STROBE_PERIOD,
+        strobePhase: mod(f.time, STROBE_PERIOD),
+        strobeIntensity: strobeIntensityAt(f.time)
       },
       tower: {
         chartA: w.towerChart.a, chartC: w.towerChart.c,
@@ -1355,17 +1559,22 @@
         shadowStretch: d.shadowStretch || 1,
         faces: d.faces || 0,
         screenVertices: d.screenVertices || 0,
-        navLights: d.navLights || []
+        navLights: d.navLights || [],
+        lights: d.lights || { landing: [], nav: [], strobes: [] }
       },
-      hud: Object.assign({}, state.domCache)
+      lights: d.lights || { landing: [], nav: [], strobes: [] },
+      hud: Object.assign({}, surface.domCache)
     };
   }
 
   global.TowerView = {
     isDesktop,
     update,
+    updateMobile,
+    deactivateMobile,
     snapshot,
     TOWER_CHART,
-    CAB_HEIGHT_M
+    CAB_HEIGHT_M,
+    STROBE_PERIOD
   };
 })(window);

@@ -73,6 +73,11 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
         mcpCapOrder: getComputedStyle(document.querySelector('.mcp-cap')).order,
         mcpCapFont: parseFloat(getComputedStyle(document.querySelector('.mcp-cap')).fontSize),
         outsideFit: getComputedStyle(document.querySelector('.outside > canvas')).objectFit,
+        cameraVisible: (() => { const el = document.getElementById('cameraBtn'); const b = el.getBoundingClientRect(); return getComputedStyle(el).display !== 'none' && b.width > 0 && b.left >= -0.5 && b.right <= innerWidth + 0.5; })(),
+        topButtons: Array.from(document.querySelectorAll('.topbar button')).filter((el) => {
+          const st = getComputedStyle(el); const b = el.getBoundingClientRect();
+          return st.display !== 'none' && st.visibility !== 'hidden' && b.width > 0 && b.height > 0;
+        }).map((el) => { const b = el.getBoundingClientRect(); return { id: el.id || el.className, l: b.left, r: b.right }; }),
         gearInside: (() => {
           const h = document.getElementById('gearHandle').getBoundingClientRect();
           const p = document.querySelector('.gear-panel').getBoundingClientRect();
@@ -103,6 +108,9 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
     if (info.mcpWellBg !== 'none') fail(`${w}: MCP columns still draw dark wells`);
     if (info.mcpCapOrder !== '-1' || info.mcpCapFont < 5) fail(`${w}: MCP window titles not above/legible`);
     if (info.outsideFit !== 'cover') fail(`${w}: windshield canvas not proportionally cropped (${info.outsideFit})`);
+    if (!info.cameraVisible) fail(`${w}: camera toggle missing/offscreen in topbar`);
+    const badTop = info.topButtons.filter((b) => b.l < -0.5 || b.r > w + 0.5);
+    if (badTop.length) fail(`${w}: topbar buttons overflow ${JSON.stringify(badTop.slice(0, 4))}`);
     if (!info.gearInside) fail(`${w}: gear lever extends outside gear panel`);
     if (!info.abInside) fail(`${w}: autobrake button clipped by panel`);
     if (info.tabletEfisLabels && !(info.tabletEfisLabels.crs && info.tabletEfisLabels.baro && info.tabletEfisLabels.mins && info.tabletEfisLabels.range)) fail(`${w}: tablet EFIS labels missing`);
@@ -151,7 +159,13 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
         offscreen, blocked, overlaps,
         cockpit: b(document.getElementById('cockpit')),
         pfd: b(document.querySelector('.pfd-bezel .display-screen')),
-        mcpFont: parseFloat(getComputedStyle(document.querySelector('.mcp-btn')).fontSize)
+        mcpFont: parseFloat(getComputedStyle(document.querySelector('.mcp-btn')).fontSize),
+        cameraDisplay: getComputedStyle(document.getElementById('cameraBtn')).display,
+        cameraRect: b(document.getElementById('cameraBtn')),
+        topButtons: Array.from(document.querySelectorAll('.topbar button')).filter((el) => {
+          const st = getComputedStyle(el); const r = el.getBoundingClientRect();
+          return st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+        }).map((el) => { const r = el.getBoundingClientRect(); return { id: el.id || el.className, l: r.left, r: r.right }; })
       };
     });
     if (info.scrollW !== w || info.scrollH !== h) fail(`${w}x${h}: desktop page scroll ${info.scrollW}x${info.scrollH}`);
@@ -161,6 +175,42 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
     if (info.blocked.length) fail(`${w}x${h}: desktop blocked controls ${JSON.stringify(info.blocked.slice(0, 4))}`);
     const minPfd = h > w ? 200 : 230;
     if (info.pfd.w < minPfd || info.mcpFont < 10) fail(`${w}x${h}: desktop displays/MCP too small ${info.pfd.w.toFixed(1)}/${info.mcpFont}`);
+    if (w <= 1180) {
+      if (info.cameraDisplay === 'none' || info.cameraRect.w <= 0 || info.cameraRect.r > w + 0.5) fail(`${w}x${h}: camera button missing at scaled desktop layout`);
+    } else if (info.cameraDisplay !== 'none') fail(`${w}x${h}: camera button should be hidden on sidebar-tower desktop`);
+    const badTopD = info.topButtons.filter((b) => b.l < -0.5 || b.r > w + 0.5);
+    if (badTopD.length) fail(`${w}x${h}: topbar buttons overflow ${JSON.stringify(badTopD.slice(0, 4))}`);
+    if (w <= 1180) {
+      await p.locator('#cameraBtn').click();
+      await p.waitForTimeout(180);
+      const ext = await p.evaluate(() => {
+        const rect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const panel = document.getElementById('mobileTowerPanel');
+        const cv = document.getElementById('mobileTowerCanvas');
+        const p2 = document.querySelector('.p2-panel'), ped = document.querySelector('.pedestal'), main = document.querySelector('.main-panel');
+        const s = window.TowerView.snapshot('mobile');
+        return {
+          pressed: document.getElementById('cameraBtn').getAttribute('aria-pressed'),
+          panel: rect(panel), panelDisplay: getComputedStyle(panel).display,
+          p2: getComputedStyle(p2).display, ped: getComputedStyle(ped).display, main: rect(main),
+          canvas: [cv.width, cv.height], ready: s.initialized && s.surface === 'mobile' && s.active && s.drawCount > 0,
+          scale: s.aircraft ? s.aircraft.scale : null
+        };
+      });
+      if (ext.pressed !== 'true' || ext.panelDisplay === 'none' || ext.p2 !== 'none' || ext.ped !== 'none') fail(`${w}x${h}: camera toggle did not replace P2/pedestal: ${JSON.stringify(ext)}`);
+      if (!ext.ready || ext.canvas[0] < 100 || ext.canvas[1] < 80 || ext.scale !== 1) fail(`${w}x${h}: mobile tower canvas not ready: ${JSON.stringify(ext)}`);
+      const overlapMain = Math.min(ext.panel.r, ext.main.r) > Math.max(ext.panel.l, ext.main.l) + 1 && Math.min(ext.panel.b, ext.main.b) > Math.max(ext.panel.t, ext.main.t) + 1;
+      if (overlapMain) fail(`${w}x${h}: external tower panel covers main instruments: ${JSON.stringify(ext)}`);
+      await p.locator('#cameraBtn').click();
+      await p.waitForTimeout(160);
+      const restored = await p.evaluate(() => ({
+        pressed: document.getElementById('cameraBtn').getAttribute('aria-pressed'),
+        panel: getComputedStyle(document.getElementById('mobileTowerPanel')).display,
+        p2: getComputedStyle(document.querySelector('.p2-panel')).display,
+        ped: getComputedStyle(document.querySelector('.pedestal')).display
+      }));
+      if (restored.pressed !== 'false' || restored.panel !== 'none' || restored.p2 === 'none' || restored.ped === 'none') fail(`${w}x${h}: camera toggle off did not restore controls: ${JSON.stringify(restored)}`);
+    }
     await p.locator('#shortFinalBtn').click();
     for (const id of ['landBtn', 'goAroundBtn']) {
       const reachable = await p.evaluate(id => {

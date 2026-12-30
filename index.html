@@ -49,6 +49,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
         <span>Reset</span>
       </button>
+      <button id="cameraBtn" class="icon-btn camera-btn" type="button" aria-label="Show external tower view" title="External tower view" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M4 7h3l1.6-2h6.8L17 7h3a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm8 2.7a4.3 4.3 0 1 0 0 8.6 4.3 4.3 0 0 0 0-8.6zm0 2.1a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z"/></svg>
+      </button>
     </div>
   </header>
 
@@ -621,6 +624,12 @@
           </div>
 
         </div>
+
+        <!-- Mobile/tablet external tower view (replaces P2 and pedestal while active) -->
+        <section class="mobile-tower-panel" id="mobileTowerPanel" aria-label="EHEH external tower view">
+          <canvas id="mobileTowerCanvas" width="0" height="0" role="img" aria-label="Perspective view from the EHEH control tower tracking the aircraft"></canvas>
+          <span class="mobile-tower-badge"><i class="tower-dot" aria-hidden="true"></i>EHEH TOWER <b id="mobileTowerMeta">RWY 21 · LIVE</b></span>
+        </section>
 
         <!-- Center forward panel (P2) -->
         <div class="p2-panel" aria-label="Center forward panel">

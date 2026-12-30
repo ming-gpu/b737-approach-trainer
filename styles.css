@@ -3478,3 +3478,76 @@ body .weather-badge { color: #a8adb0; }
   .side-head, .tower-panel, .side-foot { flex: none; }
   .side-body { flex: 1 0 auto; min-height: 230px; overflow-y: visible; }
 }
+
+/* ==========================================================================
+   Mobile/tablet external tower view toggle
+   Camera button lives next to Reset; hidden in the desktop sidebar-tower layout.
+   Active view replaces P2 + pedestal with one shared TowerView canvas.
+   ========================================================================== */
+.camera-btn[aria-pressed="true"] {
+  color: #c9f5ff; border-color: #4f94b0;
+  background: linear-gradient(180deg, #173442, #0d2029);
+  box-shadow: inset 0 0 0 1px rgba(120, 220, 255, .15), 0 0 10px rgba(56, 232, 255, .14);
+}
+@media (min-width: 1181px) {
+  .camera-btn { display: none !important; }
+}
+.mobile-tower-panel { display: none; }
+.mobile-tower-panel canvas { display: block; width: 100%; height: 100%; }
+.mobile-tower-badge {
+  position: absolute; left: 7px; top: 6px; z-index: 2; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 6px; border-radius: 5px;
+  background: rgba(6, 11, 17, .66); border: 1px solid rgba(126, 160, 185, .28);
+  color: #dbe9f4; font: 700 7.5px var(--cond); letter-spacing: .12em;
+  text-transform: uppercase; text-shadow: 0 1px 1px #000;
+}
+.mobile-tower-badge .tower-dot {
+  width: 5px; height: 5px; border-radius: 50%; display: inline-block;
+  background: var(--cyan); box-shadow: 0 0 6px rgba(56, 232, 255, .8);
+}
+.mobile-tower-badge b { font: 600 7.4px var(--av); letter-spacing: .02em; color: #9fc0d6; }
+.mobile-tower-panel.paused .tower-dot { background: var(--amber); box-shadow: 0 0 6px rgba(255, 182, 72, .75); }
+
+@media (max-width: 1180px) {
+  .cockpit-canvas.mobile-tower-active .p2-panel,
+  .cockpit-canvas.mobile-tower-active .pedestal { display: none !important; }
+  .cockpit-canvas.mobile-tower-active .mobile-tower-panel {
+    display: block; position: relative; left: auto; top: auto;
+    width: 100%; height: 220px; flex: none; margin: 0; z-index: 1;
+    overflow: hidden; border-radius: 8px; border: 1px solid #565c61;
+    background: #0b131c;
+    box-shadow: 0 5px 12px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .1);
+  }
+}
+@media (max-width: 1180px) and (orientation: portrait) and (max-width: 500px) {
+  .cockpit-canvas.mobile-tower-active .mobile-tower-panel { height: 212px; border-radius: 7px; }
+}
+@media (orientation: portrait) and (min-width: 501px) and (max-width: 1180px) and (min-height: 701px) {
+  .cockpit-canvas.mobile-tower-active .mobile-tower-panel { height: 256px; border-radius: 9px; }
+}
+@media (min-width: 560px) and (max-width: 1100px) and (max-height: 500px) {
+  .cockpit-canvas.mobile-tower-active .mobile-tower-panel {
+    position: absolute; left: 530px; top: 132px; width: 432px; height: 248px;
+    margin: 0; z-index: 1; border-radius: 6px;
+  }
+}
+/* iPad landscape / scaled desktop board (e.g. 1024x768): cover only the right
+   P2 column and the hidden pedestal band; main instruments end at x=1007. */
+@media (orientation: landscape) and (min-width: 821px) and (max-width: 1180px) and (min-height: 501px) {
+  .cockpit-canvas.mobile-tower-active .mobile-tower-panel {
+    position: absolute; left: 1015px; top: 242px; width: 295px;
+    height: calc(840px + var(--outside-extra, 0px) - 242px);
+    margin: 0; z-index: 1; border-radius: 14px;
+  }
+}
+
+@media (min-width: 351px) and (max-width: 380px) {
+  .topbar { padding: 0 4px; gap: 4px; }
+  .top-actions { gap: 2px; }
+  .icon-btn, .reset-btn, .pause-btn { width: 26px; height: 26px; border-radius: 7px; }
+  .icon-btn svg, .pause-btn svg, .reset-btn svg { width: 12px; height: 12px; }
+  .mode-btn { padding: 5px 6px; font-size: 8.8px; }
+  .short-final-btn { padding: 0 6px; font-size: 9px; }
+  .top-dme { padding-inline: 4px; }
+}

@@ -486,7 +486,7 @@
     'briefChips', 'progressFill', 'sideBody', 'focusCard', 'freeCard', 'checklistList',
     'sideNote', 'sideFoot', 'hudDme', 'hudDmeLabel', 'hudDmeUnit', 'hudDmeValue', 'completeModal', 'modalClose', 'completeTitle',
     'completeFlapText', 'statTime', 'statItems', 'statHints', 'statConfig',
-    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn', 'pauseBtn', 'pauseText',
+    'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn', 'cameraBtn', 'mobileTowerPanel', 'mobileTowerCanvas', 'mobileTowerMeta', 'pauseBtn', 'pauseText',
     'shortFinalBtn', 'scenarioStart', 'outsideCanvas', 'flightPanel', 'fpPhase', 'fpMode', 'fpRa', 'fpGs', 'fpRemaining', 'fpStats', 'landingRestart', 'fpToggle',
     'n1Cmd1', 'n1Cmd2', 'fdBtn', 'mcpAtText', 'eisThrustRef', 'displayZoom', 'displayZoomHint',
     'minsReadout', 'minsKnob', 'minsRadioBtn', 'minsBaroBtn', 'rangeReadout', 'rangeKnob', 'ndMapBtn', 'ndAppBtn',
@@ -6640,6 +6640,11 @@
       renderLandingPanel();
     });
     dom.resetBtn.addEventListener('click', () => resetRun());
+    if (dom.cameraBtn) dom.cameraBtn.addEventListener('click', () => {
+      if (towerDesktopLayout()) return;
+      setMobileTowerActive(!mobileTowerActive);
+      sound.click();
+    });
     if (dom.pauseBtn) dom.pauseBtn.addEventListener('click', () => setPaused(!paused));
 
     dom.soundBtn.addEventListener('click', () => {
@@ -6680,8 +6685,67 @@
   }
 
   const mobileLayout = window.matchMedia('(max-width: 820px), (max-width: 1180px) and (orientation: portrait), (max-width: 1100px) and (max-height: 500px)');
+  let mobileTowerActive = false;
+
+  function towerDesktopLayout() {
+    return !!(window.TowerView && window.TowerView.isDesktop && window.TowerView.isDesktop());
+  }
+
+  function syncMobileTowerUi() {
+    const desktop = towerDesktopLayout();
+    if (desktop && mobileTowerActive) {
+      mobileTowerActive = false;
+      if (window.TowerView && window.TowerView.deactivateMobile) window.TowerView.deactivateMobile();
+    }
+    const active = mobileTowerActive && !desktop;
+    if (dom.cameraBtn) {
+      dom.cameraBtn.setAttribute('aria-pressed', String(active));
+      dom.cameraBtn.setAttribute('aria-label', active ? 'Return to cockpit controls' : 'Show external tower view');
+      dom.cameraBtn.title = active ? 'Return to cockpit controls' : 'External tower view';
+      dom.cameraBtn.classList.toggle('active', active);
+    }
+    if (dom.cockpit) dom.cockpit.classList.toggle('mobile-tower-active', active);
+    if (dom.mobileTowerPanel) dom.mobileTowerPanel.setAttribute('aria-hidden', String(!active));
+  }
+
+  function towerViewInput() {
+    return {
+      geometry: RUNWAY,
+      x: sim.x, y: sim.y, altFt: sim.alt,
+      hdgMag: sim.hdg, pitchDeg: sim.pitch, rollDeg: sim.roll,
+      gsKt: sim.gs, phase: sim.phase, onGround: sim.onGround,
+      gearDown: state.gear.position === 'down', flaps: state.flaps,
+      spoilersDeployed: sim.spoilersDeployed, paused,
+      lightsLeft: !!(state.lights && state.lights.left),
+      lightsRight: !!(state.lights && state.lights.right),
+      time: sim.t,
+      runwayId: RUNWAY ? RUNWAY.runwayId : ''
+    };
+  }
+
+  function syncTowerView() {
+    if (!window.TowerView) return;
+    const desktop = !!window.TowerView.isDesktop();
+    const mobile = !desktop && mobileTowerActive && typeof window.TowerView.updateMobile === 'function';
+    if (!desktop && !mobile) return;
+    const input = towerViewInput();
+    if (desktop) window.TowerView.update(input);
+    else window.TowerView.updateMobile(input);
+  }
+
+  function setMobileTowerActive(next) {
+    mobileTowerActive = !!next && !towerDesktopLayout();
+    if (!mobileTowerActive && window.TowerView && window.TowerView.deactivateMobile) {
+      window.TowerView.deactivateMobile();
+    }
+    syncMobileTowerUi();
+    resizeCockpit();
+    syncTowerView();
+  }
+
 
   function placeFlightPanel() {
+    syncMobileTowerUi();
     if (!dom.flightPanel) return;
     if (mobileLayout.matches) {
       if (dom.flightPanel.parentElement !== dom.stage) dom.stage.insertBefore(dom.flightPanel, dom.drawerToggle);
@@ -6783,17 +6847,7 @@
       renderLandingPanel();
       renderCaption();
       drawOutside();
-      if (window.TowerView && window.TowerView.isDesktop()) {
-        window.TowerView.update({
-          geometry: RUNWAY,
-          x: sim.x, y: sim.y, altFt: sim.alt,
-          hdgMag: sim.hdg, pitchDeg: sim.pitch, rollDeg: sim.roll,
-          gsKt: sim.gs, phase: sim.phase, onGround: sim.onGround,
-          gearDown: state.gear.position === 'down', flaps: state.flaps,
-          spoilersDeployed: sim.spoilersDeployed, paused,
-          runwayId: RUNWAY ? RUNWAY.runwayId : ''
-        });
-      }
+      syncTowerView();
     }
     requestAnimationFrame(tick);
   }

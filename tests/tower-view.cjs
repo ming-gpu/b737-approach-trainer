@@ -92,6 +92,8 @@ async function canvasScan(page) {
         focusCard: !!document.getElementById('focusCard'),
         checklist: !!document.getElementById('checklistList'),
         meta: document.getElementById('towerMeta').textContent.trim(),
+        cameraDisplay: getComputedStyle(document.getElementById('cameraBtn')).display,
+        mobilePanelDisplay: getComputedStyle(document.getElementById('mobileTowerPanel')).display,
         hdg: document.getElementById('towerHdg').textContent.trim(),
         alt: document.getElementById('towerAlt').textContent.trim(),
         gs: document.getElementById('towerGs').textContent.trim(),
@@ -111,6 +113,17 @@ async function canvasScan(page) {
     if (layout.scrollW !== 1440 || layout.scrollH !== 900) fail('Desktop page overflow after tower panel: ' + layout.scrollW + 'x' + layout.scrollH);
     if (!/^\d{3}°$/.test(layout.hdg) || !/FT$/.test(layout.alt) || !/KT$/.test(layout.gs) || !/RWY 21/.test(layout.meta)) {
       fail('Tower telemetry not populated: ' + JSON.stringify(layout));
+    }
+    if (layout.cameraDisplay !== 'none') fail('Camera button visible on desktop sidebar-tower layout');
+    if (layout.mobilePanelDisplay !== 'none') fail('Mobile tower panel visible on desktop');
+    const desktopMobileNone = await page.evaluate(() => {
+      window.TowerView.updateMobile({ geometry: null, x: 0, y: 0, altFt: 0, hdgMag: 0 });
+      const s = window.TowerView.snapshot('mobile');
+      const c = document.getElementById('mobileTowerCanvas');
+      return { initialized: s.initialized, draws: s.drawCount, canvasW: c.width, canvasH: c.height };
+    });
+    if (desktopMobileNone.initialized || desktopMobileNone.draws !== 0 || desktopMobileNone.canvasW !== 0) {
+      fail('Mobile tower surface did work on desktop: ' + JSON.stringify(desktopMobileNone));
     }
 
     const snapStart = await page.evaluate(() => window.TowerView.snapshot());
@@ -437,6 +450,189 @@ async function canvasScan(page) {
     if (Math.abs(track.rollA.camera.yawDeg - track.rollB.camera.yawDeg) > 0.01) fail('Camera yaw changed with attitude while position fixed');
     if (Math.abs(track.rollA.camera.pitchDeg - track.rollB.camera.pitchDeg) > 3) fail('Camera pitch drifted excessively with attitude');
 
+    /* 3b. Landing/strobe/nav lights: intensity, prominence, pixels, deterministic cycle. */
+    const lightTests = await page.evaluate(() => {
+      const sc = window.__trainerSnapshot().scenario;
+      const R = window.Runway;
+      const geo = R.createGeometry({
+        thr: sc.runwayTHR, inboundTrueDeg: sc.crs + 3, varDeg: 3,
+        thrElevFt: sc.thrElevFt, endElevFt: sc.endElevFt, ldaM: sc.ldaM,
+        widthM: sc.widthM, displacedM: sc.displacedM, rdhFt: sc.rdhFt,
+        gsDeg: sc.gsDeg, locHalfAngleDeg: sc.locHalfAngleDeg, locHalfWidthFt: sc.locHalfWidthFt
+      });
+      const pos = geo.fromRunway(-0.5, 0);
+      const base = {
+        geometry: geo, x: pos.x, y: pos.y, altFt: 220,
+        hdgMag: sc.crs, pitchDeg: 2, rollDeg: 0, gsKt: 150,
+        phase: 'air', onGround: false, gearDown: true, flaps: 30,
+        spoilersDeployed: false, paused: true, runwayId: geo.runwayId
+      };
+      function run(left, right, time) {
+        window.TowerView.update(Object.assign({}, base, {
+          lightsLeft: left, lightsRight: right, time
+        }));
+        const s = window.TowerView.snapshot();
+        const cv = document.getElementById('towerCanvas');
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        const sx = cv.width / s.canvas.cssW, sy = cv.height / s.canvas.cssH;
+        function box(x, y, r) {
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return { sum: 0, bright: 0, n: 0 };
+          let sum = 0, bright = 0, n = 0;
+          const x0 = Math.max(0, Math.floor((x - r) * sx)), x1 = Math.min(cv.width - 1, Math.ceil((x + r) * sx));
+          const y0 = Math.max(0, Math.floor((y - r) * sy)), y1 = Math.min(cv.height - 1, Math.ceil((y + r) * sy));
+          for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+            const i = (yy * cv.width + xx) * 4;
+            const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            sum += l; n++;
+            if (l > 225) bright++;
+          }
+          return { sum, bright, n };
+        }
+        let hash = 0;
+        for (let i = 0; i < d.length; i += 61) hash = (hash * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0;
+        const L = s.lights;
+        const landL = L.landing.find((x) => x.side === 'left');
+        const landR = L.landing.find((x) => x.side === 'right');
+        const navP = L.nav.find((x) => x.side === 'port');
+        const navS = L.nav.find((x) => x.side === 'starboard');
+        const strobeP = L.strobes.find((x) => x.side === 'port');
+        return {
+          s, hash,
+          boxes: {
+            landLeft: box(landL.x, landL.y, 4),
+            landRight: box(landR.x, landR.y, 4),
+            navPort: box(navP.x, navP.y, 2),
+            navStar: box(navS.x, navS.y, 2),
+            strobePort: box(strobeP.x, strobeP.y, 3)
+          }
+        };
+      }
+      const states = {
+        offIdle: run(false, false, 0.6),
+        leftOnly: run(true, false, 0.6),
+        rightOnly: run(false, true, 0.6),
+        bothIdle: run(true, true, 0.6),
+        flash1: run(false, false, 0.04),
+        flash2: run(false, false, 0.21),
+        gap: run(false, false, 0.125),
+        repeat: run(false, false, 0.04 + 1.25)
+      };
+      // Determinism when paused/same input: cached update must not add draws.
+      const d0 = window.TowerView.snapshot().drawCount;
+      run(false, false, 0.04 + 1.25);
+      const d1 = window.TowerView.snapshot().drawCount;
+      return { states, sameDraws: d0 === d1, d0, d1 };
+    });
+    {
+      const st = lightTests.states;
+      const checkKinds = (s) => {
+        if (!s.lights || s.lights.landing.length !== 2 || s.lights.nav.length !== 2 || s.lights.strobes.length !== 2) {
+          fail('Light debug entries missing: ' + JSON.stringify(s.lights));
+          return;
+        }
+        const kinds = s.lights.landing.map((x) => x.kind).concat(s.lights.nav.map((x) => x.kind), s.lights.strobes.map((x) => x.kind));
+        for (const k of ['landing-left','landing-right','nav-port','nav-starboard','strobe-port','strobe-starboard']) {
+          if (!kinds.includes(k)) fail('Missing light kind ' + k + ': ' + JSON.stringify(kinds));
+        }
+      };
+      checkKinds(st.offIdle.s);
+      const off = st.offIdle.s.lights;
+      if (off.landing.some((l) => l.on || l.visible || l.intensity !== 0 || l.coreRadius || l.glowRadius || l.rayLength)) {
+        fail('Landing lights not off when switches off: ' + JSON.stringify(off.landing));
+      }
+      if (off.strobes.some((l) => l.visible || l.intensity !== 0)) fail('Strobes did not turn off between flashes: ' + JSON.stringify(off.strobes));
+      const nav = Object.fromEntries(off.nav.map((l) => [l.side, l]));
+      if (nav.port.color !== '#ff5d54' || nav.starboard.color !== '#62ff9a' || !nav.port.visible || !nav.starboard.visible) {
+        fail('Navigation lights wrong colors/visibility: ' + JSON.stringify(off.nav));
+      }
+      const left = st.leftOnly.s.lights;
+      const lOn = left.landing.find((l) => l.side === 'left');
+      const lOff = left.landing.find((l) => l.side === 'right');
+      if (!lOn.on || !lOn.visible || lOn.intensity !== 1 || !(lOn.coreRadius > nav.port.radius) ||
+          !(lOn.glowRadius > nav.port.glowRadius) || !(lOn.rayLength > lOn.glowRadius) || lOff.on || lOff.visible) {
+        fail('Left landing light state/prominence wrong: ' + JSON.stringify(left.landing));
+      }
+      if (!(lOn.intensity > nav.port.intensity)) fail('Landing light intensity not greater than nav');
+      const right = st.rightOnly.s.lights;
+      const rOn = right.landing.find((l) => l.side === 'right');
+      const rOff = right.landing.find((l) => l.side === 'left');
+      if (!rOn.on || !rOn.visible || rOn.intensity !== 1 || rOff.on || rOff.visible) {
+        fail('Right landing light state wrong: ' + JSON.stringify(right.landing));
+      }
+      const both = st.bothIdle.s.lights;
+      if (!both.landing.every((l) => l.on && l.visible && l.intensity === 1)) fail('Both landing lights not visible');
+      // Pixel brightness changes: landing on adds clear bright white glow.
+      if (!(st.leftOnly.boxes.landLeft.sum > st.offIdle.boxes.landLeft.sum + 140)) {
+        fail('Left landing light did not brighten canvas: ' + JSON.stringify({ off: st.offIdle.boxes.landLeft, on: st.leftOnly.boxes.landLeft }));
+      }
+      if (!(st.leftOnly.boxes.landLeft.sum > st.leftOnly.boxes.landRight.sum + 80)) {
+        fail('Left-only landing light not concentrated on left lamp: ' + JSON.stringify(st.leftOnly.boxes));
+      }
+      if (!(st.rightOnly.boxes.landRight.sum > st.offIdle.boxes.landRight.sum + 140)) {
+        fail('Right landing light did not brighten canvas: ' + JSON.stringify({ off: st.offIdle.boxes.landRight, on: st.rightOnly.boxes.landRight }));
+      }
+      if (!(st.bothIdle.boxes.landLeft.sum + st.bothIdle.boxes.landRight.sum > st.offIdle.boxes.landLeft.sum + st.offIdle.boxes.landRight.sum + 220)) {
+        fail('Both landing lights did not brighten canvas');
+      }
+      if (st.offIdle.hash === st.leftOnly.hash || st.leftOnly.hash === st.rightOnly.hash || st.offIdle.hash === st.bothIdle.hash) {
+        fail('Landing light states did not alter rendered frame');
+      }
+      // Strobe double flash cycle.
+      const f1 = st.flash1.s.lights.strobes;
+      const f2 = st.flash2.s.lights.strobes;
+      const gap = st.gap.s.lights.strobes;
+      const rep = st.repeat.s.lights.strobes;
+      if (!f1.every((l) => l.visible && l.intensity > 0.95 && l.kind.startsWith('strobe-'))) fail('Strobe first flash missing: ' + JSON.stringify(f1));
+      if (!f2.every((l) => l.visible && l.intensity > 0.5 && l.intensity < f1[0].intensity)) fail('Strobe second flash wrong: ' + JSON.stringify(f2));
+      if (gap.some((l) => l.visible || l.intensity !== 0)) fail('Strobes visible in inter-flash gap: ' + JSON.stringify(gap));
+      if (Math.abs(rep[0].intensity - f1[0].intensity) > 1e-6) fail('Strobe cycle not deterministic periodic');
+      if (st.flash1.s.input.strobePeriod !== 1.25) fail('Strobe period wrong');
+      if (!(st.flash1.boxes.strobePort.sum > st.offIdle.boxes.strobePort.sum + 100)) {
+        fail('Strobe flash did not brighten wingtip: ' + JSON.stringify({ off: st.offIdle.boxes.strobePort, flash: st.flash1.boxes.strobePort }));
+      }
+      const strobeInfo = f1[0], landingInfo = lOn;
+      if (!(strobeInfo.coreRadius >= nav.port.radius && strobeInfo.glowRadius > nav.port.glowRadius && strobeInfo.intensity > nav.port.intensity)) {
+        fail('Strobe not clearly brighter than nav: ' + JSON.stringify({ strobe: strobeInfo, nav: nav.port }));
+      }
+      if (!(landingInfo.glowRadius > strobeInfo.glowRadius && landingInfo.rayLength > strobeInfo.rayLength)) {
+        fail('Landing light halo/rays should exceed strobe: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
+      }
+      if (!lightTests.sameDraws) fail('Paused identical light frame redrew: ' + lightTests.d0 + ' -> ' + lightTests.d1);
+    }
+    // Actual cockpit switch wiring while paused: short final starts both lights ON.
+    await page.waitForTimeout(130);
+    let liveLight = await page.evaluate(() => {
+      const s = window.TowerView.snapshot();
+      return { left: s.input.lightsLeft, right: s.input.lightsRight, landing: s.lights.landing, time: s.input.time, strobe: s.input.strobeIntensity };
+    });
+    if (!liveLight.left || !liveLight.right || !liveLight.landing.every((l) => l.visible)) fail('Short-final landing lights not wired ON: ' + JSON.stringify(liveLight));
+    await page.locator('.light-switch[data-light="left"]').click();
+    await page.waitForTimeout(130);
+    liveLight = await page.evaluate(() => {
+      const s = window.TowerView.snapshot();
+      return { left: s.input.lightsLeft, right: s.input.lightsRight, landing: s.lights.landing, time: s.input.time, strobe: s.input.strobeIntensity };
+    });
+    if (liveLight.left || !liveLight.right || !liveLight.landing.find((l) => l.side === 'right').visible || liveLight.landing.find((l) => l.side === 'left').visible) {
+      fail('Left cockpit switch did not turn off only left tower lamp: ' + JSON.stringify(liveLight));
+    }
+    const frozenStrobe = liveLight.strobe;
+    await page.waitForTimeout(160);
+    const frozenStrobe2 = await page.evaluate(() => window.TowerView.snapshot().input.strobeIntensity);
+    if (Math.abs(frozenStrobe - frozenStrobe2) > 1e-9) fail('Strobe phase moved while paused');
+    await page.locator('.light-switch[data-light="left"]').click();
+    await page.waitForTimeout(120);
+    await page.locator('.light-switch[data-light="right"]').click();
+    await page.waitForTimeout(130);
+    liveLight = await page.evaluate(() => {
+      const s = window.TowerView.snapshot();
+      return { left: s.input.lightsLeft, right: s.input.lightsRight, landing: s.lights.landing };
+    });
+    if (!liveLight.left || liveLight.right || !liveLight.landing.find((l) => l.side === 'left').visible || liveLight.landing.find((l) => l.side === 'right').visible) {
+      fail('Right cockpit switch did not turn off only right tower lamp: ' + JSON.stringify(liveLight));
+    }
+    await page.locator('.light-switch[data-light="right"]').click();
+    await page.waitForTimeout(120);
+
     /* 4. Other desktop sizes keep panel visible without scrolling. */
     for (const [w, h] of [[1920, 1080], [1280, 720], [1181, 760]]) {
       await page.setViewportSize({ width: w, height: h });
@@ -527,7 +723,7 @@ async function canvasScan(page) {
     if (!shortFit.sideFootVisible) fail('Sidebar footer not reachable at short desktop height');
     await sctx.close();
 
-    /* 6. Mobile has zero tower-view cost: hidden, no context, no initialization, no layout change. */
+    /* 6. Mobile has zero tower-view cost while external view is off: hidden, no context, no layout change. */
     const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await mctx.addInitScript(() => {
       let vt = 1000;
@@ -535,7 +731,7 @@ async function canvasScan(page) {
       window.__towerContextCalls = 0;
       const orig = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (...args) {
-        if (this.id === 'towerCanvas' && args[0] === '2d') window.__towerContextCalls++;
+        if ((this.id === 'towerCanvas' || this.id === 'mobileTowerCanvas') && args[0] === '2d') window.__towerContextCalls++;
         return orig.apply(this, args);
       };
     });
@@ -552,17 +748,27 @@ async function canvasScan(page) {
       const panel = document.getElementById('towerPanel');
       const r = panel.getBoundingClientRect();
       const snap = window.TowerView.snapshot();
-      // Calling update on mobile must stay a no-op even with a well-formed input shape.
+      const mobileSnap = window.TowerView.snapshot('mobile');
+      const cam = document.getElementById('cameraBtn');
+      const cr = cam.getBoundingClientRect();
+      const mpanel = document.getElementById('mobileTowerPanel');
+      // Calling update on mobile must stay a no-op for the desktop surface.
       window.TowerView.update({ geometry: null, x: 0, y: 0, altFt: 0, hdgMag: 0 });
       return {
         display: getComputedStyle(panel).display,
         rect: { w: r.width, h: r.height },
         desktop: window.TowerView.isDesktop(),
         snapshot: snap,
+        mobileSnap,
         afterCall: window.TowerView.snapshot(),
         contextCalls: window.__towerContextCalls,
         canvasW: document.getElementById('towerCanvas').width,
         canvasH: document.getElementById('towerCanvas').height,
+        mobilePanelDisplay: getComputedStyle(mpanel).display,
+        mobilePanelRect: { w: mpanel.getBoundingClientRect().width, h: mpanel.getBoundingClientRect().height },
+        cameraDisplay: getComputedStyle(cam).display,
+        cameraPressed: cam.getAttribute('aria-pressed'),
+        cameraRect: { l: cr.left, r: cr.right, w: cr.width, h: cr.height },
         scrollW: document.documentElement.scrollWidth,
         scrollH: document.documentElement.scrollHeight,
         cockpit: !!document.getElementById('cockpit')
@@ -571,13 +777,287 @@ async function canvasScan(page) {
     if (mobile.display !== 'none') fail('Tower panel not display:none on mobile');
     if (mobile.rect.w !== 0 || mobile.rect.h !== 0) fail('Tower panel takes mobile layout space: ' + JSON.stringify(mobile.rect));
     if (mobile.desktop) fail('TowerView.isDesktop true on mobile');
-    if (mobile.snapshot.initialized || mobile.snapshot.drawCount !== 0) fail('Tower view initialized on mobile: ' + JSON.stringify(mobile.snapshot));
+    if (mobile.snapshot.initialized || mobile.snapshot.drawCount !== 0) fail('Desktop tower view initialized on mobile: ' + JSON.stringify(mobile.snapshot));
+    if (mobile.mobileSnap.initialized || mobile.mobileSnap.drawCount !== 0) fail('Mobile tower view initialized while off: ' + JSON.stringify(mobile.mobileSnap));
     if (mobile.afterCall.initialized || mobile.afterCall.drawCount !== 0) fail('TowerView.update did work on mobile');
-    if (mobile.contextCalls !== 0) fail('Tower canvas context created on mobile: ' + mobile.contextCalls);
+    if (mobile.contextCalls !== 0) fail('Tower canvas context created on mobile while off: ' + mobile.contextCalls);
     if (mobile.canvasW !== 0 || mobile.canvasH !== 0) fail('Tower canvas allocated backing store on mobile');
+    if (mobile.mobilePanelDisplay !== 'none' || mobile.mobilePanelRect.w !== 0 || mobile.mobilePanelRect.h !== 0) fail('Mobile tower panel visible while off');
+    if (mobile.cameraDisplay === 'none' || mobile.cameraRect.w <= 0 || mobile.cameraRect.l < 0 || mobile.cameraRect.r > 390) fail('Camera button missing/offscreen on mobile: ' + JSON.stringify(mobile));
+    if (mobile.cameraPressed !== 'false') fail('Camera button starts pressed');
     if (mobile.scrollW !== 390 || mobile.scrollH !== 844) fail('Mobile page overflow changed: ' + mobile.scrollW + 'x' + mobile.scrollH);
     if (!mobile.cockpit) fail('Mobile cockpit missing');
     await mctx.close();
+
+    /* 7. Mobile/tablet camera toggle, replacement layout, lights, pause and lifecycle. */
+    const mobileSizes = [
+      [430, 932, true], [320, 640, true], [360, 800, true], [844, 390, true],
+      [768, 1024, true], [1024, 1366, true], [1152, 1536, true],
+      [1080, 480, true], [1024, 768, false]
+    ];
+    for (const [w, h, isMob] of mobileSizes) {
+      const c = await browser.newContext({ viewport: { width: w, height: h }, isMobile: isMob, hasTouch: isMob, deviceScaleFactor: 1 });
+      await c.addInitScript(() => {
+        let vt = 1000;
+        window.requestAnimationFrame = (cb) => setTimeout(() => { vt += 100; cb(vt); }, 1);
+        window.__mobileTowerCtx = 0;
+        const orig = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (...args) {
+          if (this.id === 'mobileTowerCanvas' && args[0] === '2d') window.__mobileTowerCtx++;
+          return orig.apply(this, args);
+        };
+      });
+      const pg = await c.newPage();
+      const gl = [];
+      pg.on('console', (m) => {
+        if ((m.type() === 'error' || m.type() === 'warning') && !/willReadFrequently|AudioContext/.test(m.text())) errors.push(`${w}x${h} console ${m.type()}: ${m.text()}`);
+      });
+      pg.on('pageerror', (e) => errors.push(`${w}x${h} pageerror: ${e.message}`));
+      await pg.goto(URL, { waitUntil: 'networkidle' });
+      await pg.waitForTimeout(180);
+      const pre = await pg.evaluate(() => {
+        const r = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const cam = document.getElementById('cameraBtn');
+        const panel = document.getElementById('mobileTowerPanel');
+        const buttons = Array.from(document.querySelectorAll('.topbar button')).filter((el) => {
+          const st = getComputedStyle(el);
+          return st.display !== 'none' && st.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+        }).map((el) => ({ id: el.id || el.className, ...r(el) }));
+        const ms = window.TowerView.snapshot('mobile');
+        const p2 = document.querySelector('.p2-panel'), ped = document.querySelector('.pedestal');
+        return {
+          cam: r(cam), camDisplay: getComputedStyle(cam).display, camPressed: cam.getAttribute('aria-pressed'),
+          panelDisplay: getComputedStyle(panel).display, panel: r(panel),
+          p2Display: getComputedStyle(p2).display, pedDisplay: getComputedStyle(ped).display,
+          buttons, iw: innerWidth, ih: innerHeight,
+          scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
+          msInit: ms.initialized, msDraws: ms.drawCount, ctxCalls: window.__mobileTowerCtx
+        };
+      });
+      if (pre.camDisplay === 'none' || pre.cam.w <= 0) fail(`${w}x${h}: camera button hidden on responsive layout`);
+      if (pre.cam.l < -0.5 || pre.cam.r > w + 0.5) fail(`${w}x${h}: camera button outside topbar viewport: ${JSON.stringify(pre.cam)}`);
+      for (const b of pre.buttons) {
+        if (b.l < -0.5 || b.r > w + 0.5) fail(`${w}x${h}: topbar button ${b.id} overflows viewport: ${JSON.stringify(b)}`);
+      }
+      if (pre.camPressed !== 'false') fail(`${w}x${h}: camera button initial pressed state wrong`);
+      if (pre.panelDisplay !== 'none' || pre.panel.w !== 0 || pre.panel.h !== 0) fail(`${w}x${h}: mobile tower panel visible while off`);
+      if (pre.p2Display === 'none' || pre.pedDisplay === 'none') fail(`${w}x${h}: controls hidden while external view off`);
+      if (pre.msInit || pre.msDraws !== 0 || pre.ctxCalls !== 0) fail(`${w}x${h}: mobile tower worked while off: ${JSON.stringify({ init: pre.msInit, draws: pre.msDraws, ctx: pre.ctxCalls })}`);
+      if (pre.scrollW > w + 0.5 || pre.scrollH > h + 0.5) fail(`${w}x${h}: page overflow before toggle ${pre.scrollW}x${pre.scrollH}`);
+
+      await pg.locator('#cameraBtn').click();
+      await pg.waitForTimeout(200);
+      let post = await pg.evaluate(() => {
+        const r = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const cam = document.getElementById('cameraBtn');
+        const panel = document.getElementById('mobileTowerPanel');
+        const cv = document.getElementById('mobileTowerCanvas');
+        const p2 = document.querySelector('.p2-panel'), ped = document.querySelector('.pedestal'), main = document.querySelector('.main-panel');
+        const s = window.TowerView.snapshot('mobile');
+        const ds = window.TowerView.snapshot();
+        return {
+          pressed: cam.getAttribute('aria-pressed'), label: cam.getAttribute('aria-label'), title: cam.title,
+          panelDisplay: getComputedStyle(panel).display, panel: r(panel), canvas: r(cv),
+          canvasW: cv.width, canvasH: cv.height,
+          p2Display: getComputedStyle(p2).display, pedDisplay: getComputedStyle(ped).display,
+          main: r(main), s, dsInit: ds.initialized,
+          msInit: s.initialized, surface: s.surface, active: s.active, draws: s.drawCount,
+          cssW: s.canvas.cssW, cssH: s.canvas.cssH, scale: s.aircraft.scale, mode: s.aircraft.renderMode,
+          hasTag: 'tag' in s.aircraft, hasMarker: 'markerLengthPx' in s.aircraft,
+          ctxCalls: window.__mobileTowerCtx,
+          iw: innerWidth, ih: innerHeight, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight
+        };
+      });
+      if (post.pressed !== 'true') fail(`${w}x${h}: camera button not pressed after click`);
+      if (!/Return|cockpit/i.test(post.label || '') || !/Return|cockpit/i.test(post.title || '')) fail(`${w}x${h}: active camera accessible label/title wrong: ${post.label}/${post.title}`);
+      if (post.panelDisplay === 'none' || post.panel.w < 120 || post.panel.h < 80) fail(`${w}x${h}: mobile tower panel not visible/large enough: ${JSON.stringify(post.panel)}`);
+      if (post.panel.l < -1 || post.panel.r > w + 1 || post.panel.t < -1 || post.panel.b > h + 1) fail(`${w}x${h}: mobile tower panel outside viewport: ${JSON.stringify(post.panel)}`);
+      if (post.canvasW < 100 || post.canvasH < 80) fail(`${w}x${h}: mobile tower canvas backing too small ${post.canvasW}x${post.canvasH}`);
+      if (post.p2Display !== 'none' || post.pedDisplay !== 'none') fail(`${w}x${h}: P2/pedestal not hidden in external view`);
+      if (post.main.w <= 0 || post.main.h <= 0) fail(`${w}x${h}: main instruments hidden in external view`);
+      const overlapMain = Math.min(post.panel.r, post.main.r) > Math.max(post.panel.l, post.main.l) + 1 &&
+        Math.min(post.panel.b, post.main.b) > Math.max(post.panel.t, post.main.t) + 1;
+      if (overlapMain) fail(`${w}x${h}: mobile tower panel covers main instruments: ${JSON.stringify({ panel: post.panel, main: post.main })}`);
+      if (!post.msInit || post.surface !== 'mobile' || !post.active || post.draws <= 0) fail(`${w}x${h}: mobile tower surface not initialized/active: ${JSON.stringify(post)}`);
+      if (post.dsInit) fail(`${w}x${h}: desktop tower surface initialized on mobile layout`);
+      if (post.scale !== 1 || post.mode !== 'model' || post.hasTag || post.hasMarker) fail(`${w}x${h}: mobile tower scale/tag/marker wrong: ${JSON.stringify(post)}`);
+      if (post.ctxCalls < 1) fail(`${w}x${h}: mobile tower canvas context never created after toggle`);
+      if (post.scrollW > w + 0.5 || post.scrollH > h + 0.5) fail(`${w}x${h}: page overflow after toggle ${post.scrollW}x${post.scrollH}`);
+      if (w === 1024 && h === 768) {
+        if (post.panel.w < 180 || post.panel.h < 300) fail('1024x768 scaled board tower panel too small: ' + JSON.stringify(post.panel));
+        if (post.main.r > post.panel.l + 1) fail('1024x768 tower panel overlaps main instruments');
+      }
+
+      if (w === 430 && h === 932) {
+        // Pause + light state on mobile, deterministic strobe freeze.
+        await pg.locator('#pauseBtn').click();
+        await pg.waitForTimeout(120);
+        const before = await pg.evaluate(() => {
+          const s = window.TowerView.snapshot('mobile');
+          const cv = document.getElementById('mobileTowerCanvas');
+          const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+          const sx = cv.width / s.canvas.cssW, sy = cv.height / s.canvas.cssH;
+          function sumBox(x, y, r) {
+            let sum = 0;
+            if (!Number.isFinite(x) || !Number.isFinite(y)) return 0;
+            for (let yy = Math.max(0, Math.floor((y - r) * sy)); yy <= Math.min(cv.height - 1, Math.ceil((y + r) * sy)); yy++) {
+              for (let xx = Math.max(0, Math.floor((x - r) * sx)); xx <= Math.min(cv.width - 1, Math.ceil((x + r) * sx)); xx++) {
+                const i = (yy * cv.width + xx) * 4;
+                sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              }
+            }
+            return sum;
+          }
+          const left = s.lights.landing.find((l) => l.side === 'left');
+          return { strobe: s.input.strobeIntensity, time: s.input.time, leftSum: sumBox(left.x, left.y, 4), leftDebug: left, draws: s.drawCount };
+        });
+        await pg.waitForTimeout(180);
+        const stillFrozen = await pg.evaluate(() => window.TowerView.snapshot('mobile').input.strobeIntensity);
+        if (Math.abs(stillFrozen - before.strobe) > 1e-9) fail('Mobile strobe did not freeze when paused');
+        await pg.locator('.light-switch[data-light="left"]').click();
+        await pg.waitForTimeout(160);
+        const after = await pg.evaluate(() => {
+          const s = window.TowerView.snapshot('mobile');
+          const cv = document.getElementById('mobileTowerCanvas');
+          const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+          const sx = cv.width / s.canvas.cssW, sy = cv.height / s.canvas.cssH;
+          function sumBox(x, y, r) {
+            let sum = 0;
+            for (let yy = Math.max(0, Math.floor((y - r) * sy)); yy <= Math.min(cv.height - 1, Math.ceil((y + r) * sy)); yy++) {
+              for (let xx = Math.max(0, Math.floor((x - r) * sx)); xx <= Math.min(cv.width - 1, Math.ceil((x + r) * sx)); xx++) {
+                const i = (yy * cv.width + xx) * 4;
+                sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              }
+            }
+            return sum;
+          }
+          const left = s.lights.landing.find((l) => l.side === 'left');
+          const right = s.lights.landing.find((l) => l.side === 'right');
+          return {
+            strobe: s.input.strobeIntensity, lightsLeft: s.input.lightsLeft, lightsRight: s.input.lightsRight,
+            leftSum: sumBox(left.x, left.y, 4), left, right, strobes: s.lights.strobes, nav: s.lights.nav
+          };
+        });
+        if (!after.lightsLeft || after.lightsRight) fail('Mobile left landing switch wiring wrong: ' + JSON.stringify(after));
+        if (!after.left.on || !after.left.visible || after.left.intensity !== 1 || !(after.left.glowRadius > after.nav[0].glowRadius)) fail('Mobile landing light not prominent: ' + JSON.stringify(after.left));
+        if (!(after.leftSum > before.leftSum + 80)) fail('Mobile landing light did not brighten canvas: ' + before.leftSum + ' -> ' + after.leftSum);
+        if (Math.abs(after.strobe - before.strobe) > 1e-9) fail('Mobile strobe phase moved while paused after light toggle');
+        if (!after.strobes.every((l) => l.kind.startsWith('strobe-') && l.period === 1.25)) fail('Mobile strobe debug missing');
+        await pg.locator('.light-switch[data-light="right"]').click();
+        await pg.waitForTimeout(140);
+        const both = await pg.evaluate(() => {
+          const s = window.TowerView.snapshot('mobile');
+          return s.lights.landing.map((l) => ({ side: l.side, on: l.on, visible: l.visible, intensity: l.intensity }));
+        });
+        if (both.length !== 2 || !both.every((l) => l.on && l.visible && l.intensity === 1)) fail('Mobile both landing lights not visible');
+        await pg.locator('#pauseBtn').click();
+        await pg.waitForTimeout(120);
+      }
+
+      // Toggle off restores controls and stops mobile canvas rendering.
+      await pg.locator('#cameraBtn').click();
+      await pg.waitForTimeout(160);
+      const off1 = await pg.evaluate(() => {
+        const panel = document.getElementById('mobileTowerPanel');
+        const p2 = document.querySelector('.p2-panel'), ped = document.querySelector('.pedestal');
+        const s = window.TowerView.snapshot('mobile');
+        return {
+          pressed: document.getElementById('cameraBtn').getAttribute('aria-pressed'),
+          panelDisplay: getComputedStyle(panel).display,
+          p2Display: getComputedStyle(p2).display, pedDisplay: getComputedStyle(ped).display,
+          active: s.active, draws: s.drawCount, p2Rect: p2.getBoundingClientRect().width, pedRect: ped.getBoundingClientRect().width
+        };
+      });
+      if (off1.pressed !== 'false') fail(`${w}x${h}: camera button not unpressed after off`);
+      if (off1.panelDisplay !== 'none') fail(`${w}x${h}: tower panel still visible after off`);
+      if (off1.p2Display === 'none' || off1.pedDisplay === 'none' || off1.p2Rect <= 0 || off1.pedRect <= 0) fail(`${w}x${h}: controls not restored after off: ${JSON.stringify(off1)}`);
+      if (off1.active) fail(`${w}x${h}: mobile tower surface still active after off`);
+      await pg.waitForTimeout(240);
+      const off2 = await pg.evaluate(() => window.TowerView.snapshot('mobile').drawCount);
+      if (off2 !== off1.draws) fail(`${w}x${h}: mobile tower continued rendering while off: ${off1.draws} -> ${off2}`);
+      await c.close();
+    }
+
+    /* 8. Mobile lifecycle: reset/running flight/pause/orientation resize while external view active. */
+    {
+      const c = await browser.newContext({ viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+      await c.addInitScript(() => {
+        let vt = 1000;
+        window.requestAnimationFrame = (cb) => setTimeout(() => { vt += 100; cb(vt); }, 1);
+      });
+      const pg = await c.newPage();
+      pg.on('console', (m) => {
+        if ((m.type() === 'error' || m.type() === 'warning') && !/willReadFrequently|AudioContext/.test(m.text())) errors.push('lifecycle console ' + m.type() + ': ' + m.text());
+      });
+      pg.on('pageerror', (e) => errors.push('lifecycle pageerror: ' + e.message));
+      await pg.goto(URL, { waitUntil: 'networkidle' });
+      await pg.waitForTimeout(180);
+      await pg.locator('#cameraBtn').click();
+      await pg.waitForTimeout(180);
+      const life0 = await pg.evaluate(() => {
+        const s = window.TowerView.snapshot('mobile');
+        const cv = document.getElementById('mobileTowerCanvas');
+        return { active: s.active, draws: s.drawCount, cw: cv.width, ch: cv.height, panel: getComputedStyle(document.getElementById('mobileTowerPanel')).display };
+      });
+      if (!life0.active || life0.draws <= 0) fail('Lifecycle: external view did not start');
+      // Reset while active and running.
+      await pg.locator('#resetBtn').click();
+      await pg.waitForTimeout(180);
+      const life1 = await pg.evaluate(() => {
+        const s = window.TowerView.snapshot('mobile');
+        return { active: s.active, draws: s.drawCount, panel: getComputedStyle(document.getElementById('mobileTowerPanel')).display, pressed: document.getElementById('cameraBtn').getAttribute('aria-pressed'), alt: s.hud.metaText };
+      });
+      if (!life1.active || life1.panel === 'none' || life1.pressed !== 'true') fail('Lifecycle: reset exited external view: ' + JSON.stringify(life1));
+      if (!(life1.draws > life0.draws)) fail('Lifecycle: tower did not redraw after reset');
+      // Short final while active.
+      await pg.locator('#shortFinalBtn').click();
+      await pg.waitForTimeout(220);
+      const life2 = await pg.evaluate(() => {
+        const s = window.TowerView.snapshot('mobile');
+        return { active: s.active, phase: window.__trainerSnapshot().sim.phase, mode: s.aircraft.renderMode, alt: s.aircraft.heightAboveGroundM };
+      });
+      if (!life2.active || life2.phase !== 'air') fail('Lifecycle: short final failed with external view active: ' + JSON.stringify(life2));
+      // Pause/resume.
+      await pg.locator('#pauseBtn').click();
+      await pg.waitForTimeout(100);
+      const pausedS = await pg.evaluate(() => {
+        const s = window.TowerView.snapshot('mobile');
+        return { t: s.input.time, strobe: s.input.strobeIntensity, draws: s.drawCount };
+      });
+      await pg.waitForTimeout(160);
+      const pausedS2 = await pg.evaluate(() => {
+        const s = window.TowerView.snapshot('mobile');
+        return { t: s.input.time, strobe: s.input.strobeIntensity, draws: s.drawCount };
+      });
+      if (pausedS.t !== pausedS2.t || Math.abs(pausedS.strobe - pausedS2.strobe) > 1e-9) fail('Lifecycle: paused sim time/strobe moved');
+      if (pausedS2.draws !== pausedS.draws) fail('Lifecycle: paused external view redrew unchanged frame');
+      await pg.locator('#pauseBtn').click();
+      await pg.waitForTimeout(180);
+      const resumedDraws = await pg.evaluate(() => window.TowerView.snapshot('mobile').drawCount);
+      if (!(resumedDraws > pausedS2.draws)) fail('Lifecycle: resumed external view did not redraw');
+      // Resize/orientation while active.
+      await pg.setViewportSize({ width: 932, height: 430 });
+      await pg.waitForTimeout(240);
+      const life3 = await pg.evaluate(() => {
+        const s = window.TowerView.snapshot('mobile');
+        const r = document.getElementById('mobileTowerPanel').getBoundingClientRect();
+        const cv = document.getElementById('mobileTowerCanvas');
+        return { active: s.active, panel: { l: r.left, t: r.top, r: r.right, b: r.bottom }, cw: cv.width, ch: cv.height, cssW: s.canvas.cssW, cssH: s.canvas.cssH, iw: innerWidth, ih: innerHeight };
+      });
+      if (!life3.active) fail('Lifecycle: resize/orientation exited external view');
+      if (life3.panel.l < -1 || life3.panel.r > 932 + 1 || life3.panel.t < -1 || life3.panel.b > 430 + 1) fail('Lifecycle: resized panel outside viewport: ' + JSON.stringify(life3));
+      if (life3.cssW < 100 || life3.cssH < 80 || life3.cw < 100) fail('Lifecycle: resized canvas too small: ' + JSON.stringify(life3));
+      // Toggle off after resize restores controls.
+      await pg.locator('#cameraBtn').click();
+      await pg.waitForTimeout(160);
+      const life4 = await pg.evaluate(() => {
+        const p2 = document.querySelector('.p2-panel'), ped = document.querySelector('.pedestal');
+        const s = window.TowerView.snapshot('mobile');
+        return { p2: getComputedStyle(p2).display, ped: getComputedStyle(ped).display, active: s.active, pressed: document.getElementById('cameraBtn').getAttribute('aria-pressed') };
+      });
+      if (life4.p2 === 'none' || life4.ped === 'none' || life4.active || life4.pressed !== 'false') fail('Lifecycle: toggle off after resize failed: ' + JSON.stringify(life4));
+      await c.close();
+    }
   } catch (err) {
     fail('Unexpected error: ' + (err && err.stack ? err.stack : String(err)));
   }
