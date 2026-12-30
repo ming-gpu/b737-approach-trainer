@@ -1038,12 +1038,13 @@
           <option value="random">Random weather</option><option value="clear">Good visibility</option>
           <option value="marginal">Breakout near minimums</option><option value="fog">Fog · no visual reference</option>
           <option value="gust">Gusty crosswind</option><option value="cold">Cold · −23°C</option>
+          <option value="live">Real EHEH weather · online</option>
         </select></label>
         <label id="navDrill">RNP monitoring<select id="selNavFault"><option value="">Normal accuracy</option><option value="anp">ANP exceeds RNP on final</option></select></label>
       </div>
       <div id="approachLegs" class="approach-legs" aria-live="polite"></div>
       <div id="weatherPreview" class="weather-preview" aria-live="polite"></div>
-      <div class="weather-actions"><button id="rerollWeather" type="button" class="btn ghost">↻ New weather</button><span>Simulated surface conditions · visibility in km, not RVR</span></div>
+      <div class="weather-actions"><button id="rerollWeather" type="button" class="btn ghost">↻ New weather</button><span id="weatherNote">Simulated surface conditions · visibility in km, not RVR · optional live EHEH weather uses Open-Meteo (online)</span></div>
       <div id="approachCapabilities" class="capability-note"></div>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close="approachDialog">Cancel</button><button id="startApproach" type="button" class="btn primary">Start approach</button></div>
     </form>
@@ -1072,6 +1073,7 @@
 <script src="runway.js"></script>
 <script src="eheh-taxi.js"></script>
 <script src="approaches.js"></script>
+<script src="eheh-weather.js"></script>
 <script src="missed.js"></script>
 <script src="tower-view.js"></script>
 <script src="app.js"></script>

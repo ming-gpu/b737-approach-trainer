@@ -854,6 +854,11 @@
     const rows = pts.map((q) => `<tr><td>${q.name}</td><td>${q.courseMag != null ? String(q.courseMag).padStart(3, '0') + '°' : '—'}</td><td>${q.distNm != null ? q.distNm.toFixed(1) : '—'}</td><td>${fmtAlt(q.chartAltFt)}</td><td>${q.faf ? 'FAF' : q.step ? 'Step (DME 4.0)' : q.runway ? 'MAPt / THR' : q.vector ? 'Vector join (trainer 2000 ft)' : ''}</td></tr>`).join('');
     const wx = p.weather;
     const cross = `${Math.abs(wx.crosswindKt)} kt ${wx.crosswindKt >= 0 ? 'R' : 'L'}`;
+    const liveWx = wx.source === 'live';
+    const obsMatch = liveWx && typeof wx.observedAt === 'string' ? /T(\d{2}:\d{2})/.exec(wx.observedAt) : null;
+    const liveMeta = liveWx
+      ? `<p class="plate-wx-source">Source: live EHEH observation via Open-Meteo${obsMatch ? ' · observed ' + obsMatch[1] + ' UTC' : ''} · ${wx.ceilingNote || 'ceiling estimated'}</p>`
+      : '';
     const baroVnav = p.rnp === 'LNAV/VNAV';
     const rnpLabel = `RNP ${Number(p.rnpNm != null ? p.rnpNm : 0.3).toFixed(1)}`;
     const qnhLegend = p.legacyQnhSwitch ? p.legacyQnhSwitch : 'set QNH at entry';
@@ -882,7 +887,7 @@
         <div class="plate-table-wrap"><table class="plate-table"><thead><tr><th>Fix</th><th>Inbound</th><th>NM</th><th>Chart minimum</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="plate-grid2">
         <div><h3>Missed approach</h3><p>${p.missed}</p><h3>Simulator guidance</h3><p>${p.isIls ? 'Set MCP altitude 2000 before the IF, arm APP, then capture G/S. Dual CMD/FLARE available. For V/S use MCP speed/altitude then V/S.' : p.isLoc ? 'VOR/LOC only; no G/S, dual or FLARE. VNAV holds 2000 after FAF — use MCP speed/altitude and V/S for the step and MDA.' : (baroVnav ? 'Trainer setup • Select 300 ft for final descent. Once established in VNAV PTH below 1,700 ft, reset the MCP to 2,000 ft for the missed approach. Monitor LNAV, vertical deviation and BARO DA.' : 'Simulator: VNAV holds the platform past FAF. Set MCP speed/altitude and use V/S for final descent to MDA.')}</p></div>
-        <div><h3>Weather (simulator generated)</h3><p>${wx.label}</p><p>Headwind ${wx.headwindKt} kt · crosswind ${cross} · MAG VAR 3°E</p><h3>Procedure notes</h3><p>${p.isRnp ? 'RNP GNSS; no ILS receiver or ILS DME. Distance shown is GNSS/THR.' + (baroVnav ? ' Baro-VNAV minimum temperature -20°C.' : '') : (p.isLoc ? 'LOC ' : 'ILS ') + p.ident + ' ' + p.freq + ' MHz, DME 0.2 NM at THR, G/P 3°, RDH 50 ft. FAF 2000 ft at 5.9 NM THR / 6.1 DME.'}</p></div>
+        <div><h3>Weather (${liveWx ? 'live EHEH observation · Open-Meteo' : 'simulator generated'})</h3><p>${wx.label}</p>${liveMeta}<p>Headwind ${wx.headwindKt} kt · crosswind ${cross} · MAG VAR 3°E</p><h3>Procedure notes</h3><p>${p.isRnp ? 'RNP GNSS; no ILS receiver or ILS DME. Distance shown is GNSS/THR.' + (baroVnav ? ' Baro-VNAV minimum temperature -20°C.' : '') : (p.isLoc ? 'LOC ' : 'ILS ') + p.ident + ' ' + p.freq + ' MHz, DME 0.2 NM at THR, G/P 3°, RDH 50 ft. FAF 2000 ft at 5.9 NM THR / 6.1 DME.'}</p></div>
       </section>`;
   }
 

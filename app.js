@@ -4823,6 +4823,10 @@
      Approach chooser, practice plate and practice decision point
      ------------------------------------------------------------------------ */
   let draftApproach = null;
+  let liveWeatherRequest = 0;
+  let liveWeatherLoading = false;
+  let liveWeatherError = '';
+  let lastNonLiveWeather = 'random';
   let dialogState = null;
   let approachChartWidth = 0;
   let approachChartRaf = 0;
@@ -4883,6 +4887,11 @@
 
   function closeTrainerDialog(dialog) {
     if (dialog && dialog.id === 'plateDialog') unloadPlateLive();
+    if (dialog && dialog.id === 'approachDialog') {
+      liveWeatherRequest++;
+      liveWeatherLoading = false;
+      liveWeatherError = '';
+    }
     if (dialog && dialog.open) dialog.close();
     restoreDialogState(dialog);
   }
@@ -4927,9 +4936,55 @@
     renderApproachLegsPreview(draftApproach);
   }
 
+  function liveObsText(w) {
+    if (!w || typeof w.observedAt !== 'string') return '';
+    const m = /T(\d{2}:\d{2})/.exec(w.observedAt);
+    return m ? `${m[1]} UTC` : '';
+  }
+
+  function liveMetaText(w) {
+    const obs = liveObsText(w);
+    const note = w.ceilingNote || 'ceiling estimated';
+    return `Live EHEH · Open-Meteo${obs ? ' · obs ' + obs : ''} · ${note}`;
+  }
+
+  function updateWeatherControls() {
+    const sel = document.getElementById('selWeather');
+    const btn = document.getElementById('rerollWeather');
+    const note = document.getElementById('weatherNote');
+    const mode = sel ? sel.value : 'random';
+    if (btn) btn.textContent = mode === 'live' ? '↻ Refresh live weather' : '↻ New weather';
+    if (!note) return;
+    if (liveWeatherError) {
+      note.textContent = (mode === 'live' ? 'Live EHEH weather refresh failed' : 'Previous simulated weather retained · live weather unavailable') + ' · ' + liveWeatherError;
+      return;
+    }
+    if (mode === 'live') {
+      if (liveWeatherLoading) { note.textContent = 'Fetching live EHEH weather from Open-Meteo…'; return; }
+      const wx = draftApproach && draftApproach.weather;
+      if (wx && wx.source === 'live') {
+        const obs = liveObsText(wx);
+        note.textContent = `Live EHEH weather · Open-Meteo${obs ? ' · obs ' + obs : ''} · ceiling estimated · visibility in km, not RVR`;
+      } else {
+        note.textContent = 'Live EHEH weather (online) · visibility in km, not RVR';
+      }
+      return;
+    }
+    note.textContent = 'Simulated surface conditions · visibility in km, not RVR · optional live EHEH weather uses Open-Meteo (online)';
+  }
+
+  function renderLiveWeatherLoading() {
+    const prev = document.getElementById('weatherPreview');
+    if (prev) prev.innerHTML = '<span class="weather-loading">Loading live EHEH weather from Open-Meteo…</span>';
+    const start = document.getElementById('startApproach');
+    if (start) start.disabled = true;
+    updateWeatherControls();
+  }
+
   function draftWeatherPreview(p) {
     renderApproachLegsPreview(p);
     const w = p.weather;
+    const liveWx = w.source === 'live';
     const transition = EHEHApproaches.transitionsFor(p.runway, p.variant).find((t) => t.id === p.transition);
     const first = p.startMode === 'full' && transition && transition.points[0]
       ? transition.points[0][0] : '2 NM final';
@@ -4944,16 +4999,19 @@
     const prev = document.getElementById('weatherPreview');
     if (prev) prev.innerHTML =
       `QNH <b>${w.qnh} hPa</b> · wind <b>${String(w.windDir).padStart(3,'0')}°/${w.windSpd} kt MAG</b> · headwind <b>${w.headwindKt} kt</b> · crosswind <b>${Math.abs(w.crosswindKt)} kt ${w.crosswindKt >= 0 ? 'R' : 'L'}</b><br>` +
-      `Ceiling <b>${w.ceilingFt} ft AGL</b> · visibility <b>${w.visKm} km</b> · start fix <b>${first}</b> · course/navaid <b>${String(EHEHApproaches.RUNWAYS[p.runway].crs).padStart(3,'0') + '° / ' + (v.kind === 'RNP' ? 'GNSS' : EHEHApproaches.RUNWAYS[p.runway].loc + ' 109.75')}</b>`;
+      `Ceiling <b>${liveWx ? `~${w.ceilingFt} ft AGL (estimated)` : `${w.ceilingFt} ft AGL`}</b> · visibility <b>${w.visKm} km</b> · start fix <b>${first}</b> · course/navaid <b>${String(EHEHApproaches.RUNWAYS[p.runway].crs).padStart(3,'0') + '° / ' + (v.kind === 'RNP' ? 'GNSS' : EHEHApproaches.RUNWAYS[p.runway].loc + ' 109.75')}</b>`;
     const cap = document.getElementById('approachCapabilities');
     const cold = v.id === 'RNP' && w.tempC < -20;
     document.getElementById('navDrill').hidden = v.kind !== 'RNP';
-    document.getElementById('startApproach').disabled = cold;
+    document.getElementById('startApproach').disabled = cold || liveWeatherLoading;
     cap.classList.toggle('caution', cold);
     cap.textContent = cold ? 'Baro-VNAV unavailable below the chart limit of −20°C. Change the weather or select a different exercise.' :
       guidance + (v.kind === 'RNP' ? ` · Practice BARO ${v.id === 'RNP' ? 'DA' : 'MDA'} ${EHEHApproaches.decisionAlt(p.runway, p.variant)} ft` : '');
     if (prev) prev.innerHTML += ` · OAT <b>${w.tempC}°C</b>` +
       (w.gustKt > w.windSpd ? ` · gusts <b>${w.gustKt} kt</b>` : '');
+    if (prev && liveWx) prev.innerHTML += `<br><span class="weather-live-meta">${liveMetaText(w)}</span>`;
+    if (prev && liveWeatherError) prev.innerHTML += `<div class="weather-error" role="alert">Live weather error: ${liveWeatherError} Previous weather retained.</div>`;
+    updateWeatherControls();
   }
 
   function populateTransitions(selectedId) {
@@ -4969,6 +5027,10 @@
   function openApproachDialog() {
     const dlg = document.getElementById('approachDialog');
     if (!dlg) return;
+    liveWeatherRequest++;
+    liveWeatherLoading = false;
+    liveWeatherError = '';
+    lastNonLiveWeather = 'random';
     document.getElementById('selWeather').value = 'random';
     document.getElementById('selNavFault').value = '';
     draftApproach = {
@@ -4992,7 +5054,44 @@
 
   function rerollDraftWeather() {
     if (!draftApproach) return;
-    draftApproach.weather = EHEHApproaches.exerciseWeather(draftApproach.runway, draftApproach.variant, document.getElementById('selWeather').value, draftApproach.weather);
+    const sel = document.getElementById('selWeather');
+    const preset = sel ? sel.value : 'random';
+    if (preset === 'live') {
+      if (liveWeatherLoading) { renderLiveWeatherLoading(); return; }
+      if (draftApproach.weather && draftApproach.weather.source === 'live') {
+        draftApproach.weather = EHEHWeather.withRunway(draftApproach.weather, draftApproach.runway);
+        draftWeatherPreview(draftApproach);
+      }
+      return;
+    }
+    liveWeatherError = '';
+    draftApproach.weather = EHEHApproaches.exerciseWeather(draftApproach.runway, draftApproach.variant, preset, draftApproach.weather);
+    draftWeatherPreview(draftApproach);
+  }
+
+  async function loadLiveWeather() {
+    if (!draftApproach) return;
+    const requestId = ++liveWeatherRequest;
+    liveWeatherLoading = true;
+    liveWeatherError = '';
+    renderLiveWeatherLoading();
+    let weather;
+    try {
+      weather = await EHEHWeather.fetchLiveWeather(draftApproach.runway, { timeoutMs: 10000 });
+    } catch (err) {
+      if (requestId !== liveWeatherRequest || !draftApproach) return;
+      liveWeatherLoading = false;
+      liveWeatherError = err && typeof err.message === 'string' ? err.message : 'Live weather unavailable. Check connection and try again.';
+      const hadLive = draftApproach.weather && draftApproach.weather.source === 'live';
+      const sel = document.getElementById('selWeather');
+      if (!hadLive && sel && sel.value === 'live') sel.value = lastNonLiveWeather || 'random';
+      draftWeatherPreview(draftApproach);
+      return;
+    }
+    if (requestId !== liveWeatherRequest || !draftApproach) return;
+    liveWeatherLoading = false;
+    liveWeatherError = '';
+    draftApproach.weather = EHEHWeather.withRunway(weather, draftApproach.runway);
     draftWeatherPreview(draftApproach);
   }
 
@@ -5255,14 +5354,37 @@
     const st = document.getElementById('selStart');
     if (st) st.addEventListener('change', () => { if (draftApproach) { draftApproach.startMode = st.value; draftWeatherPreview(draftApproach); } });
     const reroll = document.getElementById('rerollWeather');
-    document.getElementById('selWeather').addEventListener('change', rerollDraftWeather);
-    if (reroll) reroll.addEventListener('click', () => {
-      document.getElementById('selWeather').value = 'random';
+    const weatherSel = document.getElementById('selWeather');
+    if (weatherSel) weatherSel.addEventListener('change', () => {
+      if (!draftApproach) return;
+      liveWeatherRequest++;
+      liveWeatherLoading = false;
+      liveWeatherError = '';
+      if (weatherSel.value === 'live') {
+        loadLiveWeather();
+        return;
+      }
+      lastNonLiveWeather = weatherSel.value;
       rerollDraftWeather();
+    });
+    if (reroll) reroll.addEventListener('click', () => {
+      if (!draftApproach) return;
+      if (weatherSel && weatherSel.value === 'live') {
+        loadLiveWeather();
+        return;
+      }
+      if (weatherSel) weatherSel.value = 'random';
+      lastNonLiveWeather = 'random';
+      liveWeatherRequest++;
+      liveWeatherLoading = false;
+      liveWeatherError = '';
+      rerollDraftWeather();
+      updateWeatherControls();
     });
     const start = document.getElementById('startApproach');
     if (start) start.addEventListener('click', () => {
-      if (!draftApproach) return;
+      if (!draftApproach || liveWeatherLoading) return;
+      if (weatherSel && weatherSel.value === 'live' && (!draftApproach.weather || draftApproach.weather.source !== 'live')) return;
       const chosen = {
         runway: draftApproach.runway, variant: draftApproach.variant,
         transition: draftApproach.transition, startMode: draftApproach.startMode,
