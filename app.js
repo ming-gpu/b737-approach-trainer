@@ -6719,6 +6719,7 @@
       lightsLeft: !!(state.lights && state.lights.left),
       lightsRight: !!(state.lights && state.lights.right),
       time: sim.t,
+      weather: ACTIVE ? ACTIVE.weather : null,
       runwayId: RUNWAY ? RUNWAY.runwayId : ''
     };
   }
@@ -6742,7 +6743,6 @@
     resizeCockpit();
     syncTowerView();
   }
-
 
   function placeFlightPanel() {
     syncMobileTowerUi();

@@ -1582,6 +1582,7 @@
     buildGroundLayout,
     createGeometry,
     createView,
+    createOpticsModel,
     weatherOptics
   };
 })(window);

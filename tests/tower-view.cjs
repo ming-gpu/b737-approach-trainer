@@ -134,19 +134,16 @@ async function canvasScan(page) {
     }
     if (snapStart.canvas.width < 250 || snapStart.canvas.height < 90) fail('Tower canvas backing store too small: ' + JSON.stringify(snapStart.canvas));
     if (snapStart.aircraft.scale !== 1) fail('Aircraft geometry scale is not 1.0: ' + snapStart.aircraft.scale);
-    if (snapStart.aircraft.naturalExtentPx >= 6) fail('Start aircraft expected distant sub-6px model');
     if (snapStart.aircraft.renderMode !== 'model') fail('Distant aircraft must keep true-scale model, got: ' + snapStart.aircraft.renderMode);
     if ('markerLengthPx' in snapStart.aircraft) fail('Distant marker field should be removed');
     if ('tag' in snapStart.aircraft) fail('Aircraft label field should be removed');
-    if (!snapStart.aircraft.bbox || snapStart.aircraft.bbox.maxX - snapStart.aircraft.bbox.minX > 5 ||
-        snapStart.aircraft.bbox.maxY - snapStart.aircraft.bbox.minY > 5) {
-      fail('Distant model is oversized: ' + JSON.stringify(snapStart.aircraft.bbox));
-    }
-    if (snapStart.aircraft.faces < 200) fail('Distant aircraft missing true-scale faces');
-    if (!snapStart.aircraft.shadowVisible) fail('Aircraft ground shadow not drawn at start');
+    if (snapStart.visibilityM !== 3200 || snapStart.ceilingFt !== 600) fail('Default EHEH weather not passed to tower: ' + JSON.stringify(snapStart.weather));
+    if (!(snapStart.sceneFog > 0.5)) fail('Default 3200m visibility did not fog scene: ' + snapStart.sceneFog);
+    if (!(snapStart.aircraftTransmission < 0.05)) fail('Default weather did not attenuate above-ceiling aircraft: ' + snapStart.aircraftTransmission);
+    if (!(snapStart.weather && snapStart.weather.visibilityM === 3200 && snapStart.weather.ceilingFt === 600)) fail('Snapshot weather debug missing/wrong');
     const startCanvas = await canvasScan(page);
-    if (!startCanvas || startCanvas.colors < 80 || startCanvas.green < 100 || startCanvas.gray < 100 || startCanvas.sky < 100 || startCanvas.bright < 10) {
-      fail('Tower scene lacks sky/ground/pavement/markings detail: ' + JSON.stringify(startCanvas));
+    if (!startCanvas || startCanvas.colors < 20 || startCanvas.green < 1000 || startCanvas.gray < 1000 || startCanvas.sky < 1000) {
+      fail('Default hazy tower scene missing sky/ground detail: ' + JSON.stringify(startCanvas));
     }
 
     /* 2. Paused updates stay cached; sidebar flight panel remains inside sidebar. */
@@ -176,9 +173,6 @@ async function canvasScan(page) {
     if (!/PAUSED/.test(shortState.panelMeta)) fail('Tower header did not show paused state: ' + shortState.panelMeta);
     const sShort = shortState.s;
     if (sShort.tower.chartA !== 1648 || sShort.tower.chartC !== 401) fail('Tower moved during short final');
-    if (!sShort.aircraft.shadowVisible || !sShort.aircraft.shadowBounds) fail('Short-final aircraft shadow missing');
-    if (sShort.aircraft.shadowBounds.minY >= sShort.aircraft.shadowBounds.maxY) fail('Short-final shadow has zero footprint');
-    if (sShort.aircraft.shadowBounds.maxY - sShort.aircraft.shadowBounds.minY < 1.4) fail('Short-final ground shadow too compressed to read');
     if (sShort.aircraft.screenX <= 0 || sShort.aircraft.screenX >= sShort.canvas.cssW ||
         sShort.aircraft.screenY <= 0 || sShort.aircraft.screenY >= sShort.canvas.cssH) {
       fail('Short-final aircraft off canvas: ' + JSON.stringify(sShort.aircraft));
@@ -189,34 +183,16 @@ async function canvasScan(page) {
     }
     if (sShort.aircraft.groundY <= sShort.aircraft.screenY) fail('Short-final ground point not below airborne aircraft');
     if (sShort.aircraft.scale !== 1) fail('Short-final geometry scaled: ' + sShort.aircraft.scale);
-    if (sShort.aircraft.renderMode !== 'model' || sShort.aircraft.faces < 200) {
-      fail('Short-final true-scale 3D model missing faces: ' + JSON.stringify({
-        mode: sShort.aircraft.renderMode, faces: sShort.aircraft.faces
+    if (sShort.aircraft.renderMode !== 'model') fail('Short-final render mode wrong');
+    if (sShort.visibilityM !== 3200 || sShort.ceilingFt !== 600) fail('Short-final weather debug wrong');
+    if (!(sShort.sceneFog > 0.5 && sShort.aircraftTransmission < 0.1)) {
+      fail('Default weather should obscure above-ceiling short-final aircraft: ' + JSON.stringify({
+        fog: sShort.sceneFog, trans: sShort.aircraftTransmission, cloud: sShort.cloudTransmission
       }));
     }
     const shortCanvas = await canvasScan(page);
     if (shortCanvas.hash === startCanvas.hash) fail('Tower view did not update from initial approach to short final');
-    if (shortCanvas.gray < 100 || shortCanvas.green < 100 || shortCanvas.bright < 4) fail('Short-final airport pavement/markings not visible');
-    const shadowPixels = await page.evaluate(() => {
-      const s = window.TowerView.snapshot();
-      const c = document.getElementById('towerCanvas');
-      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      const b = s.aircraft.shadowBounds;
-      const sx = c.width / s.canvas.cssW, sy = c.height / s.canvas.cssH;
-      let dark = 0, total = 0;
-      for (let y = Math.ceil(b.minY); y <= Math.floor(b.maxY); y++) {
-        for (let x = Math.ceil(b.minX); x <= Math.floor(b.maxX); x++) {
-          const ix = Math.round(x * sx), iy = Math.round(y * sy);
-          if (ix < 0 || iy < 0 || ix >= c.width || iy >= c.height) continue;
-          const i = (iy * c.width + ix) * 4;
-          const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          total++;
-          if (l < 130) dark++;
-        }
-      }
-      return { dark, total };
-    });
-    if (!(shadowPixels.dark > 0)) fail('Ground shadow not visibly dark on canvas: ' + JSON.stringify(shadowPixels));
+    if (shortCanvas.gray < 100 || shortCanvas.green < 100) fail('Short-final hazy airport pavement/ground missing');
 
     /* 3. Synthetic tracking/projection checks: ground always in frame, camera fixed, heading/attitude. */
     const track = await page.evaluate(() => {
@@ -235,6 +211,7 @@ async function canvasScan(page) {
           hdgMag: sc.crs, pitchDeg: 1.5, rollDeg: 0, gsKt: 150,
           phase: altFt < 100 ? 'rollout' : 'air', onGround: altFt < 100,
           gearDown: true, flaps: 30, spoilersDeployed: false, paused: true,
+          weather: { visibilityM: 80000, ceilingFt: null },
           runwayId: geo.runwayId
         }, extra || {});
       };
@@ -279,7 +256,7 @@ async function canvasScan(page) {
         const data = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
         const sx = cv.width / ss.canvas.cssW, sy = cv.height / ss.canvas.cssH;
         const b = ss.aircraft.bbox;
-        let bright = 0, dark = 0, blue = 0, total = 0;
+        let bright = 0, dark = 0, blue = 0, total = 0, yellow = 0, deepBlue = 0;
         const pal = new Set();
         for (let y = Math.floor(b.minY); y <= Math.ceil(b.maxY); y++) {
           for (let x = Math.floor(b.minX); x <= Math.ceil(b.maxX); x++) {
@@ -292,10 +269,12 @@ async function canvasScan(page) {
             if (l > 115) bright++;
             if (l < 90) dark++;
             if (bl > r + 16 && bl > g + 4) blue++;
+            if (r > 150 && g > 105 && bl < 100 && r - bl > 80) yellow++;
+            if (bl - r > 45 && bl - g > 25 && bl < 235) deepBlue++;
             pal.add((r >> 4) + ',' + (g >> 4) + ',' + (bl >> 4));
           }
         }
-        return { total, bright, dark, blue, unique: pal.size };
+        return { total, bright, dark, blue, yellow, deepBlue, unique: pal.size };
       }
 
       // Broadside abeam tower regression: wingspan foreshortens along the
@@ -391,6 +370,9 @@ async function canvasScan(page) {
       if (!(track.broadPixels.unique >= 8 && track.broadPixels.bright >= 8 && track.broadPixels.dark >= 4 && track.broadPixels.blue >= 3)) {
         fail('Broadside 737 shading/livery not visible: ' + JSON.stringify(track.broadPixels));
       }
+      if (!(track.broadPixels.yellow >= 1 && track.broadPixels.deepBlue >= 8)) {
+        fail('Broadside Ryanair emblem/deep-blue tail pixels missing: ' + JSON.stringify(track.broadPixels));
+      }
     }
     {
       // Parked S8 stand scale: 39.5 m fuselage vs 45 m runway at same depth.
@@ -408,6 +390,10 @@ async function canvasScan(page) {
       if (Math.abs(ratio - 39.5 / 45) > 0.06) fail('Parked S8 projection not uniform with runway scale: ratio=' + ratio);
       if (!(track.parkedPixels.unique >= 8 && track.parkedPixels.bright >= 8 && track.parkedPixels.dark >= 4 && track.parkedPixels.blue >= 3)) {
         fail('Parked 737 shading/livery not visible: ' + JSON.stringify(track.parkedPixels));
+      }
+      if (track.parked.livery.blueHex !== '#003399' || track.parked.livery.harpHex !== '#ffcc00') fail('Ryanair livery metadata wrong');
+      if (!(track.parkedPixels.yellow >= 1 && track.parkedPixels.deepBlue >= 8)) {
+        fail('Parked Ryanair emblem/deep-blue tail pixels missing: ' + JSON.stringify(track.parkedPixels));
       }
     }
     {
@@ -465,7 +451,7 @@ async function canvasScan(page) {
         geometry: geo, x: pos.x, y: pos.y, altFt: 220,
         hdgMag: sc.crs, pitchDeg: 2, rollDeg: 0, gsKt: 150,
         phase: 'air', onGround: false, gearDown: true, flaps: 30,
-        spoilersDeployed: false, paused: true, runwayId: geo.runwayId
+        spoilersDeployed: false, paused: true, weather: { visibilityM: 80000, ceilingFt: null }, runwayId: geo.runwayId
       };
       function run(left, right, time) {
         window.TowerView.update(Object.assign({}, base, {
@@ -582,8 +568,8 @@ async function canvasScan(page) {
       const f2 = st.flash2.s.lights.strobes;
       const gap = st.gap.s.lights.strobes;
       const rep = st.repeat.s.lights.strobes;
-      if (!f1.every((l) => l.visible && l.intensity > 0.95 && l.kind.startsWith('strobe-'))) fail('Strobe first flash missing: ' + JSON.stringify(f1));
-      if (!f2.every((l) => l.visible && l.intensity > 0.5 && l.intensity < f1[0].intensity)) fail('Strobe second flash wrong: ' + JSON.stringify(f2));
+      if (!f1.every((l) => l.visible && l.intensity > 0.82 && l.intensity <= 0.90 && l.kind.startsWith('strobe-'))) fail('Strobe first flash missing/wrong intensity: ' + JSON.stringify(f1));
+      if (!f2.every((l) => l.visible && l.intensity > 0.6 && l.intensity < f1[0].intensity)) fail('Strobe second flash wrong: ' + JSON.stringify(f2));
       if (gap.some((l) => l.visible || l.intensity !== 0)) fail('Strobes visible in inter-flash gap: ' + JSON.stringify(gap));
       if (Math.abs(rep[0].intensity - f1[0].intensity) > 1e-6) fail('Strobe cycle not deterministic periodic');
       if (st.flash1.s.input.strobePeriod !== 1.25) fail('Strobe period wrong');
@@ -600,9 +586,26 @@ async function canvasScan(page) {
       if ('rayLength' in landingInfo || 'rayLength' in strobeInfo) {
         fail('Tower lights must be small glows without star rays: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
       }
-      if (!(landingInfo.coreRadius <= 1.3 && landingInfo.glowRadius <= 2.2 &&
-            strobeInfo.coreRadius <= 1.35 && strobeInfo.glowRadius <= 2.5)) {
-        fail('Tower lights too large/exaggerated: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
+      if (!(landingInfo.coreRadius >= 0.95 && landingInfo.coreRadius <= 1.25 &&
+            landingInfo.glowRadius >= 1.65 && landingInfo.glowRadius <= 2.15 &&
+            strobeInfo.coreRadius <= 1.35 && strobeInfo.glowRadius <= 2.3)) {
+        fail('Tower lights outside compact bounds: ' + JSON.stringify({ landing: landingInfo, strobe: strobeInfo }));
+      }
+      const coreRatio = strobeInfo.coreRadius / landingInfo.coreRadius;
+      const glowRatio = strobeInfo.glowRadius / landingInfo.glowRadius;
+      const haloRatio = strobeInfo.haloAlpha / landingInfo.haloAlpha;
+      if (!(coreRatio >= 1.05 && coreRatio <= 1.3 && glowRatio >= 1.05 && glowRatio <= 1.3)) {
+        fail('Strobe not only slightly larger than landing: ' + JSON.stringify({ coreRatio, glowRatio, landing: landingInfo, strobe: strobeInfo }));
+      }
+      if (!(haloRatio >= 1.03 && haloRatio <= 1.25 && strobeInfo.haloAlpha <= 0.68)) {
+        fail('Strobe halo alpha too strong vs landing: ' + JSON.stringify({ haloRatio, landingAlpha: landingInfo.haloAlpha, strobeAlpha: strobeInfo.haloAlpha }));
+      }
+      if (!(landingInfo.intensity > nav.port.intensity && strobeInfo.intensity > landingInfo.intensity &&
+            strobeInfo.intensity <= landingInfo.intensity * 1.3)) {
+        fail('Strobe/landing/nav intensities wrong: ' + JSON.stringify({ nav: nav.port.intensity, landing: landingInfo.intensity, strobe: strobeInfo.intensity }));
+      }
+      if (strobeInfo.effectiveIntensity <= landingInfo.effectiveIntensity) {
+        fail('Effective strobe peak not slightly above landing: ' + JSON.stringify({ landing: landingInfo.effectiveIntensity, strobe: strobeInfo.effectiveIntensity }));
       }
       if (!lightTests.sameDraws) fail('Paused identical light frame redrew: ' + lightTests.d0 + ' -> ' + lightTests.d1);
     }
@@ -612,14 +615,16 @@ async function canvasScan(page) {
       const s = window.TowerView.snapshot();
       return { left: s.input.lightsLeft, right: s.input.lightsRight, landing: s.lights.landing, time: s.input.time, strobe: s.input.strobeIntensity };
     });
-    if (!liveLight.left || !liveLight.right || !liveLight.landing.every((l) => l.visible)) fail('Short-final landing lights not wired ON: ' + JSON.stringify(liveLight));
+    const onMap = (landing) => Object.fromEntries(landing.map((l) => [l.side, l.on]));
+    if (!liveLight.left || !liveLight.right || !Object.values(onMap(liveLight.landing)).every(Boolean)) fail('Short-final landing lights not wired ON: ' + JSON.stringify(liveLight));
+    if (!liveLight.landing.every((l) => l.transmission < 0.05 && !l.visible)) fail('Default weather should attenuate short-final landing lights: ' + JSON.stringify(liveLight.landing));
     await page.locator('.light-switch[data-light="left"]').click();
     await page.waitForTimeout(130);
     liveLight = await page.evaluate(() => {
       const s = window.TowerView.snapshot();
       return { left: s.input.lightsLeft, right: s.input.lightsRight, landing: s.lights.landing, time: s.input.time, strobe: s.input.strobeIntensity };
     });
-    if (liveLight.left || !liveLight.right || !liveLight.landing.find((l) => l.side === 'right').visible || liveLight.landing.find((l) => l.side === 'left').visible) {
+    if (liveLight.left || !liveLight.right || onMap(liveLight.landing).left || !onMap(liveLight.landing).right) {
       fail('Left cockpit switch did not turn off only left tower lamp: ' + JSON.stringify(liveLight));
     }
     const frozenStrobe = liveLight.strobe;
@@ -634,11 +639,131 @@ async function canvasScan(page) {
       const s = window.TowerView.snapshot();
       return { left: s.input.lightsLeft, right: s.input.lightsRight, landing: s.lights.landing };
     });
-    if (!liveLight.left || liveLight.right || !liveLight.landing.find((l) => l.side === 'left').visible || liveLight.landing.find((l) => l.side === 'right').visible) {
+    if (!liveLight.left || liveLight.right || onMap(liveLight.landing).left === false || onMap(liveLight.landing).right === true) {
       fail('Right cockpit switch did not turn off only right tower lamp: ' + JSON.stringify(liveLight));
     }
     await page.locator('.light-switch[data-light="right"]').click();
     await page.waitForTimeout(120);
+
+    /* 3c. Weather visibility/ceiling attenuation, clear comparison and redraw cache. */
+    const weatherTests = await page.evaluate(() => {
+      const sc = window.__trainerSnapshot().scenario;
+      const R = window.Runway;
+      const geo = R.createGeometry({
+        thr: sc.runwayTHR, inboundTrueDeg: sc.crs + 3, varDeg: 3,
+        thrElevFt: sc.thrElevFt, endElevFt: sc.endElevFt, ldaM: sc.ldaM,
+        widthM: sc.widthM, displacedM: sc.displacedM, rdhFt: sc.rdhFt,
+        gsDeg: sc.gsDeg, locHalfAngleDeg: sc.locHalfAngleDeg, locHalfWidthFt: sc.locHalfWidthFt
+      });
+      const clear = { visibilityM: 80000, ceilingFt: null };
+      const haze = { visibilityM: 3200, ceilingFt: 600 };
+      const low = { visibilityM: 1200, ceilingFt: null };
+      const ceiling = { visibilityM: 10000, ceilingFt: 600 };
+      const stand = window.EHEHTaxi.STANDS.find((x) => x.id === 'S8');
+      const q = geo.chartToRunway(stand.a, window.EHEHTaxi.STAND_STOP_C);
+      const parkAlong = q.alongM / 1852, parkCross = q.crossM / 1852;
+      const make = (along, cross, altFt, extra) => {
+        const pos = geo.fromRunway(along, cross);
+        return Object.assign({
+          geometry: geo, x: pos.x, y: pos.y, altFt, hdgMag: sc.crs,
+          pitchDeg: 0, rollDeg: 0, gsKt: 0, phase: 'air', onGround: false,
+          gearDown: true, flaps: 30, spoilersDeployed: false, paused: true,
+          lightsLeft: false, lightsRight: false, time: 0.6, runwayId: geo.runwayId
+        }, extra || {});
+      };
+      function info(input) {
+        window.TowerView.update(input);
+        const s = window.TowerView.snapshot();
+        const cv = document.getElementById('towerCanvas');
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        const si = ((Math.floor(cv.height * 0.05)) * cv.width + Math.floor(cv.width / 2)) * 4;
+        const pal = new Set();
+        let hash = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if ((i / 4) % 23 === 0) {
+            pal.add((d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4));
+            hash = (hash * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0;
+          }
+        }
+        return { info: {
+          visibilityM: s.visibilityM, ceilingFt: s.ceilingFt, sceneFog: s.sceneFog,
+          aircraftTransmission: s.aircraftTransmission, cloudTransmission: s.cloudTransmission,
+          lightTransmission: s.lightTransmission, weather: s.weather,
+          faces: s.aircraft.faces, shadowVisible: s.aircraft.shadowVisible,
+          sky: [d[si], d[si + 1], d[si + 2]], colors: pal.size, hash
+        }, snap: s };
+      }
+      const parkedClear = info(make(parkAlong, parkCross, geo.surfaceElevFt(parkAlong), {
+        weather: clear, onGround: true, phase: 'stopped', hdgMag: sc.crs - 90, gearDown: true, flaps: 0
+      })).info;
+      const parkedHaze = info(make(parkAlong, parkCross, geo.surfaceElevFt(parkAlong), {
+        weather: haze, onGround: true, phase: 'stopped', hdgMag: sc.crs - 90, gearDown: true, flaps: 0
+      })).info;
+      const nearClear = info(make(-0.5, 0, 220, { weather: clear })).info;
+      const nearHaze = info(make(-0.5, 0, 220, { weather: haze })).info;
+      const nearLow = info(make(-0.5, 0, 220, { weather: low })).info;
+      const farHaze = info(make(-6, 0, 300, { weather: haze })).info;
+      const cloudAbove = info(make(-0.5, 0, 700, { weather: ceiling })).info;
+      const cloudBelow = info(make(-0.5, 0, 500, { weather: ceiling })).info;
+      // Weather change must redraw and identical weather must stay cached.
+      const cBase = make(-0.5, 0, 220, { weather: clear, paused: true });
+      const hBase = make(-0.5, 0, 220, { weather: { visibilityM: 3200, ceilingFt: 600 }, paused: true });
+      window.TowerView.update(cBase);
+      const d1 = window.TowerView.snapshot().drawCount;
+      const cv = document.getElementById('towerCanvas');
+      const hashNow = () => {
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        let h = 0; for (let i = 0; i < d.length; i += 59) h = (h * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0; return h;
+      };
+      const h1 = hashNow();
+      window.TowerView.update(hBase);
+      const d2 = window.TowerView.snapshot().drawCount;
+      const h2 = hashNow();
+      window.TowerView.update(hBase);
+      const d3 = window.TowerView.snapshot().drawCount;
+      return { parkedClear, parkedHaze, nearClear, nearHaze, nearLow, farHaze, cloudAbove, cloudBelow, redraw: { d1, d2, d3, h1, h2 } };
+    });
+    {
+      const w = weatherTests;
+      const distFog = (c) => Math.hypot(c[0] - 190, c[1] - 199, c[2] - 203);
+      if (w.parkedClear.visibilityM !== 80000 || w.parkedClear.ceilingFt !== null) fail('Clear weather parsed wrong');
+      if (!(w.parkedClear.aircraftTransmission > 0.85 && w.parkedClear.sceneFog < 0.16 && w.parkedClear.faces > 200 && w.parkedClear.shadowVisible)) {
+        fail('Clear parking scene should be crisp/readable: ' + JSON.stringify(w.parkedClear));
+      }
+      if (!(w.parkedHaze.aircraftTransmission < w.parkedClear.aircraftTransmission * 0.75 &&
+            w.parkedHaze.aircraftTransmission > 0.15 && w.parkedHaze.sceneFog > 0.5 && w.parkedHaze.faces > 0)) {
+        fail('3200m haze parking attenuation wrong: ' + JSON.stringify(w.parkedHaze));
+      }
+      if (!(w.nearClear.aircraftTransmission > 0.85 && w.nearHaze.aircraftTransmission > 0.05 &&
+            w.nearHaze.aircraftTransmission < w.nearClear.aircraftTransmission * 0.5 &&
+            w.farHaze.aircraftTransmission < w.nearHaze.aircraftTransmission * 0.2 &&
+            w.farHaze.aircraftTransmission < 0.02 && w.farHaze.faces === 0)) {
+        fail('Near/far visibility attenuation monotonicity wrong: ' + JSON.stringify({
+          nearClear: w.nearClear.aircraftTransmission, nearHaze: w.nearHaze.aircraftTransmission,
+          farHaze: w.farHaze.aircraftTransmission, farFaces: w.farHaze.faces
+        }));
+      }
+      if (!(w.nearLow.aircraftTransmission < w.nearHaze.aircraftTransmission &&
+            w.nearLow.sceneFog > w.nearHaze.sceneFog && w.nearHaze.sceneFog > w.nearClear.sceneFog)) {
+        fail('Lower visibility should add more fog: ' + JSON.stringify({
+          clear: w.nearClear.sceneFog, haze: w.nearHaze.sceneFog, low: w.nearLow.sceneFog
+        }));
+      }
+      if (!(distFog(w.nearHaze.sky) < distFog(w.nearClear.sky) && distFog(w.nearLow.sky) <= distFog(w.nearHaze.sky) + 1)) {
+        fail('Sky/horizon did not shift toward fog tone: ' + JSON.stringify({
+          clear: w.nearClear.sky, haze: w.nearHaze.sky, low: w.nearLow.sky
+        }));
+      }
+      if (!(w.cloudAbove.ceilingFt === 600 && w.cloudAbove.cloudTransmission < 0.05 &&
+            w.cloudAbove.aircraftTransmission < 0.02 && w.cloudBelow.cloudTransmission === 1 &&
+            w.cloudBelow.aircraftTransmission > 0.4)) {
+        fail('Ceiling cloud attenuation wrong: ' + JSON.stringify({ above: w.cloudAbove, below: w.cloudBelow }));
+      }
+      if (!(w.redraw.d2 === w.redraw.d1 + 1 && w.redraw.h2 !== w.redraw.h1 && w.redraw.d3 === w.redraw.d2)) {
+        fail('Weather change redraw/cache signature wrong: ' + JSON.stringify(w.redraw));
+      }
+      if (!(w.parkedClear.weather && w.parkedClear.weather.visibilityM === 80000)) fail('Weather debug snapshot missing');
+    }
 
     /* 4. Other desktop sizes keep panel visible without scrolling. */
     for (const [w, h] of [[1920, 1080], [1280, 720], [1181, 760]]) {
@@ -896,67 +1021,100 @@ async function canvasScan(page) {
       }
 
       if (w === 430 && h === 932) {
-        // Pause + light state on mobile, deterministic strobe freeze.
+        // Pause + default weather attenuation + deterministic strobe freeze on mobile.
         await pg.locator('#pauseBtn').click();
         await pg.waitForTimeout(120);
         const before = await pg.evaluate(() => {
           const s = window.TowerView.snapshot('mobile');
-          const cv = document.getElementById('mobileTowerCanvas');
-          const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-          const sx = cv.width / s.canvas.cssW, sy = cv.height / s.canvas.cssH;
-          function sumBox(x, y, r) {
-            let sum = 0;
-            if (!Number.isFinite(x) || !Number.isFinite(y)) return 0;
-            for (let yy = Math.max(0, Math.floor((y - r) * sy)); yy <= Math.min(cv.height - 1, Math.ceil((y + r) * sy)); yy++) {
-              for (let xx = Math.max(0, Math.floor((x - r) * sx)); xx <= Math.min(cv.width - 1, Math.ceil((x + r) * sx)); xx++) {
-                const i = (yy * cv.width + xx) * 4;
-                sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-              }
-            }
-            return sum;
-          }
-          const left = s.lights.landing.find((l) => l.side === 'left');
-          return { strobe: s.input.strobeIntensity, time: s.input.time, leftSum: sumBox(left.x, left.y, 4), leftDebug: left, draws: s.drawCount };
-        });
-        await pg.waitForTimeout(180);
-        const stillFrozen = await pg.evaluate(() => window.TowerView.snapshot('mobile').input.strobeIntensity);
-        if (Math.abs(stillFrozen - before.strobe) > 1e-9) fail('Mobile strobe did not freeze when paused');
-        await pg.locator('.light-switch[data-light="left"]').click();
-        await pg.waitForTimeout(160);
-        const after = await pg.evaluate(() => {
-          const s = window.TowerView.snapshot('mobile');
-          const cv = document.getElementById('mobileTowerCanvas');
-          const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-          const sx = cv.width / s.canvas.cssW, sy = cv.height / s.canvas.cssH;
-          function sumBox(x, y, r) {
-            let sum = 0;
-            for (let yy = Math.max(0, Math.floor((y - r) * sy)); yy <= Math.min(cv.height - 1, Math.ceil((y + r) * sy)); yy++) {
-              for (let xx = Math.max(0, Math.floor((x - r) * sx)); xx <= Math.min(cv.width - 1, Math.ceil((x + r) * sx)); xx++) {
-                const i = (yy * cv.width + xx) * 4;
-                sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-              }
-            }
-            return sum;
-          }
-          const left = s.lights.landing.find((l) => l.side === 'left');
-          const right = s.lights.landing.find((l) => l.side === 'right');
           return {
-            strobe: s.input.strobeIntensity, lightsLeft: s.input.lightsLeft, lightsRight: s.input.lightsRight,
-            leftSum: sumBox(left.x, left.y, 4), left, right, strobes: s.lights.strobes, nav: s.lights.nav
+            strobe: s.input.strobeIntensity, time: s.input.time, draws: s.drawCount,
+            visibilityM: s.visibilityM, ceilingFt: s.ceilingFt, sceneFog: s.sceneFog,
+            aircraftTransmission: s.aircraftTransmission, weather: s.weather
           };
         });
-        if (!after.lightsLeft || after.lightsRight) fail('Mobile left landing switch wiring wrong: ' + JSON.stringify(after));
-        if (!after.left.on || !after.left.visible || !(after.left.intensity > after.nav[0].intensity) || !(after.left.glowRadius > after.nav[0].glowRadius)) fail('Mobile landing light not prominent: ' + JSON.stringify(after.left));
-        if (!(after.leftSum > before.leftSum + 80)) fail('Mobile landing light did not brighten canvas: ' + before.leftSum + ' -> ' + after.leftSum);
-        if (Math.abs(after.strobe - before.strobe) > 1e-9) fail('Mobile strobe phase moved while paused after light toggle');
-        if (!after.strobes.every((l) => l.kind.startsWith('strobe-') && l.period === 1.25)) fail('Mobile strobe debug missing');
-        await pg.locator('.light-switch[data-light="right"]').click();
-        await pg.waitForTimeout(140);
-        const both = await pg.evaluate(() => {
+        if (before.visibilityM !== 3200 || before.ceilingFt !== 600 || before.sceneFog < 0.5) {
+          fail('Mobile tower did not receive default weather: ' + JSON.stringify(before));
+        }
+        if (!(before.aircraftTransmission < 0.1)) fail('Mobile default weather did not attenuate distant aircraft: ' + before.aircraftTransmission);
+        await pg.waitForTimeout(180);
+        const stillFrozen = await pg.evaluate(() => {
           const s = window.TowerView.snapshot('mobile');
-          return s.lights.landing.map((l) => ({ side: l.side, on: l.on, visible: l.visible, intensity: l.intensity }));
+          return { strobe: s.input.strobeIntensity, time: s.input.time };
         });
-        if (both.length !== 2 || !both.every((l) => l.on && l.visible && l.intensity > 0.6)) fail('Mobile both landing lights not visible');
+        if (Math.abs(stillFrozen.strobe - before.strobe) > 1e-9 || stillFrozen.time !== before.time) fail('Mobile strobe did not freeze when paused');
+        // UI switch wiring still updates the mobile tower light state under haze.
+        await pg.locator('.light-switch[data-light="left"]').click();
+        await pg.waitForTimeout(150);
+        const uiLight = await pg.evaluate(() => {
+          const s = window.TowerView.snapshot('mobile');
+          const l = s.lights.landing.find((x) => x.side === 'left');
+          return { inputLeft: s.input.lightsLeft, inputRight: s.input.lightsRight, on: l.on, visible: l.visible, transmission: l.transmission };
+        });
+        if (!uiLight.inputLeft || uiLight.inputRight || !uiLight.on || uiLight.visible || !(uiLight.transmission < 0.05)) {
+          fail('Mobile left switch wiring/weather attenuation wrong: ' + JSON.stringify(uiLight));
+        }
+        // Clear-weather synthetic mobile render verifies visible landing/strobe lights on mobile canvas.
+        const mobileLights = await pg.evaluate(() => {
+          const sc = window.__trainerSnapshot().scenario;
+          const R = window.Runway;
+          const geo = R.createGeometry({
+            thr: sc.runwayTHR, inboundTrueDeg: sc.crs + 3, varDeg: 3,
+            thrElevFt: sc.thrElevFt, endElevFt: sc.endElevFt, ldaM: sc.ldaM,
+            widthM: sc.widthM, displacedM: sc.displacedM, rdhFt: sc.rdhFt,
+            gsDeg: sc.gsDeg, locHalfAngleDeg: sc.locHalfAngleDeg, locHalfWidthFt: sc.locHalfWidthFt
+          });
+          const pos = geo.fromRunway(-0.5, 0);
+          const base = {
+            geometry: geo, x: pos.x, y: pos.y, altFt: 220, hdgMag: sc.crs,
+            pitchDeg: 2, rollDeg: 0, gsKt: 150, phase: 'air', onGround: false,
+            gearDown: true, flaps: 30, spoilersDeployed: false, paused: true,
+            time: 0.6, weather: { visibilityM: 80000, ceilingFt: null }, runwayId: geo.runwayId
+          };
+          function render(left, right, time) {
+            window.TowerView.updateMobile(Object.assign({}, base, { lightsLeft: left, lightsRight: right, time }));
+            const s = window.TowerView.snapshot('mobile');
+            const cv = document.getElementById('mobileTowerCanvas');
+            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+            const sx = cv.width / s.canvas.cssW, sy = cv.height / s.canvas.cssH;
+            const l = s.lights.landing.find((x) => x.side === 'left');
+            let sum = 0;
+            if (Number.isFinite(l.x) && Number.isFinite(l.y)) {
+              for (let yy = Math.max(0, Math.floor((l.y - 4) * sy)); yy <= Math.min(cv.height - 1, Math.ceil((l.y + 4) * sy)); yy++) {
+                for (let xx = Math.max(0, Math.floor((l.x - 4) * sx)); xx <= Math.min(cv.width - 1, Math.ceil((l.x + 4) * sx)); xx++) {
+                  const i = (yy * cv.width + xx) * 4;
+                  sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                }
+              }
+            }
+            return { s, sum };
+          }
+          const off = render(false, false, 0.6);
+          const left = render(true, false, 0.6);
+          const both = render(true, true, 0.6);
+          const flash = render(false, false, 0.04);
+          return {
+            off: { sum: off.sum, trans: off.s.aircraftTransmission, weather: off.s.weather },
+            left: { sum: left.sum, landing: left.s.lights.landing, nav: left.s.lights.nav },
+            both: { landing: both.s.lights.landing },
+            flash: { strobes: flash.s.lights.strobes, input: flash.s.input },
+            parked: window.TowerView.snapshot('mobile')
+          };
+        });
+        if (!(mobileLights.left.landing.find((x) => x.side === 'left').on && mobileLights.left.landing.find((x) => x.side === 'left').visible &&
+              mobileLights.left.landing.find((x) => x.side === 'left').intensity > 0.6 &&
+              mobileLights.left.landing.find((x) => x.side === 'left').glowRadius > mobileLights.left.nav[0].glowRadius)) {
+          fail('Mobile landing light not prominent in clear weather: ' + JSON.stringify(mobileLights.left));
+        }
+        if (!(mobileLights.left.sum > mobileLights.off.sum + 80)) fail('Mobile landing light did not brighten canvas: ' + mobileLights.off.sum + ' -> ' + mobileLights.left.sum);
+        if (!mobileLights.both.landing.every((l) => l.on && l.visible)) fail('Mobile both landing lights not visible in clear weather');
+        const ms = mobileLights.flash.strobes[0], ml = mobileLights.left.landing.find((x) => x.side === 'left');
+        if (!(ms.visible && ms.coreRadius / ml.coreRadius >= 1.05 && ms.coreRadius / ml.coreRadius <= 1.3 &&
+              ms.glowRadius / ml.glowRadius >= 1.05 && ms.glowRadius / ml.glowRadius <= 1.3 &&
+              ms.haloAlpha / ml.haloAlpha >= 1.03 && ms.haloAlpha / ml.haloAlpha <= 1.25)) {
+          fail('Mobile strobe/landing ratios wrong: ' + JSON.stringify({ strobe: ms, landing: ml }));
+        }
+        await pg.locator('.light-switch[data-light="left"]').click();
+        await pg.waitForTimeout(100);
         await pg.locator('#pauseBtn').click();
         await pg.waitForTimeout(120);
       }

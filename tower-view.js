@@ -20,6 +20,14 @@
   // object stays under one uniform perspective projection (no model scaling).
   const TELEPHOTO_FACTOR = 6.0;
   const SUN = normalize3([0.36, 0.78, 0.50]);
+  const FOG_RGB = [190, 199, 203];
+  const LIVERY = {
+    blue: [0, 51, 153],
+    blueLight: [7, 62, 160],
+    harp: [255, 204, 0],
+    white: [244, 247, 249],
+    belly: [204, 212, 219]
+  };
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const mod = (v, m) => ((v % m) + m) % m;
@@ -153,6 +161,24 @@
       const q = chartToRunway(a, c);
       return [q.alongM - towerAlongM, 0, q.crossM - towerCrossM];
     });
+    // Subdivide long runway/shoulder strips so distance fog follows depth.
+    const runwaySegments = [];
+    const shoulderSegments = [];
+    const RUNWAY_SEGMENTS = 14;
+    for (let i = 0; i < RUNWAY_SEGMENTS; i++) {
+      const a0 = 3000 * i / RUNWAY_SEGMENTS, a1 = 3000 * (i + 1) / RUNWAY_SEGMENTS;
+      const rv = [[a0, -22.5], [a1, -22.5], [a1, 22.5], [a0, 22.5]].map(([a, c]) => {
+        const q = chartToRunway(a, c);
+        return [q.alongM - towerAlongM, 0, q.crossM - towerCrossM];
+      });
+      runwaySegments.push({ verts: rv, ...shapeMetrics(rv) });
+      const s0 = -30 + 3060 * i / RUNWAY_SEGMENTS, s1 = -30 + 3060 * (i + 1) / RUNWAY_SEGMENTS;
+      const sv = [[s0, -27.5], [s1, -27.5], [s1, 27.5], [s0, 27.5]].map(([a, c]) => {
+        const q = chartToRunway(a, c);
+        return [q.alongM - towerAlongM, 0, q.crossM - towerCrossM];
+      });
+      shoulderSegments.push({ verts: sv, ...shapeMetrics(sv) });
+    }
 
     if (layout && Array.isArray(layout.pavement)) {
       layout.pavement.forEach((p, idx) => {
@@ -161,7 +187,7 @@
         const m = shapeMetrics(verts);
         pavement.push({
           verts, ...m,
-          color: idx % 3 === 0 ? '#5d686e' : idx % 3 === 1 ? '#576268' : '#626d73',
+          color: idx % 3 === 0 ? [93, 104, 110] : idx % 3 === 1 ? [87, 98, 104] : [98, 109, 115],
           isRunway: false
         });
       });
@@ -246,7 +272,7 @@
     return {
       geo, ground: G, tower,
       towerAlongM, towerCrossM, towerChart: TOWER_CHART,
-      shoulderPoly, runwayPoly, pavement, markings, lines, buildings,
+      shoulderPoly, runwayPoly, runwaySegments, shoulderSegments, pavement, markings, lines, buildings,
       centerline: [centerA, centerB], runwayEdges
     };
   }
@@ -386,9 +412,9 @@
     ];
     const SEG = 14;
     addRingBody(faces, rings, SEG, (s, r, avgCos) => {
-      if (avgCos < -0.68) return [35, 94, 148];
-      if (avgCos < -0.30) return [212, 221, 228];
-      return [240, 243, 246];
+      if (avgCos < -0.68) return LIVERY.belly;
+      if (avgCos < -0.30) return LIVERY.belly;
+      return LIVERY.white;
     }, 'body');
     // Nose radome cap and dark APU exhaust.
     const noseRing = rings[rings.length - 1], tailRing = rings[0];
@@ -460,7 +486,7 @@
         [-8.25, 3.05, 17.98 * side],
         [-6.98, 3.68, 17.98 * side]
       ];
-      addFlatPrism(faces, winglet, [0, 0, 0.13 * side], [27, 96, 158], 'wing');
+      addFlatPrism(faces, winglet, [0, 0, 0.13 * side], LIVERY.blue, 'wing');
       // Split-scimitar lower winglet strake.
       const strake = [
         [-6.25, 0.54, 17.98 * side],
@@ -468,7 +494,7 @@
         [-7.72, -0.48, 17.98 * side],
         [-6.78, -0.12, 17.98 * side]
       ];
-      addFlatPrism(faces, strake, [0, 0, 0.11 * side], [31, 104, 166], 'wing');
+      addFlatPrism(faces, strake, [0, 0, 0.11 * side], LIVERY.blueLight, 'wing');
       // Horizontal stabiliser near tailcone.
       const hTail = [
         [-15.10, 1.48, 0.88 * side],
@@ -484,12 +510,28 @@
       [-13.10, 1.45, -0.20], [-19.10, 1.72, -0.20],
       [-20.15, 9.18, -0.20], [-17.35, 9.18, -0.20]
     ];
-    addFlatPrism(faces, fin, [0, 0, 0.40], [27, 94, 153], 'tail');
+    addFlatPrism(faces, fin, [0, 0, 0.40], LIVERY.blue, 'tail');
     const dorsal = [
       [-10.70, 1.83, -0.22], [-12.75, 4.35, -0.22],
       [-15.35, 4.45, -0.22], [-14.95, 1.24, -0.22]
     ];
     addFlatPrism(faces, dorsal, [0, 0, 0.44], [232, 237, 241], 'tail');
+
+    // Bold gold Ryanair harp emblem on both sides of the deep-blue vertical fin.
+    const harpPieces = [
+      [[-18.95, 3.00], [-16.05, 3.00], [-16.25, 3.45], [-18.75, 3.45]],
+      [[-18.65, 3.45], [-18.15, 3.45], [-17.55, 7.05], [-18.05, 7.25]],
+      [[-16.70, 3.45], [-16.25, 3.45], [-17.28, 7.55], [-17.78, 7.55]],
+      [[-17.28, 7.30], [-17.82, 7.72], [-18.38, 8.28], [-18.82, 8.55],
+       [-18.38, 8.62], [-17.95, 8.38], [-17.48, 7.92], [-17.12, 7.55]],
+      [[-18.35, 3.45], [-17.62, 3.45], [-17.82, 5.25]]
+    ];
+    for (const sideZ of [-0.22, 0.22]) {
+      for (const poly of harpPieces) {
+        const verts = poly.map(([x, y]) => [x, y, sideZ]);
+        addFace(faces, verts, LIVERY.harp, [-17.8, 4.8, 0], 'emblem');
+      }
+    }
 
     // Two CFM LEAP-1B nacelles under the wing with dark inlet/exhaust.
     for (const side of [1, -1]) {
@@ -502,7 +544,7 @@
         { x: -1.10, y: yc, r: 0.85, z: zc },
         { x: -1.75, y: yc, r: 0.48, z: zc }
       ];
-      addRingBody(faces, nacelle, 12, (s, r) => (r >= 4 ? [42, 105, 164] : [228, 234, 240]), 'engine', (a, b) => (a.z + b.z) / 2);
+      addRingBody(faces, nacelle, 12, (s, r) => (r >= 4 ? LIVERY.blueLight : LIVERY.blue), 'engine', (a, b) => (a.z + b.z) / 2);
       const disk = (ring, xOff, radius, color, sign) => {
         const pts = [];
         for (let s = 0; s < 12; s++) {
@@ -589,6 +631,38 @@
     const surfaceM = surfaceFt * FT_TO_M;
     const surfaceY = surfaceM - GROUND_ELEV_M;
     const heightAboveGround = onGround ? 0 : Math.max(0, altM - surfaceM);
+
+    // Shared weather optics (same visibility/cloud model as the cockpit window).
+    const weatherWx = input.weather || null;
+    const RunwayMod = global.Runway;
+    const towerHeightFt = CAB_HEIGHT_M / FT_TO_M;
+    let optics;
+    if (RunwayMod && typeof RunwayMod.createOpticsModel === 'function') {
+      optics = RunwayMod.createOpticsModel(weatherWx, towerHeightFt);
+    } else {
+      const visRaw = weatherWx ? Number(weatherWx.visibilityM) : NaN;
+      const vis = isFinite(visRaw) && visRaw > 0 ? clamp(visRaw, 300, 80000) : 80000;
+      const ceilRaw = weatherWx ? Number(weatherWx.ceilingFt) : NaN;
+      const ceil = isFinite(ceilRaw) && ceilRaw > 0 ? ceilRaw : Infinity;
+      optics = {
+        visibilityM: vis, ceilingFt: ceil,
+        transmission: (d, light) => Math.exp(-Math.hypot(Math.max(0, Number(d) || 0), CAB_HEIGHT_M) * (light ? 1.85 : 2.85) / vis),
+        slant: (d) => Math.hypot(Math.max(0, Number(d) || 0), CAB_HEIGHT_M)
+      };
+    }
+    const visibilityM = optics.visibilityM;
+    const ceilingFt = optics.ceilingFt;
+    const aircraftRaFt = Math.max(0, heightAboveGround / FT_TO_M);
+    let cloudObsc = 0;
+    if (weatherWx && Number.isFinite(ceilingFt) && aircraftRaFt > ceilingFt &&
+        RunwayMod && typeof RunwayMod.weatherOptics === 'function') {
+      const wo = RunwayMod.weatherOptics(weatherWx, aircraftRaFt, D, {});
+      cloudObsc = clamp(Number(wo.cloudObsc) || 0, 0, 1);
+    }
+    const cloudTransmission = clamp(1 - cloudObsc, 0, 1);
+    const aircraftTransmission = clamp(optics.transmission(D, false) * cloudTransmission, 0, 1);
+    const lightTransmission = clamp(optics.transmission(D, true) * cloudTransmission, 0, 1);
+    const sceneFog = clamp(1 - optics.transmission(1400, false), 0, 0.88);
 
     // Heading in active-runway true frame (mag + variation, relative to inbound true).
     const varDeg = Number(geo.varDeg) || 3;
@@ -760,7 +834,16 @@
       lightsRight: input.lightsRight != null ? !!input.lightsRight : !!(input.lights && input.lights.right),
       time: Number.isFinite(Number(input.time)) ? Number(input.time) : 0,
       paused: !!input.paused,
-      surfaceName: surface.name
+      surfaceName: surface.name,
+      weather: weatherWx,
+      optics,
+      fogRgb: FOG_RGB,
+      visibilityM,
+      ceilingFt: Number.isFinite(ceilingFt) ? ceilingFt : null,
+      cloudTransmission,
+      aircraftTransmission,
+      lightTransmission,
+      sceneFog
     };
     return frame;
   }
@@ -914,71 +997,137 @@
     ctx.lineTo(clipped[1][0], clipped[1][1]);
   }
 
+  function mixRgb(a, b, t) {
+    const u = clamp(t, 0, 1);
+    return [
+      Math.round(a[0] + (b[0] - a[0]) * u),
+      Math.round(a[1] + (b[1] - a[1]) * u),
+      Math.round(a[2] + (b[2] - a[2]) * u)
+    ];
+  }
+  function rgbCss(color, alpha) {
+    return alpha == null || alpha >= 0.999
+      ? `rgb(${clamp(Math.round(color[0]), 0, 255)},${clamp(Math.round(color[1]), 0, 255)},${clamp(Math.round(color[2]), 0, 255)})`
+      : `rgba(${clamp(Math.round(color[0]), 0, 255)},${clamp(Math.round(color[1]), 0, 255)},${clamp(Math.round(color[2]), 0, 255)},${clamp(alpha, 0, 1)})`;
+  }
+  function mixFog(color, trans) {
+    return mixRgb(FOG_RGB, color, clamp(trans, 0, 1));
+  }
+  function fogColor(color, trans, alpha) {
+    return rgbCss(mixFog(color, trans), alpha);
+  }
   function rgbShade(color, factor) {
-    return `rgb(${clamp(Math.round(color[0] * factor), 0, 255)},${clamp(Math.round(color[1] * factor), 0, 255)},${clamp(Math.round(color[2] * factor), 0, 255)})`;
+    return rgbCss(color.map((v) => clamp(Math.round(v * factor), 0, 255)), 1);
   }
 
   function renderScene(surface, frame) {
     const ctx = surface.ctx;
     const W = frame.cssW, H = frame.cssH;
     const world = frame.world;
+    const fogMix = frame.sceneFog;
+    const surfaceTrans = (dist) => frame.optics.transmission(Math.max(0, dist), false);
     ctx.setTransform(surface.dpr, 0, 0, surface.dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    // Sky and horizon.
+    // Sky and horizon, tinted toward fog tone under reduced visibility.
     const hy = clamp(frame.horizonY, -H, H * 1.5);
+    const skyTop = mixRgb([76, 98, 117], FOG_RGB, clamp(fogMix * 0.86, 0, 0.9));
+    const skyMid = mixRgb([135, 156, 169], FOG_RGB, clamp(fogMix * 0.96, 0, 0.95));
+    const skyBottom = mixRgb([200, 209, 213], FOG_RGB, clamp(fogMix, 0, 0.98));
     const sky = ctx.createLinearGradient(0, 0, 0, Math.max(1, hy));
-    sky.addColorStop(0, '#4c6275');
-    sky.addColorStop(0.55, '#879ca9');
-    sky.addColorStop(1, '#c8d1d5');
+    sky.addColorStop(0, rgbCss(skyTop));
+    sky.addColorStop(0.55, rgbCss(skyMid));
+    sky.addColorStop(1, rgbCss(skyBottom));
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, Math.max(0, hy) + 1);
-    if (hy < 0) { ctx.fillStyle = '#c8d1d5'; ctx.fillRect(0, 0, W, H); }
+    if (hy < 0) { ctx.fillStyle = rgbCss(skyBottom); ctx.fillRect(0, 0, W, H); }
     // Soft horizontal cloud streaks.
     if (hy > 8) {
-      const cloud = ctx.createLinearGradient(0, hy * 0.22, 0, hy * 0.56);
-      cloud.addColorStop(0, 'rgba(236,242,245,0)');
-      cloud.addColorStop(0.5, 'rgba(236,242,245,.18)');
-      cloud.addColorStop(1, 'rgba(236,242,245,0)');
-      ctx.fillStyle = cloud;
-      ctx.fillRect(0, hy * 0.22, W, Math.max(2, hy * 0.34));
+      const streakAlpha = 0.18 * (1 - fogMix * 0.82);
+      if (streakAlpha > 0.015) {
+        const cloud = ctx.createLinearGradient(0, hy * 0.22, 0, hy * 0.56);
+        cloud.addColorStop(0, 'rgba(236,242,245,0)');
+        cloud.addColorStop(0.5, `rgba(236,242,245,${streakAlpha.toFixed(3)})`);
+        cloud.addColorStop(1, 'rgba(236,242,245,0)');
+        ctx.fillStyle = cloud;
+        ctx.fillRect(0, hy * 0.22, W, Math.max(2, hy * 0.34));
+      }
     }
 
     if (hy < H) {
       const groundGrad = ctx.createLinearGradient(0, hy, 0, H);
-      groundGrad.addColorStop(0, '#7f8b7b');
-      groundGrad.addColorStop(0.10, '#5d6f58');
-      groundGrad.addColorStop(0.55, '#3f523d');
-      groundGrad.addColorStop(1, '#2b3b2c');
+      groundGrad.addColorStop(0, rgbCss(mixRgb([127, 139, 123], FOG_RGB, clamp(fogMix * 1.15, 0, 1))));
+      groundGrad.addColorStop(0.10, rgbCss(mixRgb([93, 111, 88], FOG_RGB, clamp(fogMix * 0.82, 0, 1))));
+      groundGrad.addColorStop(0.55, rgbCss(mixRgb([63, 82, 61], FOG_RGB, clamp(fogMix * 0.54, 0, 1))));
+      groundGrad.addColorStop(1, rgbCss(mixRgb([43, 59, 44], FOG_RGB, clamp(fogMix * 0.35, 0, 1))));
       ctx.fillStyle = groundGrad;
       ctx.fillRect(0, Math.max(0, hy), W, H - Math.max(0, hy));
     }
 
-    // Ground pavement.
-    drawGroundPoly(ctx, frame, world.shoulderPoly, '#242e2a');
-    drawGroundPoly(ctx, frame, world.runwayPoly, '#343d42', 'rgba(16,23,27,.8)');
+    // Ground pavement, faded by slant distance from the fixed tower.
+    const runwayTrCache = new Map();
+    const drawPavementShape = (verts, color, shape, strokeColor, strokeAlpha) => {
+      const tr = surfaceTrans(Math.hypot(shape.cx, shape.cz));
+      if (tr < 0.018) return;
+      drawGroundPoly(ctx, frame, verts, fogColor(color, tr), strokeColor
+        ? rgbaCss(mixFog(strokeColor, tr), strokeAlpha * Math.pow(tr, 0.5))
+        : null);
+    };
+    const rgbaCss = (color, alpha) => rgbCss(color, alpha);
+    const shoulders = world.shoulderSegments || [world.shoulderPoly];
+    const runways = world.runwaySegments || [world.runwayPoly];
+    for (const seg of shoulders) {
+      if (!inViewCone(frame, seg)) continue;
+      drawPavementShape(seg.verts, [36, 46, 42], seg, null, 0);
+    }
+    for (const seg of runways) {
+      if (!inViewCone(frame, seg)) continue;
+      drawPavementShape(seg.verts, [52, 61, 66], seg, [16, 23, 27], 0.8);
+    }
     for (const p of world.pavement) {
       if (!inViewCone(frame, p)) continue;
-      drawGroundPoly(ctx, frame, p.verts, p.color, 'rgba(34,44,51,.5)');
+      drawPavementShape(p.verts, p.color, p, [34, 44, 51], 0.5);
     }
 
-    // Chart ground lines (taxiway/apron edges): batch by style.
+    // Chart ground lines (taxiway/apron edges): batch by style and fog band.
+    const lineBands = [0.85, 0.62, 0.35, 0.13];
     for (const style of [0, 1]) {
-      ctx.beginPath();
+      const buckets = [[], [], [], []];
       for (const line of world.lines) {
         if (line.style !== style || !inViewCone(frame, line)) continue;
-        const v = line.verts;
-        for (let i = 0; i + 1 < v.length; i++) {
-          drawGroundLine(ctx, frame, v[i], v[i + 1], style);
-        }
+        const tr = surfaceTrans(Math.hypot(line.cx, line.cz));
+        if (tr < 0.03) continue;
+        const b = tr > 0.75 ? 0 : tr > 0.5 ? 1 : tr > 0.25 ? 2 : 3;
+        buckets[b].push(line);
       }
-      ctx.lineWidth = style === 1 ? 1.1 : 0.68;
-      ctx.strokeStyle = style === 1 ? 'rgba(243,205,96,.78)' : 'rgba(210,218,218,.34)';
-      ctx.stroke();
+      const baseColor = style === 1 ? [243, 205, 96] : [210, 218, 218];
+      const baseAlpha = style === 1 ? 0.78 : 0.34;
+      const width = style === 1 ? 1.1 : 0.68;
+      for (let b = 0; b < buckets.length; b++) {
+        if (!buckets[b].length) continue;
+        const tr = lineBands[b];
+        ctx.beginPath();
+        for (const line of buckets[b]) {
+          const v = line.verts;
+          for (let i = 0; i + 1 < v.length; i++) drawGroundLine(ctx, frame, v[i], v[i + 1], style);
+        }
+        ctx.lineWidth = width;
+        ctx.strokeStyle = fogColor(baseColor, tr, baseAlpha * Math.pow(tr, 0.65));
+        ctx.stroke();
+      }
     }
 
-    // Runway centreline dashes and edge accents.
-    ctx.beginPath();
+    // Runway centreline dashes and edge accents with local distance fog.
+    const drawFoggedLine = (a, b, colorRgb, baseAlpha, width) => {
+      const midDist = Math.hypot((a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5);
+      const tr = surfaceTrans(midDist);
+      if (tr < 0.025) return;
+      ctx.beginPath();
+      drawGroundLine(ctx, frame, a, b, 0);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = fogColor(colorRgb, tr, baseAlpha * Math.pow(tr, 0.55));
+      ctx.stroke();
+    };
     const cA = world.centerline[0], cB = world.centerline[1];
     const runLen = Math.hypot(cB[0] - cA[0], cB[2] - cA[2]);
     const dash = 30, gap = 20;
@@ -987,32 +1136,33 @@
         const t0 = s / runLen, t1 = Math.min(runLen, s + dash) / runLen;
         const a = [lerp(cA[0], cB[0], t0), 0, lerp(cA[2], cB[2], t0)];
         const b = [lerp(cA[0], cB[0], t1), 0, lerp(cA[2], cB[2], t1)];
-        drawGroundLine(ctx, frame, a, b, 0);
+        drawFoggedLine(a, b, [246, 249, 249], 0.76, 1.15);
       }
     }
-    for (const edge of world.runwayEdges) drawGroundLine(ctx, frame, edge[0], edge[1], 0);
-    ctx.lineWidth = 1.15;
-    ctx.strokeStyle = 'rgba(246,249,249,.76)';
-    ctx.stroke();
+    for (const edge of world.runwayEdges) drawFoggedLine(edge[0], edge[1], [246, 249, 249], 0.76, 1.15);
 
     // Runway markings.
     for (const m of world.markings) {
       if (!inViewCone(frame, m)) continue;
+      const tr = surfaceTrans(Math.hypot(m.cx, m.cz));
+      if (tr < 0.025) continue;
       const pts = projectPoly(frame, m.verts);
       if (!pts) continue;
       fillPoly(ctx, pts);
-      ctx.fillStyle = 'rgba(244,247,246,.92)';
+      ctx.fillStyle = fogColor([244, 247, 246], tr, 0.92 * Math.pow(tr, 0.35));
       ctx.fill();
     }
 
-    // Buildings sorted far to near.
+    // Buildings sorted far to near, faded by distance.
     const visBuildings = [];
     for (const b of world.buildings) {
       if (!inViewCone(frame, b)) continue;
-      visBuildings.push(b);
+      const tr = surfaceTrans(Math.hypot(b.cx, b.cz));
+      if (tr < 0.018) continue;
+      visBuildings.push({ b, tr });
     }
-    visBuildings.sort((a, b) => (b.cx * b.cx + b.cz * b.cz) - (a.cx * a.cx + a.cz * a.cz));
-    for (const b of visBuildings) {
+    visBuildings.sort((u, v) => (v.b.cx * v.b.cx + v.b.cz * v.b.cz) - (u.b.cx * u.b.cx + u.b.cz * u.b.cz));
+    for (const { b, tr } of visBuildings) {
       const toCamX = -b.cx, toCamZ = -b.cz;
       for (const e of b.edges) {
         if (e.nx * toCamX + e.nz * toCamZ <= 0) continue;
@@ -1023,17 +1173,16 @@
         if (!pts) continue;
         const light = 0.66 + 0.28 * Math.max(0, e.nx * SUN[0] + e.nz * SUN[2]);
         fillPoly(ctx, pts);
-        ctx.fillStyle = rgbShade(b.wall, light);
+        ctx.fillStyle = rgbCss(mixFog(b.wall.map((v) => clamp(v * light, 0, 255)), tr));
         ctx.fill();
       }
-      // Roof.
       const roof = b.pts.map((p) => [p[0], b.eaveM + b.ridgeM * 0.35, p[2]]);
       const rp = projectPoly(frame, roof);
       if (rp) {
         fillPoly(ctx, rp);
-        ctx.fillStyle = rgbShade(b.roof, 0.76);
+        ctx.fillStyle = rgbCss(mixFog(b.roof.map((v) => v * 0.76), tr));
         ctx.fill();
-        ctx.strokeStyle = 'rgba(27,36,41,.55)';
+        ctx.strokeStyle = fogColor([27, 36, 41], tr, 0.55 * Math.pow(tr, 0.4));
         ctx.lineWidth = 0.65;
         ctx.stroke();
       }
@@ -1042,10 +1191,12 @@
     // Distance haze band over far ground and buildings.
     if (hy < H) {
       const hazeTop = Math.max(0, hy - 2);
-      const hazeH = (H - hazeTop) * 0.26;
+      const hazeFrac = clamp(0.18 + fogMix * 0.38, 0.18, 0.56);
+      const hazeH = (H - hazeTop) * hazeFrac;
+      const hazeAlpha = clamp(0.14 + fogMix * 0.68, 0.14, 0.86);
       const haze = ctx.createLinearGradient(0, hazeTop, 0, hazeTop + hazeH);
-      haze.addColorStop(0, 'rgba(198,207,209,.52)');
-      haze.addColorStop(1, 'rgba(198,207,209,0)');
+      haze.addColorStop(0, rgbCss(FOG_RGB, hazeAlpha));
+      haze.addColorStop(1, rgbCss(FOG_RGB, 0));
       ctx.fillStyle = haze;
       ctx.fillRect(0, hazeTop, W, hazeH);
     }
@@ -1069,7 +1220,9 @@
     const shadowShiftM = Math.min(frame.heightAboveGround * 0.16, 18);
     const sunOffsetX = -SUN[0] * shadowShiftM;
     const sunOffsetZ = -SUN[2] * shadowShiftM;
-    const shAlpha = frame.heightAboveGround < 3 ? 0.50 : clamp(0.43 - frame.heightAboveGround / 9000 * 0.20, 0.22, 0.43);
+    const shAlphaBase = frame.heightAboveGround < 3 ? 0.50 : clamp(0.43 - frame.heightAboveGround / 9000 * 0.20, 0.22, 0.43);
+    const shadowTransmission = frame.aircraftTransmission;
+    const shAlpha = shAlphaBase * shadowTransmission;
     const shadowScale = 1;
     const cosD = Math.cos(frame.deltaDeg * DEG), sinD = Math.sin(frame.deltaDeg * DEG);
     let shadowProjected = false;
@@ -1118,7 +1271,8 @@
       for (let i = 1; i < clipped.length; i++) ctx.lineTo(clipped[i][0], clipped[i][1]);
       ctx.closePath();
     }
-    if (shadowProjected) {
+    const shadowVisible = shadowProjected && shadowTransmission > 0.018 && shAlpha > 0.006;
+    if (shadowVisible) {
       ctx.fillStyle = `rgba(7,12,16,${shAlpha})`;
       ctx.fill('nonzero');
     }
@@ -1129,58 +1283,59 @@
 
     {
       // True-scale shaded 3D faces: no geometry scaling or silhouette boost.
-      // At long range this naturally resolves to a dot or vanishes.
-      const drawFaces = [];
-      const srcFaces = frame.gearDown ? model.faces.concat(model.gear) : model.faces;
+      // At long range or in thick weather this naturally fades into the fog.
+      const aircraftFade = frame.aircraftTransmission;
       const allScreen = [];
-      for (const face of srcFaces) {
-        const pts = [];
-        let depth = 0, ok = true;
-        for (const v of face.v) {
-          const lx = v[0], ly = v[1], lz = v[2];
-          const wx = acX + acF[0] * lx + acU[0] * ly + acR[0] * lz;
-          const wy = originY + acF[1] * lx + acU[1] * ly + acR[1] * lz;
-          const wz = acZ + acF[2] * lx + acU[2] * ly + acR[2] * lz;
-          const c = frame.toCam(wx, wy, wz);
-          if (c[2] <= NEAR_M) { ok = false; break; }
-          pts.push(frame.camToScreen(c));
-          depth += c[2];
-          allScreen.push(pts[pts.length - 1]);
+      if (aircraftFade > 0.018) {
+        const drawFaces = [];
+        const srcFaces = frame.gearDown ? model.faces.concat(model.gear) : model.faces;
+        for (const face of srcFaces) {
+          const pts = [];
+          let depth = 0, ok = true;
+          for (const v of face.v) {
+            const lx = v[0], ly = v[1], lz = v[2];
+            const wx = acX + acF[0] * lx + acU[0] * ly + acR[0] * lz;
+            const wy = originY + acF[1] * lx + acU[1] * ly + acR[1] * lz;
+            const wz = acZ + acF[2] * lx + acU[2] * ly + acR[2] * lz;
+            const c = frame.toCam(wx, wy, wz);
+            if (c[2] <= NEAR_M) { ok = false; break; }
+            pts.push(frame.camToScreen(c));
+            depth += c[2];
+            allScreen.push(pts[pts.length - 1]);
+          }
+          if (!ok) continue;
+          const nWorld = [
+            acF[0] * face.n[0] + acU[0] * face.n[1] + acR[0] * face.n[2],
+            acF[1] * face.n[0] + acU[1] * face.n[1] + acR[1] * face.n[2],
+            acF[2] * face.n[0] + acU[2] * face.n[1] + acR[2] * face.n[2]
+          ];
+          const ndl = Math.max(0, nWorld[0] * SUN[0] + nWorld[1] * SUN[1] + nWorld[2] * SUN[2]);
+          let shade = clamp(0.46 + 0.60 * ndl + 0.12 * Math.max(0, nWorld[1]), 0.32, 1.16);
+          if (face.kind === 'emblem') shade = Math.max(0.88, shade);
+          const factor = face.kind === 'gear' ? 0.6 + 0.55 * ndl : shade;
+          const lit = face.c.map((v) => clamp(Math.round(v * factor), 0, 255));
+          const color = rgbCss(mixFog(lit, aircraftFade));
+          drawFaces.push({ pts, color, depth: depth / face.v.length });
         }
-        if (!ok) continue;
-        const nWorld = [
-          acF[0] * face.n[0] + acU[0] * face.n[1] + acR[0] * face.n[2],
-          acF[1] * face.n[0] + acU[1] * face.n[1] + acR[1] * face.n[2],
-          acF[2] * face.n[0] + acU[2] * face.n[1] + acR[2] * face.n[2]
-        ];
-        const ndl = Math.max(0, nWorld[0] * SUN[0] + nWorld[1] * SUN[1] + nWorld[2] * SUN[2]);
-        const shade = clamp(0.46 + 0.60 * ndl + 0.12 * Math.max(0, nWorld[1]), 0.32, 1.16);
-        let color;
-        if (face.kind === 'gear') {
-          color = rgbShade(face.c, 0.6 + 0.55 * ndl);
-        } else {
-          color = rgbShade(face.c, shade);
+        drawFaces.sort((a, b) => b.depth - a.depth);
+        ctx.lineJoin = 'round';
+        for (const f of drawFaces) {
+          fillPoly(ctx, f.pts);
+          ctx.fillStyle = f.color;
+          ctx.fill();
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = 0.5;
+          ctx.stroke();
         }
-        drawFaces.push({ pts, color, depth: depth / face.v.length });
-      }
-      drawFaces.sort((a, b) => b.depth - a.depth);
-      ctx.lineJoin = 'round';
-      for (const f of drawFaces) {
-        fillPoly(ctx, f.pts);
-        ctx.fillStyle = f.color;
-        ctx.fill();
-        ctx.strokeStyle = f.color;
-        ctx.lineWidth = 0.5;
-        ctx.stroke();
-      }
-      drawFacesCount = drawFaces.length;
-      screenVertices = allScreen.length;
-      if (allScreen.length >= 3) {
-        for (const p of allScreen) {
-          if (p[0] < bbox.minX) bbox.minX = p[0];
-          if (p[0] > bbox.maxX) bbox.maxX = p[0];
-          if (p[1] < bbox.minY) bbox.minY = p[1];
-          if (p[1] > bbox.maxY) bbox.maxY = p[1];
+        drawFacesCount = drawFaces.length;
+        screenVertices = allScreen.length;
+        if (allScreen.length >= 3) {
+          for (const p of allScreen) {
+            if (p[0] < bbox.minX) bbox.minX = p[0];
+            if (p[0] > bbox.maxX) bbox.maxX = p[0];
+            if (p[1] < bbox.minY) bbox.minY = p[1];
+            if (p[1] > bbox.maxY) bbox.maxY = p[1];
+          }
         }
       }
     }
@@ -1188,8 +1343,9 @@
     const lightInfo = drawAircraftLights(ctx, frame);
 
     frame.debug = {
-      shadowVisible: shadowProjected,
+      shadowVisible: shadowVisible,
       shadowAlpha: shAlpha,
+      shadowTransmission,
       shadowScale,
       shadowBounds,
       shadowStretch,
@@ -1209,10 +1365,15 @@
     // should read only slightly brighter than the aircraft liveries themselves.
     const landingCore = clamp(H * 0.0075, 0.95, 1.25);
     const landingGlow = clamp(H * 0.014, 1.65, 2.15);
-    const strobeCore = clamp(H * 0.008, 1.0, 1.3);
-    const strobeGlow = clamp(H * 0.016, 1.8, 2.4);
+    const strobeCore = clamp(H * 0.0082, 1.03, 1.34);
+    const strobeGlow = clamp(H * 0.0158, 1.78, 2.30);
     const navRadius = clamp(H * 0.0065, 0.75, 0.95);
     const navGlow = navRadius * 1.8;
+    const LANDING_HALO_ALPHA = 0.58;
+    const STROBE_HALO_ALPHA = 0.63;
+    const LANDING_INTENSITY = 0.80;
+    const STROBE_INTENSITY = 0.88;
+    const lightFade = frame.lightTransmission;
     const lights = { landing: [], nav: [], strobes: [] };
     const navLights = [];
     const projectLocal = (p) => {
@@ -1236,15 +1397,20 @@
     const navVisible = navSep >= 8.5;
     for (const item of navProjected) {
       const p = item.p;
+      const navOn = navVisible && !!p && lightFade > 0.02;
+      const navIntensity = 0.40;
       const entry = {
         kind: item.d.kind, side: item.d.side, color: item.d.color,
-        on: true, visible: navVisible && !!p, intensity: navVisible && p ? 0.40 : 0,
-        radius: navRadius, glowRadius: navVisible && p ? navGlow : 0,
+        on: true, visible: navOn, intensity: navOn ? navIntensity : 0,
+        effectiveIntensity: navOn ? navIntensity * lightFade : 0,
+        transmission: lightFade, haloAlpha: navOn ? 0.26 : 0,
+        radius: navRadius, glowRadius: navOn ? navGlow : 0,
         x: p ? p[0] : null, y: p ? p[1] : null
       };
       lights.nav.push(entry);
       if (!entry.visible) continue;
       ctx.save();
+      ctx.globalAlpha = lightFade;
       ctx.globalCompositeOperation = 'lighter';
       const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], navGlow);
       halo.addColorStop(0, item.d.side === 'port' ? 'rgba(255,93,84,.26)' : 'rgba(98,255,154,.26)');
@@ -1253,11 +1419,11 @@
       ctx.beginPath();
       ctx.arc(p[0], p[1], navGlow, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
       ctx.fillStyle = item.d.color;
       ctx.beginPath();
       ctx.arc(p[0], p[1], navRadius, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
       navLights.push({ side: item.d.side, color: item.d.color, x: p[0], y: p[1] });
     }
 
@@ -1270,10 +1436,14 @@
     ];
     for (const d of strobeDefs) {
       const p = projectLocal([-7.15, 0.62, d.z]);
-      const visible = !!(p && strobeIntensity > 0.035);
+      const visible = !!(p && strobeIntensity > 0.035 && lightFade > 0.02);
+      const nominalIntensity = visible ? STROBE_INTENSITY * strobeIntensity : 0;
+      const haloAlpha = visible ? STROBE_HALO_ALPHA * strobeIntensity : 0;
       lights.strobes.push({
         kind: d.kind, side: d.side, color: '#eef6ff',
-        on: true, visible, intensity: visible ? strobeIntensity : 0,
+        on: true, visible, intensity: nominalIntensity,
+        effectiveIntensity: nominalIntensity * lightFade,
+        transmission: lightFade, haloAlpha,
         phase: strobePhase, period: STROBE_PERIOD,
         coreRadius: visible ? strobeCore : 0,
         glowRadius: visible ? strobeGlow : 0,
@@ -1282,20 +1452,21 @@
       if (!visible) continue;
       const a = Math.min(1, strobeIntensity);
       ctx.save();
+      ctx.globalAlpha = lightFade;
       ctx.globalCompositeOperation = 'lighter';
       const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], strobeGlow);
-      halo.addColorStop(0, `rgba(246,251,255,${0.55 * a})`);
-      halo.addColorStop(0.45, `rgba(220,238,255,${0.24 * a})`);
+      halo.addColorStop(0, `rgba(246,251,255,${(STROBE_HALO_ALPHA * a).toFixed(3)})`);
+      halo.addColorStop(0.45, `rgba(220,238,255,${(0.25 * a).toFixed(3)})`);
       halo.addColorStop(1, 'rgba(195,226,255,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(p[0], p[1], strobeGlow, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = '#f8fcff';
+      ctx.fillStyle = '#f4f9ff';
       ctx.beginPath();
       ctx.arc(p[0], p[1], strobeCore, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
 
     // Left/right landing lights: small warm-white point glows, a little larger
@@ -1307,26 +1478,29 @@
     for (const d of landingDefs) {
       const p = projectLocal([0.25, -0.30, d.z]);
       const on = !!d.on;
-      const visible = !!(on && p);
+      const visible = !!(on && p && lightFade > 0.02);
       lights.landing.push({
         kind: d.kind, side: d.side, color: '#fff4cf',
-        on, visible, intensity: visible ? 0.80 : 0,
+        on, visible, intensity: visible ? LANDING_INTENSITY : 0,
+        effectiveIntensity: visible ? LANDING_INTENSITY * lightFade : 0,
+        transmission: lightFade, haloAlpha: visible ? LANDING_HALO_ALPHA : 0,
         coreRadius: visible ? landingCore : 0,
         glowRadius: visible ? landingGlow : 0,
         x: p ? p[0] : null, y: p ? p[1] : null
       });
       if (!visible) continue;
       ctx.save();
+      ctx.globalAlpha = lightFade;
       ctx.globalCompositeOperation = 'lighter';
       const halo = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingGlow);
-      halo.addColorStop(0, 'rgba(255,252,236,.58)');
+      halo.addColorStop(0, `rgba(255,252,236,${LANDING_HALO_ALPHA})`);
       halo.addColorStop(0.45, 'rgba(255,244,206,.22)');
       halo.addColorStop(1, 'rgba(255,220,140,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(p[0], p[1], landingGlow, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
+      ctx.globalCompositeOperation = 'source-over';
       const core = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], landingCore);
       core.addColorStop(0, '#ffffff');
       core.addColorStop(0.6, '#fffbea');
@@ -1335,6 +1509,7 @@
       ctx.beginPath();
       ctx.arc(p[0], p[1], landingCore, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
 
     return { navLights, lights };
@@ -1431,6 +1606,9 @@
     if (!ensureDom(surface)) return;
     if (!resizeCanvas(surface)) return;
     const world = getWorld(input.geometry);
+    const wx = input.weather || null;
+    const wxVis = wx && Number.isFinite(Number(wx.visibilityM)) ? Number(wx.visibilityM) : null;
+    const wxCeil = wx && Number.isFinite(Number(wx.ceilingFt)) ? Number(wx.ceilingFt) : null;
     const sig = [
       worldCache.version, surface.canvas.width, surface.canvas.height, surface.dpr,
       surface.cssW, surface.cssH,
@@ -1439,7 +1617,8 @@
       input.onGround ? 1 : 0,
       input.lightsLeft ? 1 : 0, input.lightsRight ? 1 : 0,
       Number.isFinite(Number(input.time)) ? Number(input.time) : 0,
-      input.paused ? 1 : 0, input.runwayId || ''
+      input.paused ? 1 : 0, input.runwayId || '',
+      wx ? 1 : 0, wxVis == null ? '' : wxVis, wxCeil == null ? '' : wxCeil
     ].join('|');
     surface.active = true;
     if (sig === surface.lastSig && surface.frame) {
@@ -1501,6 +1680,28 @@
         strobePeriod: STROBE_PERIOD,
         strobePhase: mod(f.time, STROBE_PERIOD),
         strobeIntensity: strobeIntensityAt(f.time)
+      },
+      weather: {
+        visibilityM: f.visibilityM,
+        ceilingFt: f.ceilingFt,
+        cloudTransmission: f.cloudTransmission,
+        aircraftTransmission: f.aircraftTransmission,
+        lightTransmission: f.lightTransmission,
+        sceneFog: f.sceneFog
+      },
+      visibilityM: f.visibilityM,
+      ceilingFt: f.ceilingFt,
+      cloudTransmission: f.cloudTransmission,
+      aircraftTransmission: f.aircraftTransmission,
+      lightTransmission: f.lightTransmission,
+      sceneFog: f.sceneFog,
+      livery: {
+        blue: LIVERY.blue.slice(),
+        blueHex: '#003399',
+        blueLightHex: '#073ea0',
+        harp: LIVERY.harp.slice(),
+        harpHex: '#ffcc00',
+        white: LIVERY.white.slice()
       },
       tower: {
         chartA: w.towerChart.a, chartC: w.towerChart.c,
