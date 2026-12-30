@@ -4746,8 +4746,7 @@
 
   function openTrainerDialog(dialog) {
     if (!dialog || dialog.open) return;
-    dialogState = { dialog, wasPaused: paused, focus: document.activeElement };
-    if (!paused) setPaused(true);
+    dialogState = { dialog, focus: document.activeElement };
     dialog.showModal();
   }
 
@@ -4755,7 +4754,6 @@
     if (!dialogState || dialogState.dialog !== dialog) return;
     const st = dialogState;
     dialogState = null;
-    if (!st.wasPaused && paused) setPaused(false);
     if (st.focus && st.focus.isConnected) {
       try { st.focus.focus({ preventScroll: true }); } catch (err) { st.focus.focus(); }
     }
