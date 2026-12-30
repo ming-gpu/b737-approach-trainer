@@ -132,7 +132,7 @@
   const AB_POSITIONS = AB_DETENTS.map((d) => d.pos);
   const AB_CYCLE = AB_POSITIONS.filter((p) => p !== 'RTO');
   const START_POSITIONS = ['GRD', 'OFF', 'CONT', 'FLT'];
-  const SB_POSITIONS = ['OFF', 'ARMED', 'FLT'];
+  const SB_POSITIONS = ['OFF', 'ARMED', 'FLT', 'UP'];
   const XPDR_POSITIONS = ['STBY', 'ALT', 'TA', 'TA/RA'];
   const QNH_MIN = 980;
   const QNH_MAX = 1045;
@@ -145,7 +145,8 @@
   const ND_SCALE = ND_RADIUS_PX / 10;
   const ND_RANGE_VALUES = [5, 10, 20, 40, 80, 160, 320, 640];
   const flapsLabel = (v) => (v === 0 ? 'UP' : String(v));
-  const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'OFF' ? 'OFF' : 'FLIGHT DETENT');
+  const speedbrakeLabel = (v) => (v === 'ARMED' ? 'ARMED' : v === 'OFF' ? 'OFF' : v === 'UP' ? 'DEPLOYED' : 'FLIGHT DETENT');
+  const speedbrakePlateLabel = (v) => (v === 'OFF' ? 'DOWN' : v === 'UP' ? 'UP' : v === 'ARMED' ? 'ARMED' : 'FLIGHT DETENT');
   const vrefFor = (flaps) => (flaps >= 40 ? 141 : 146);
   const flapIndexForValue = (v) => Math.max(0, FLAP_VALUES.indexOf(Number(v)));
   const flapTravelFor = (v) => FLAP_TRAVEL_STOPS[flapIndexForValue(v)];
@@ -234,8 +235,8 @@
     {
       id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'ARMED',
       title: 'Speed brake', focusExpect: 'Lever ARMED',
-      instruction: 'Move the speed brake lever one detent down from OFF (top) to ARMED. Do not pull it farther down past ARMED into FLIGHT DETENT for the approach.',
-      hint: 'Drag the silver lever down one detent from OFF to ARMED, or simply click it: it snaps between OFF and ARMED.',
+      instruction: 'Move the speed brake lever one detent down from DOWN (top) to ARMED. Do not move it farther down past ARMED into FLIGHT DETENT for the approach.',
+      hint: 'Drag the ivory SPD BRK grip down one detent from DOWN to ARMED, or simply click it: it snaps between DOWN and ARMED.',
       done: 'Speed brake armed.'
     },
     {
@@ -272,8 +273,8 @@
     {
       id: 'speedbrake', control: 'speedbrake', label: 'SPEED BRAKE', expect: 'Verify ARMED',
       title: 'Speed brake', focusExpect: 'Lever in ARMED detent',
-      instruction: 'Verify the speed brake lever is in ARMED below OFF. Click the lever — or this checklist row — to confirm.',
-      hint: 'The lever should rest on ARMED, not OFF or pulled up to FLIGHT DETENT. Click it once to verify without moving it.',
+      instruction: 'Verify the speed brake lever is in ARMED below DOWN. Click the lever — or this checklist row — to confirm.',
+      hint: 'The lever should rest on ARMED, not DOWN or moved down to FLIGHT DETENT. Click it once to verify without moving it.',
       done: 'Speed brake verified ARMED.'
     },
     {
@@ -478,7 +479,7 @@
     'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroCaptKnob',
     'navPanel', 'navPanelMode', 'navRnpStatus', 'navRnpValue', 'navGpsUpdate',
     'navActive', 'navStandby', 'navXfer', 'navCrsReadout', 'navCrsKnob',
-    'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbHandle', 'sbStatus',
+    'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbUpLabel', 'sbHandle', 'sbStatus',
     'flapReadout', 'flapHandle', 'flapDetents', 'flapNeedle', 'flapGaugeValue',
     'toastStack', 'captionText', 'drawerToggle', 'drawerClose', 'drawerScrim', 'sidePanel',
     'phaseSteps', 'sideEyebrow', 'sideTitle', 'progressCount', 'progressLabel', 'sideSub',
@@ -3166,8 +3167,11 @@
     sim.track = activeCrs();
     sim.roll = 0;
     sim.atDisconnectTimer = 2.0;
-    // Armed spoilers deploy automatically on touchdown; a pilot-selected FLT detent is already out.
-    sim.spoilersDeployed = state.speedbrake === 'ARMED' || state.speedbrake === 'FLT';
+    // Armed speed brake moves to full UP on touchdown; a pilot-selected FLT detent stays at FLT.
+    if (state.speedbrake === 'ARMED') state.speedbrake = 'UP';
+    sim.spoilersDeployed = state.speedbrake === 'UP' || state.speedbrake === 'FLT';
+    // A DOWN lever with reverse engaged above 60 kt moves to full UP once on rollout engagement.
+    if (state.speedbrake === 'OFF') onReverseEngaged();
     clearModesAfterTouchdown();
     sound.touchdown(tdVs);
     if (reason) {
@@ -3215,10 +3219,23 @@
     sim.n1 += clamp(diff, -rate * s, rate * s);
   }
 
+  function onReverseEngaged() {
+    if (sim.phase !== 'rollout' && sim.phase !== 'overrun') return false;
+    if ((sim.groundSpeed || 0) <= REVERSE_STOW_KT) return false;
+    if (state.speedbrake !== 'OFF') return false;
+    state.speedbrake = 'UP';
+    sim.spoilersDeployed = true;
+    return true;
+  }
+
   function tickRollout(s) {
     if (sim.phase !== 'rollout' && sim.phase !== 'overrun') return;
     if (state.speedbrake === 'OFF') sim.spoilersDeployed = false;
-    else if (state.speedbrake === 'FLT') sim.spoilersDeployed = true;
+    else if (state.speedbrake === 'FLT' || state.speedbrake === 'UP') sim.spoilersDeployed = true;
+    else if (state.speedbrake === 'ARMED' && sim.phase === 'rollout') {
+      state.speedbrake = 'UP';
+      sim.spoilersDeployed = true;
+    }
     tickGroundSystems(s);
     const decel = rolloutDecelFps2();
     if (sim.groundSpeed > 0) {
@@ -3567,15 +3584,20 @@
   }
 
   function renderLevers() {
-    // Speed brake
+    // Speed brake: pointer, ARIA, status and highlighted plate all follow state.
     const sb = state.speedbrake;
-    dom.sbHandle.dataset.pos = sim.spoilersDeployed ? 'deployed' : (sb === 'FLT' ? 'flt' : sb.toLowerCase());
+    dom.sbHandle.dataset.pos = sb === 'UP' ? 'deployed' : sb === 'FLT' ? 'flt' : sb === 'ARMED' ? 'armed' : 'off';
+    dom.sbHandle.dataset.state = sb;
     dom.sbHandle.setAttribute('aria-valuenow', String(Math.max(0, SB_POSITIONS.indexOf(sb))));
-    dom.sbHandle.setAttribute('aria-valuetext', sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(sb));
-    dom.sbStatus.textContent = sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(sb);
+    dom.sbHandle.setAttribute('aria-valuemax', String(SB_POSITIONS.length - 1));
+    const sbText = speedbrakeLabel(sb);
+    dom.sbHandle.setAttribute('aria-valuetext', sbText);
+    dom.sbStatus.textContent = sbText;
     dom.sbArmedLabel.classList.toggle('active', sb === 'ARMED');
     dom.sbDownLabel.classList.toggle('active', sb === 'OFF');
-    dom.sbFltLabel.classList.toggle('active', sb === 'FLT' || !!sim.spoilersDeployed);
+    dom.sbFltLabel.classList.toggle('active', sb === 'FLT');
+    dom.sbUpLabel.classList.toggle('active', sb === 'UP');
+    dom.sbUpLabel.setAttribute('aria-disabled', String(!speedbrakeGroundMode()));
 
     // Flaps: lever/selected detent (the surfaces and gauges follow state.flapPos)
     const selIdx = Math.max(0, FLAP_VALUES.indexOf(state.flaps));
@@ -3718,7 +3740,7 @@
   /* ------------------------------------------------------------------------
      Shared UI helpers + guided timer
      ------------------------------------------------------------------------ */
-  let gearDrag = null, sbDrag = null, flapDrag = null;
+  let gearDrag = null, sbDrag = null, flapDrag = null, flapSettleTimer = null;
   const startTimers = { eng1: null, eng2: null };
 
   function toast(html, kind = 'ok', ms = 3200) {
@@ -3748,7 +3770,7 @@
       case 'autobrake': return s.brakeDisarmed ? 'DISARM' : s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
       case 'flaps': return flapSettled(s) ? `FLAPS ${flapsLabel(s.flaps)}` : `FLAPS ${flapsLabel(flapDisplayValue(s))} · TRANSIT`;
-      case 'speedbrake': return speedbrakeLabel(s.speedbrake);
+      case 'speedbrake': return speedbrakePlateLabel(s.speedbrake);
       case 'start': return `E1 ${s.start.eng1} · E2 ${s.start.eng2}`;
       case 'lights': return `L ${s.lights.left ? 'ON' : 'OFF'} · R ${s.lights.right ? 'ON' : 'OFF'}`;
       case 'transponder': return s.transponder;
@@ -3940,14 +3962,14 @@
     if (guided.mode !== 'free') { card.innerHTML = ''; delete card.dataset.sig; return; }
     const s = state;
     const gearVal = s.gear.transit ? 'TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
-    const sbVal = sim.spoilersDeployed ? 'DEPLOYED' : speedbrakeLabel(s.speedbrake);
+    const sbVal = speedbrakePlateLabel(s.speedbrake);
     const tiles = [
       { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}`, ok: CHECKS.baro(s) },
       { name: 'NAV', val: ACTIVE.isRnp ? `GNSS RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
       { name: 'AUTOBRAKE', val: s.brakeDisarmed ? 'DISARM' : s.autobrake, ok: s.autobrake !== 'OFF' && !s.brakeDisarmed },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
       { name: 'FLAPS', val: flapSettled(s) ? flapsLabel(s.flaps) : `${flapsLabel(flapDisplayValue(s))}·TRANSIT`, ok: (s.flaps === 30 || s.flaps === 40) && flapSettled(s) },
-      { name: 'SPD BRAKE', val: sbVal, ok: sbVal === 'ARMED' || sbVal === 'DEPLOYED' },
+      { name: 'SPD BRAKE', val: sbVal, ok: sbVal === 'ARMED' || sbVal === 'UP' },
       { name: 'START', val: `${s.start.eng1}/${s.start.eng2}`, ok: CHECKS.start(s) },
       { name: 'LIGHTS', val: `L ${s.lights.left ? 'ON' : 'OFF'} R ${s.lights.right ? 'ON' : 'OFF'}`, ok: CHECKS.lights(s) },
       { name: 'XPDR', val: s.transponder, ok: s.transponder === 'TA/RA' }
@@ -5789,6 +5811,19 @@
     }
   }
 
+  function settleLever(el, timerKey) {
+    if (!el) return;
+    if (timerKey === 'flap' && flapSettleTimer) clearTimeout(flapSettleTimer);
+    if (timerKey === 'sb' && settleLever.sbTimer) clearTimeout(settleLever.sbTimer);
+    el.classList.remove('settling');
+    void el.offsetWidth;
+    el.classList.add('settling');
+    const clear = () => el.classList.remove('settling');
+    const timer = setTimeout(clear, 260);
+    if (timerKey === 'flap') flapSettleTimer = timer;
+    else settleLever.sbTimer = timer;
+  }
+
   function setFlaps(value, opts) {
     const v = Number(value);
     if (FLAP_VALUES.indexOf(v) === -1) return;
@@ -5801,6 +5836,7 @@
     }
     state.flaps = v;
     sound.lever();
+    if (!flapDrag) settleLever(dom.flapHandle, 'flap');
     handleChange();
   }
 
@@ -5820,32 +5856,53 @@
     }
   }
 
+  function speedbrakeGroundMode() {
+    return !!(sim && (sim.onGround || ['rollout', 'overrun', 'unsafe', 'stopped'].includes(sim.phase)));
+  }
+
   function setSpeedbrake(pos, opts) {
     if (!SB_POSITIONS.includes(pos)) return;
+    // Airborne lever travel stops at FLIGHT DETENT; full UP is ground-only.
+    if (pos === 'UP' && !speedbrakeGroundMode()) pos = 'FLT';
+    const wasDeployed = sim.spoilersDeployed;
+    const wasDisarmed = state.brakeDisarmed;
+    if (pos === 'OFF') {
+      sim.spoilersDeployed = false;
+      if (sim.phase === 'rollout' && state.autobrake !== 'OFF') state.brakeDisarmed = true;
+    } else if (pos === 'UP') {
+      sim.spoilersDeployed = true;
+    } else if (pos === 'FLT' && (sim.phase === 'rollout' || sim.phase === 'overrun')) {
+      sim.spoilersDeployed = true;
+    }
     if (state.speedbrake === pos) {
+      if (wasDeployed !== sim.spoilersDeployed || wasDisarmed !== state.brakeDisarmed) handleChange();
       if (opts && opts.click) {
         if (canVerifyIntercept('speedbrake')) tryVerify('speedbrake');
         else sound.click();
       }
       return;
     }
-    if (pos === 'OFF' && sim.phase === 'rollout' && state.autobrake !== 'OFF') {
-      state.brakeDisarmed = true;
-      sim.spoilersDeployed = false;
-    }
     state.speedbrake = pos;
     sound.lever();
     if (pos === 'FLT') {
-      let msg = '<b>Speed brake</b> — FLIGHT DETENT: flight spoilers add drag, so N1 must rise to hold speed.';
-      if (flapDisplayValue() >= 15) msg += ' FCTM: retract with flaps 15 or greater.';
-      if (sim.alt - RUNWAY.surfaceElevFt(sim.runwayAlongNm) < 1000) msg += ' Do not use below 1,000 ft AGL.';
-      toast(msg, 'warn', 3400);
+      if (!speedbrakeGroundMode()) {
+        let msg = '<b>Speed brake</b> — FLIGHT DETENT: flight spoilers add drag, so N1 must rise to hold speed.';
+        if (flapDisplayValue() >= 15) msg += ' FCTM: retract with flaps 15 or greater.';
+        if (sim.alt - RUNWAY.surfaceElevFt(sim.runwayAlongNm) < 1000) msg += ' Do not use below 1,000 ft AGL.';
+        toast(msg, 'warn', 3400);
+      }
+    } else if (pos === 'UP') {
+      toast('<b>Speed brake</b> — UP: all flight and ground spoilers deployed. UP is for ground use only.', 'info', 2600);
     }
     handleChange();
   }
 
   function toggleSpeedbrakeClick() {
     if (canVerifyIntercept('speedbrake')) { tryVerify('speedbrake'); return; }
+    if (speedbrakeGroundMode() && (state.speedbrake === 'UP' || state.speedbrake === 'FLT')) {
+      setSpeedbrake('OFF', { click: false });
+      return;
+    }
     setSpeedbrake(state.speedbrake === 'ARMED' ? 'OFF' : 'ARMED', { click: false });
   }
 
@@ -5865,8 +5922,10 @@
       return;
     }
     sim.reverserCmd = true;
+    const autoUp = onReverseEngaged();
     sound.lever();
     toast('<b>Reverse</b> — deployed.', 'info', 1800);
+    if (autoUp) handleChange();
   }
 
   function setStartValue(eng, pos) {
@@ -6203,10 +6262,11 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); setGear('up'); }
     });
 
-    // Speed brake: OFF (top), ARMED, FLIGHT DETENT (down), then DEPLOYED. Drag uses the panel's own coordinates so
+    // Speed brake: DOWN/OFF (top), ARMED, FLIGHT DETENT, UP (ground only, bottom). Drag uses the panel's own coordinates so
     // it works at any desktop scale and in the reflowed mobile layout.
     const sbDetents = [
       [dom.sbFltLabel, 'FLT'],
+      [dom.sbUpLabel, 'UP'],
       [dom.sbArmedLabel, 'ARMED'],
       [dom.sbDownLabel, 'OFF']
     ];
@@ -6255,10 +6315,14 @@
       sbDrag = null;
       dom.sbHandle.classList.remove('dragging');
       try { dom.sbHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      if (moved) suppressControlClick(dom.sbHandle);
+      if (moved) { suppressControlClick(dom.sbHandle); settleLever(dom.sbHandle, 'sb'); }
     };
     dom.sbHandle.addEventListener('pointerup', endSbDrag);
-    dom.sbHandle.addEventListener('pointercancel', () => { sbDrag = null; dom.sbHandle.classList.remove('dragging'); });
+    dom.sbHandle.addEventListener('pointercancel', () => {
+      sbDrag = null;
+      dom.sbHandle.classList.remove('dragging');
+      settleLever(dom.sbHandle, 'sb');
+    });
     dom.sbHandle.addEventListener('click', (e) => {
       if (consumeSuppressedClick(dom.sbHandle)) { e.preventDefault(); return; }
       toggleSpeedbrakeClick();
@@ -6283,7 +6347,11 @@
     dom.sbArmedLabel.addEventListener('click', () => setSpeedbrake('ARMED', { click: true }));
     dom.sbDownLabel.addEventListener('click', () => setSpeedbrake('OFF', { click: true }));
     dom.sbFltLabel.addEventListener('click', () => setSpeedbrake('FLT', { click: true }));
-    [dom.sbArmedLabel, dom.sbDownLabel].forEach((el) => {
+    dom.sbUpLabel.addEventListener('click', () => {
+      if (!speedbrakeGroundMode()) return;
+      setSpeedbrake('UP', { click: true });
+    });
+    [dom.sbArmedLabel, dom.sbDownLabel, dom.sbUpLabel].forEach((el) => {
       el.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
       });
@@ -6291,12 +6359,19 @@
 
     // Flap lever: drag along the gate. The nearest detent label decides the
     // setting, using live rects so it works at any scale or mobile layout.
+    // One drag cannot retract past the mechanical stops at 15 or 1: release
+    // and re-grip to cross the next gate. Direct labels/keys bypass the drag gate.
     protectControl(dom.flapHandle);
     dom.flapHandle.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (e.isPrimary === false) return;
       e.preventDefault();
-      flapDrag = { id: e.pointerId, startX: e.clientX, moved: false };
+      const startVal = state.flaps;
+      flapDrag = {
+        id: e.pointerId, startX: e.clientX, moved: false, startVal,
+        minReach: startVal > 15 ? 15 : startVal > 1 ? 1 : 0
+      };
+      dom.flapHandle.classList.remove('settling');
       dom.flapHandle.classList.add('dragging');
       try { dom.flapHandle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     });
@@ -6310,7 +6385,9 @@
         const d = Math.abs((r.left + r.right) / 2 - e.clientX);
         if (d < bestDist) { bestDist = d; best = btn; }
       }
-      if (best) setFlaps(Number(best.dataset.flap));
+      if (!best) return;
+      const target = Math.max(Number(best.dataset.flap), flapDrag.minReach);
+      setFlaps(target);
     });
     const endFlapDrag = (e) => {
       if (!flapDrag) return;
@@ -6319,9 +6396,14 @@
       dom.flapHandle.classList.remove('dragging');
       try { dom.flapHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       if (!d.moved) setFlaps(state.flaps, { click: true });
+      else settleLever(dom.flapHandle, 'flap');
     };
     dom.flapHandle.addEventListener('pointerup', endFlapDrag);
-    dom.flapHandle.addEventListener('pointercancel', () => { flapDrag = null; dom.flapHandle.classList.remove('dragging'); });
+    dom.flapHandle.addEventListener('pointercancel', () => {
+      flapDrag = null;
+      dom.flapHandle.classList.remove('dragging');
+      settleLever(dom.flapHandle, 'flap');
+    });
     dom.flapHandle.addEventListener('wheel', (e) => {
       const picked = pickWheelAxis(e);
       if (!picked) return;

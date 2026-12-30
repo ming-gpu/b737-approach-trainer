@@ -3223,3 +3223,215 @@ body .weather-badge { color: #a8adb0; }
   .nav-rnp span { font-size: 6px; line-height: 1.2; }
   #navGpsUpdate { font-size: 5.2px; }
 }
+
+/* ==========================================================================
+   MAX quadrant hardware: SPD BRK and FLAP levers
+   Original compact skeuomorphic rendering built from container-height units so
+   the same geometry stays aligned across phone, tablet and desktop layouts.
+   ========================================================================== */
+.pedestal .sb-section,
+.pedestal .flap-section {
+  container-type: size;
+  overflow: hidden;
+  border-color: #596168;
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, .10), transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .016) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, #3a4148 0%, #2a3036 46%, #191e23 100%);
+  box-shadow: 0 5px 10px rgba(0, 0, 0, .58), inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -2px 3px rgba(0, 0, 0, .48), 0 0 0 2px #090b0d;
+}
+
+/* ---- Speed brake quadrant ---- */
+.pedestal .sb-section .ped-title {
+  left: 15cqh; right: auto; top: 4.5cqh; text-align: left; z-index: 4;
+  font: 700 clamp(6.4px, 10.8cqh, 8.8px)/1 var(--cond);
+  letter-spacing: .13em; color: #c9c3b2; text-shadow: 0 1px 0 #000;
+}
+.pedestal .sb-section .sb-gate-plate {
+  position: absolute; left: 86cqh; right: 2.8cqw; top: 17%; bottom: 4%;
+  border-radius: 2.4cqh; z-index: 1; pointer-events: none;
+  border: 1px solid #4a4e50;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, .06), transparent 8%, transparent 92%, rgba(0, 0, 0, .32)),
+    linear-gradient(180deg, rgba(255, 255, 255, .075), transparent 12%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .02) 0 1px, transparent 1px 2.4px),
+    linear-gradient(180deg, #222426 0%, #111314 36%, #070808 100%);
+  box-shadow: 0 1.5px 2px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -2px 3px rgba(0, 0, 0, .65);
+}
+.pedestal .sb-section .sb-slot {
+  position: absolute; left: 21.3cqh; top: 4%; bottom: 3%; width: 8cqh;
+  transform: translateX(-50%); border-radius: 99px;
+  border: 1px solid #676c6d;
+  background: linear-gradient(90deg, #000 0%, #0b0d0e 28%, #010202 62%, #000 100%);
+  box-shadow: inset 0 0 0 1px #050606, inset 0 2px 5px #000, 0 1px 0 rgba(255, 255, 255, .14), 0 -1px 0 rgba(0, 0, 0, .8);
+}
+.pedestal .sb-section .sb-tick {
+  position: absolute; left: 25.6cqh; width: 12cqh; height: 1.3cqh; min-height: 1px; max-height: 2px;
+  border-radius: 1px; background: linear-gradient(90deg, #fff6df, rgba(238, 228, 206, .22));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .9);
+}
+.pedestal .sb-section .sb-tick-1 { top: 15.2%; }
+.pedestal .sb-section .sb-tick-2 { top: 37.97%; }
+.pedestal .sb-section .sb-tick-3 { top: 60.76%; }
+.pedestal .sb-section .sb-tick-4 { top: 82.28%; }
+.pedestal .sb-section .sb-detent {
+  position: absolute; left: 126cqh; right: 2.4cqw; height: auto;
+  min-height: clamp(16px, 26cqh, 22px); max-height: none; margin: 0;
+  transform: translateY(-50%);
+  padding: 0 0 0 1cqh; display: flex; align-items: center; justify-content: flex-start;
+  background: none; border: 0; border-radius: 2cqh; box-shadow: none;
+  font: 700 clamp(6.7px, 11.4cqh, 9.4px)/1 var(--cond);
+  letter-spacing: .075em; color: #d7cfb9; text-align: left; white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .9), 0 0 1px rgba(0, 0, 0, .7);
+  z-index: 3; cursor: pointer; appearance: none; -webkit-appearance: none;
+  transition: color .14s, text-shadow .14s;
+}
+.pedestal .sb-section .sb-down { top: 29%; }
+.pedestal .sb-section .sb-armed { top: 47%; }
+.pedestal .sb-section .sb-flt { top: 65%; }
+.pedestal .sb-section .sb-up { top: 82%; }
+.pedestal .sb-section .sb-detent:hover,
+.pedestal .sb-section .sb-detent:focus-visible { color: #fff8e6; outline: none; }
+.pedestal .sb-section .sb-detent.active {
+  color: #ffe0a0;
+  text-shadow: 0 0 5px rgba(255, 196, 102, .55), 0 1px 0 #000;
+}
+.pedestal .sb-section .sb-up[aria-disabled="true"] {
+  color: #77776f; opacity: .62; cursor: default;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .8);
+}
+.pedestal .sb-section .sb-handle {
+  position: absolute; left: 1.5cqh; width: 112.25cqh; height: 36%; top: 11%;
+  z-index: 6; cursor: grab; touch-action: none; background: none; border: 0; box-shadow: none;
+  transition: top .18s cubic-bezier(.25, 1.3, .45, 1);
+}
+.pedestal .sb-section .sb-handle[data-pos="off"] { top: 11%; }
+.pedestal .sb-section .sb-handle[data-pos="armed"] { top: 29%; }
+.pedestal .sb-section .sb-handle[data-pos="flt"] { top: 47%; }
+.pedestal .sb-section .sb-handle[data-pos="deployed"],
+.pedestal .sb-section .sb-handle[data-pos="up"] { top: 64%; }
+.pedestal .sb-section .sb-handle.dragging { cursor: grabbing; transition: none; }
+.pedestal .sb-section .sb-rig {
+  position: absolute; inset: 0; display: block;
+  transform-origin: 84% 50%;
+  filter: drop-shadow(0 1.6px 1.2px rgba(0, 0, 0, .72));
+  transition: transform .16s cubic-bezier(.2, .9, .3, 1.1), filter .16s;
+}
+.pedestal .sb-section .sb-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.pedestal .sb-section .sb-handle.dragging .sb-rig {
+  transform: translateY(-10%) scale(1.03);
+  filter: drop-shadow(0 3px 2.2px rgba(0, 0, 0, .72));
+}
+.pedestal .sb-section .sb-handle.settling:not(.dragging) .sb-rig { animation: sbSettle .2s cubic-bezier(.2, .8, .3, 1); }
+.pedestal .sb-section .sb-handle:hover .sb-rig,
+.pedestal .sb-section .sb-handle:focus-visible .sb-rig {
+  filter: drop-shadow(0 2px 1.8px rgba(0, 0, 0, .78)) drop-shadow(0 0 2px rgba(255, 207, 112, .62));
+}
+.pedestal .sb-section .sb-handle:focus-visible { outline: 1px solid rgba(255, 211, 140, .75); outline-offset: 1px; border-radius: 2.2cqh; }
+
+/* ---- Flap quadrant ---- */
+.pedestal .flap-section .ped-title {
+  left: 15cqh; right: auto; top: 4.5cqh; text-align: left; z-index: 4;
+  font: 700 clamp(6.4px, 10.8cqh, 8.8px)/1 var(--cond);
+  letter-spacing: .13em; color: #c9c3b2; text-shadow: 0 1px 0 #000;
+}
+.pedestal .flap-section .flap-readout {
+  right: 15cqh; top: 4.2cqh; z-index: 4;
+  font: 600 clamp(5.8px, 9.6cqh, 8.4px)/1 var(--cond);
+  letter-spacing: .1em; color: #b9b3a2; text-shadow: 0 1px 0 #000;
+}
+.pedestal .flap-section .flap-readout b {
+  font: 700 clamp(7px, 12.5cqh, 11px)/1 var(--av);
+  color: #ffe0a0; margin-left: 2.5cqh; letter-spacing: 0;
+  text-shadow: 0 0 4px rgba(255, 196, 100, .3);
+}
+.pedestal .flap-section .flap-rail {
+  position: absolute; left: 6.25%; right: 6.25%; top: 20%; height: 77%;
+}
+.pedestal .flap-section .flap-gate {
+  position: absolute; left: 0; right: 0; top: 27%; bottom: -1%; height: auto;
+  border-radius: 2.2cqh; z-index: 1; overflow: hidden;
+  border: 1px solid #3d4042;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .08), transparent 10%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .018) 0 1px, transparent 1px 2.5px),
+    linear-gradient(180deg, #1d1f21 0%, #0e0f10 38%, #060707 100%);
+  box-shadow: 0 1.5px 2px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .11), inset 0 -2px 4px rgba(0, 0, 0, .68);
+}
+.pedestal .flap-section .flap-gate::after { display: none; }
+.pedestal .flap-section .flap-gate svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pedestal .flap-section .flap-handle {
+  position: absolute; top: 0; left: calc(var(--flap-pos, 0) * 1%); width: 12%; height: 55%;
+  margin-left: -6%; z-index: 6; cursor: grab; touch-action: none;
+  background: none; border: 0; box-shadow: none;
+  transition: left .16s cubic-bezier(.25, 1.25, .45, 1);
+}
+.pedestal .flap-section .flap-handle.dragging { cursor: grabbing; transition: none; }
+.pedestal .flap-section .flap-lever-art {
+  position: absolute; inset: 0; display: block; pointer-events: none;
+  transform-origin: 50% 42%;
+  filter: drop-shadow(0 2px 1.6px rgba(0, 0, 0, .68));
+  transition: transform .16s cubic-bezier(.22, .9, .3, 1.15), filter .16s;
+}
+.pedestal .flap-section .flap-handle.dragging .flap-lever-art {
+  transform: translateY(-11%) scale(1.035);
+  filter: drop-shadow(0 5px 3.6px rgba(0, 0, 0, .62));
+}
+.pedestal .flap-section .flap-handle.settling:not(.dragging) .flap-lever-art { animation: flapSettle .24s cubic-bezier(.2, .8, .3, 1); }
+.pedestal .flap-section .flap-handle:hover .flap-lever-art,
+.pedestal .flap-section .flap-handle:focus-visible .flap-lever-art {
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .72)) drop-shadow(0 0 2px rgba(255, 207, 112, .58));
+}
+.pedestal .flap-section .flap-handle:focus-visible { outline: 1px solid rgba(255, 211, 140, .75); outline-offset: 1px; border-radius: 2.2cqh; }
+.pedestal .flap-section .flap-paddle {
+  position: absolute; left: 0; top: 0; width: 100%; height: 68%; overflow: visible;
+}
+.pedestal .flap-section .flap-shank {
+  position: absolute; left: 50%; top: 57%; width: 27%; height: 43%;
+  transform: translateX(-50%); overflow: visible;
+}
+.pedestal .flap-section .flap-name {
+  position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 2;
+  font: 700 clamp(7px, 11.5cqh, 10px)/1 var(--cond);
+  letter-spacing: .06em; color: #27261f; text-shadow: 0 1px 0 rgba(255, 255, 255, .45);
+  white-space: nowrap; pointer-events: none;
+}
+.pedestal .flap-section .flap-detents {
+  position: absolute; left: 0; right: 0; top: 56%; bottom: -1%; height: auto; z-index: 7;
+}
+.pedestal .flap-section .flap-detent {
+  position: absolute; top: 0; bottom: 0; transform: translateX(-50%);
+  width: 11.4%; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 2cqh; box-shadow: none;
+  font: 700 clamp(6.8px, 11.5cqh, 10px)/1 var(--cond);
+  letter-spacing: .02em; color: #e2d9c2; text-shadow: 0 1px 0 #000, 0 0 1px rgba(0, 0, 0, .8);
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  transition: color .14s, background .14s, text-shadow .14s;
+}
+.pedestal .flap-section .flap-detent:hover,
+.pedestal .flap-section .flap-detent:focus-visible {
+  color: #fff7e4; outline: none;
+  background: radial-gradient(ellipse at 50% 58%, rgba(255, 231, 190, .12), transparent 68%);
+}
+.pedestal .flap-section .flap-detent.active {
+  color: #ffe2a6; border: 0; box-shadow: none;
+  background: radial-gradient(ellipse at 50% 58%, rgba(255, 205, 124, .20), rgba(255, 205, 124, 0) 68%);
+  text-shadow: 0 0 5px rgba(255, 190, 96, .55), 0 1px 0 #000;
+}
+.pedestal .flap-section .flap-detent.active::after {
+  content: ""; position: absolute; left: 50%; bottom: 2%; width: 38%; height: 1.5px;
+  transform: translateX(-50%); border-radius: 1px; background: #ffd58a;
+  box-shadow: 0 0 3px rgba(255, 180, 80, .65);
+}
+
+@keyframes flapSettle {
+  0% { transform: translateY(-8%) scale(1.025); }
+  55% { transform: translateY(2.5%) scale(.992); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes sbSettle {
+  0% { transform: translateY(-8%) scale(1.02); }
+  55% { transform: translateY(2%) scale(.995); }
+  100% { transform: none; }
+}
