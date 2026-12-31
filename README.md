@@ -17,6 +17,14 @@ python3 -m http.server 4173
 
 Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. The live preview draws a north-up MFD-style route chart. Every leg fix is labelled with its published chart altitude minimum or `—` where no restriction is published (including the FAF, step and threshold; simulator vectors are not published restrictions). Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
 
+## Continuous ATC arrival
+
+**Start ATC** launches a running flight at FL120, 250 KIAS, 18 NM before DENUT or LNO. The first flight is inbound direct DENUT. Amsterdam Control eventually clears the DENUT 2E arrival; later calls depend on aircraft position and acknowledged radio instructions. Use **ATC / CDU** to acknowledge calls, access the self-hosted STAR PDF and program the real 737-style CDU.
+
+Select the STAR on **DEP ARR** → **EHEH ARR** (`2R`) and check the active leg on **LEGS** before pressing **EXEC**. STAR selection adds charted tracks but does not clear the aircraft down or move it. Later, select the assigned approach separately. Approach expectation is not approach clearance. If the STAR reaches EHOJI without execution of the cleared approach, the route continues to EHOJI rather than switching to the approach. The QNH arrives with the CDO clearance; Tower issues landing clearance separately. Radio calls and the flight clock continue while the radio/CDU panel is open. Use **Pause** explicitly or the **1× / 2× / 4× / 8×** control, which returns to real time when a call needs a response. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md).
+
+The published EHEH STAR 1 PDF is under `assets/plates/EHEH-STAR.pdf`. The controller schedule, callsign, traffic-free airspace and discrete KIAS/altitude calls are simulation assumptions, not live ATC.
+
 [Approach chooser](docs/shots/12-eheh-chooser.png) · [Practice plate](docs/shots/13-eheh-plate.png)
 
 The full exercise loads the route with **HDG SEL** and **V/S** active. To follow the route in the simulator, select **LNAV** and **VNAV** and manage the MCP altitude. Check the active and armed modes on the PFD. The **Plate** button opens the current flight's chart and restores the previous pause state when closed. The short-final exercise starts with final guidance already active.

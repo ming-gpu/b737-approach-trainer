@@ -1,6 +1,19 @@
-/* Offline 737-style arrival CDU panel and read-only inflight monitor.
- * Integrates with window.EHEHApproaches (runway/variant/transition catalog and
- * built scenario procedure objects). No network access, no external assets.
+/* Offline 737 MAX 8 CDU hardware panel.
+ *
+ * Public API:
+ *   window.ArrivalCDU.mount(el, {
+ *     assignment, star, getFlight, onExecute, onReference
+ *   }) -> { destroy(), refresh() }
+ *
+ * TEST SELECTORS
+ *   Physical keys:  [data-key="DEP ARR"], [data-key="NEXT"], [data-key="EXEC"]
+ *   Line keys:      [data-lsk="1L"] ... [data-lsk="6R"]
+ *   Screen rows:    .cdu-row[data-row="2"] (clickable cells carry data-cell-lsk)
+ *   DEP ARR index:  press [data-key="DEP ARR"], then [data-lsk="2R"] for EHEH ARR
+ *   ARR list:       row 1 headings, rows 2-6 entries (5 per page, NEXT/PREV)
+ *   TRANS page:     rows 2-5 transitions (4 per page), [data-lsk="6L"] back
+ *   LEGS pending:   [data-lsk="6L"] ERASE
+ *   APPROACH REF:   [data-lsk="1L"] weight, [data-lsk="1R"] landing flaps
  */
 (function (global) {
   'use strict';
@@ -9,49 +22,88 @@
   const WEIGHT_MIN = 55000;
   const WEIGHT_MAX = 75000;
   const DEFAULT_WEIGHT = 65752;
-  const FLAP_VALUES = [30, 40];
-  const AUTOBRAKE_VALUES = ['1', '2', '3', 'MAX'];
+  const LANDING_FLAPS = [30, 40];
   const HOLD_FIX = 'EHOJI';
+  const ARR_PAGE_SIZE = 5;
+  const TRANS_PAGE_SIZE = 4;
+  const LEGS_PAGE_SIZE = 6;
+  const LEGS_MOD_PAGE_SIZE = 5;
+  const MAX_SCRATCH = 24;
 
-  const MOUNT_PAGES = [
-    { key: 'init-ref', label: 'INIT REF' },
-    { key: 'approach-ref', label: 'APPROACH REF' },
-    { key: 'dep-arr', label: 'DEP ARR' },
-    { key: 'legs', label: 'LEGS' },
-    { key: 'fix', label: 'FIX' },
-    { key: 'progress', label: 'PROGRESS' },
-    { key: 'hold', label: 'HOLD' },
-    { key: 'nav-status', label: 'NAV STATUS' },
-    { key: 'brief', label: 'BRIEF' }
+  const STARS = [
+    {
+      id: 'DENU2E',
+      name: 'DENUT 2E',
+      fixes: [
+        { name: 'DENUT', chartAltFt: 18000, chartAltRule: 'max' },
+        { name: 'RIMBU' },
+        { name: 'LIKDO' },
+        { name: 'TUPAK' },
+        { name: 'IPTAS', chartAltFt: 7000, chartAltRule: 'min' },
+        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
+      ]
+    },
+    {
+      id: 'LNO4E',
+      name: 'LNO 4E',
+      fixes: [
+        { name: 'LNO' },
+        { name: 'EDUMA' },
+        { name: 'OSGOS' },
+        { name: 'SOPVI' },
+        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
+      ]
+    }
   ];
-  const MONITOR_PAGES = [
-    { key: 'progress', label: 'PROGRESS' },
-    { key: 'legs', label: 'LEGS' },
-    { key: 'fix', label: 'FIX' },
-    { key: 'hold', label: 'HOLD' },
-    { key: 'nav-status', label: 'NAV STATUS' },
-    { key: 'init-ref', label: 'INIT REF' },
-    { key: 'approach-ref', label: 'APPROACH REF' },
-    { key: 'brief', label: 'BRIEF' }
-  ];
-  const PAGE_TITLES = {
-    'init-ref': 'INIT REF',
-    'approach-ref': 'APPROACH REF',
-    'dep-arr': 'DEP ARR — ROUTE',
-    legs: 'LEGS',
-    fix: 'FIX REFERENCE',
-    progress: 'PROGRESS',
-    hold: 'HOLD REVIEW',
-    'nav-status': 'NAV STATUS',
-    brief: 'APPROACH BRIEFING'
-  };
+
   const FALLBACK_VARIANTS = [
-    { id: 'ILSX', label: 'ILS X' },
-    { id: 'LOCX', label: 'LOC X' },
-    { id: 'ILSY', label: 'ILS Y' },
-    { id: 'LOCY', label: 'LOC Y' },
-    { id: 'RNP', label: 'RNP Y (LNAV/VNAV)' },
-    { id: 'LNAV', label: 'RNP Y (LNAV)' }
+    { id: 'ILSX', short: 'ILS X', label: 'ILS X' },
+    { id: 'LOCX', short: 'LOC X', label: 'LOC X' },
+    { id: 'ILSY', short: 'ILS Y', label: 'ILS Y' },
+    { id: 'LOCY', short: 'LOC Y', label: 'LOC Y' },
+    { id: 'RNP', short: 'RNP Y LNAV/VNAV', label: 'RNP Y (LNAV/VNAV)' },
+    { id: 'LNAV', short: 'RNP Y LNAV', label: 'RNP Y (LNAV)' }
+  ];
+
+  const FALLBACK_CDO = {
+    '03': [
+      { id: 'IPTAS2D', name: 'IPTAS 2D' },
+      { id: 'OKLOV2D', name: 'OKLOV 2D' },
+      { id: 'RUMER2D', name: 'RUMER 2D' },
+      { id: 'SOPVI2D', name: 'SOPVI 2D' }
+    ],
+    '21': [
+      { id: 'IPTAS2F', name: 'IPTAS 2F' },
+      { id: 'OKLOV2F', name: 'OKLOV 2F' },
+      { id: 'RUMER2F', name: 'RUMER 2F' },
+      { id: 'SOPVI2F', name: 'SOPVI 2F' }
+    ]
+  };
+  const FALLBACK_Y = {
+    '03': [
+      { id: 'ITILV-Y', name: 'ITILV via RUSAL (Y)' },
+      { id: 'MITSA-Y', name: 'MITSA (Y)' },
+      { id: 'VECTORS-03Y', name: 'ATC vectors final (trainer)' }
+    ],
+    '21': [
+      { id: 'GEMTI-Y', name: 'GEMTI (Y)' },
+      { id: 'VECTORS-21Y', name: 'ATC vectors final (trainer)' }
+    ]
+  };
+
+  const KEY_ALPHA = [
+    'A', 'B', 'C', 'D', 'E',
+    'F', 'G', 'H', 'I', 'J',
+    'K', 'L', 'M', 'N', 'O',
+    'P', 'Q', 'R', 'S', 'T',
+    'U', 'V', 'W', 'X', 'Y',
+    'Z', '/', 'SP'
+  ];
+  const KEY_NUM = [
+    '7', '8', '9', 'CLR',
+    '4', '5', '6', 'DEL',
+    '1', '2', '3', '.',
+    '0', '-', '+/-'
   ];
 
   function esc(value) {
@@ -63,314 +115,340 @@
       .replace(/'/g, '&#39;');
   }
 
+  function up(value) {
+    return String(value == null ? '' : value).trim().toUpperCase();
+  }
+
   function isNum(value) {
     return value !== null && value !== '' && Number.isFinite(Number(value));
   }
 
-  function dash(value) {
-    return value == null || value === '' ? '—' : String(value);
+  function cloneLeg(leg) {
+    return leg && typeof leg === 'object' ? Object.assign({}, leg) : { name: String(leg == null ? '' : leg) };
   }
 
-  function formatVref(value) {
-    if (!isNum(value)) return '---';
-    const n = Number(value);
-    return (Number.isInteger(n) ? String(n) : n.toFixed(1)) + ' KT';
+  function pointName(point) {
+    if (point == null) return '';
+    if (typeof point === 'object') return String(point.name || point.id || point.fix || '');
+    return String(point);
   }
 
-  function api() {
+  function proceduresApi() {
     return global.EHEHApproaches || null;
   }
 
-  function runwayOptions() {
-    const out = [];
-    const a = api();
-    if (a && a.RUNWAYS) {
-      Object.keys(a.RUNWAYS).forEach((id) => {
-        const r = a.RUNWAYS[id];
-        out.push({ value: String(id), label: 'RWY ' + String(r && r.id != null ? r.id : id) });
-      });
-    }
-    if (!out.length) {
-      ['03', '21'].forEach((id) => out.push({ value: id, label: 'RWY ' + id }));
-    }
-    return out;
-  }
-
-  function variantOptions() {
-    const a = api();
-    let list = [];
-    if (a && Array.isArray(a.VARIANTS)) list = a.VARIANTS;
-    else if (a && typeof a.variantList === 'function') list = a.variantList();
-    if (!Array.isArray(list) || !list.length) list = FALLBACK_VARIANTS;
-    return list.map((v) => ({ value: String(v.id), label: String(v.label || v.short || v.id) }));
-  }
-
-  function transitionsFor(runway, variant) {
-    if (!runway || !variant) return [];
-    const a = api();
-    if (a && typeof a.transitionsFor === 'function') {
-      try {
-        const list = a.transitionsFor(runway, variant);
-        if (Array.isArray(list)) {
-          return list.map((t) => ({ value: String(t.id), label: String(t.name || t.id) }));
-        }
-      } catch (err) { /* keep empty list */ }
-    }
-    return [];
-  }
-
-  function variantLabel(variant) {
-    const found = variantOptions().find((v) => v.value === String(variant));
-    return found ? found.label : '';
-  }
-
-  function assignmentSelection(assignment) {
-    if (!assignment) return { runway: '', variant: '', transition: '' };
-    const runway = assignment.runwayId != null
-      ? assignment.runwayId
-      : (assignment.runway && typeof assignment.runway === 'object' ? assignment.runway.id : assignment.runway);
-    const variant = assignment.variant != null
-      ? assignment.variant
-      : (assignment.variantDef && assignment.variantDef.id);
-    const transition = assignment.transitionId != null
-      ? assignment.transitionId
-      : (assignment.transition && typeof assignment.transition === 'object' ? assignment.transition.id : assignment.transition);
+  function assignmentInfo(assignment) {
+    const a = assignment && typeof assignment === 'object' ? assignment : {};
+    const runway = a.runwayId != null
+      ? a.runwayId
+      : (a.runway && typeof a.runway === 'object' ? a.runway.id : a.runway);
+    const variant = a.variant != null
+      ? a.variant
+      : (a.variantDef && a.variantDef.id);
+    const transition = a.transitionId != null
+      ? a.transitionId
+      : (a.transition && typeof a.transition === 'object' ? a.transition.id : a.transition);
+    const variantDef = a.variantDef && typeof a.variantDef === 'object' ? a.variantDef : {};
+    const routePoints = Array.isArray(a.routePoints) ? a.routePoints : [];
     return {
       runway: runway == null ? '' : String(runway),
       variant: variant == null ? '' : String(variant),
-      transition: transition == null ? '' : String(transition)
+      transition: transition == null ? '' : String(transition),
+      transitionName: a.transitionName != null ? String(a.transitionName) : '',
+      short: variantDef.short || variantDef.label || '',
+      label: variantDef.label || variantDef.short || '',
+      title: a.title || '',
+      routePoints: routePoints
     };
   }
 
   function sameVariant(a, b) {
-    if (String(a) === String(b)) return true;
-    const e = api();
-    if (e && typeof e.normalizeVariant === 'function') {
+    if (!a || !b) return false;
+    if (up(a) === up(b)) return true;
+    const api = proceduresApi();
+    if (api && typeof api.normalizeVariant === 'function') {
       try {
-        return e.normalizeVariant(a).id === e.normalizeVariant(b).id;
-      } catch (err) { return false; }
+        const na = api.normalizeVariant(a);
+        const nb = api.normalizeVariant(b);
+        return !!(na && nb && up(na.id) === up(nb.id));
+      } catch (err) { /* fall through */ }
     }
     return false;
   }
 
-  function selectionMatches(assignment, selected) {
-    const expected = assignmentSelection(assignment);
-    if (!expected.runway || !expected.variant || !expected.transition) return false;
-    return expected.runway === String(selected.runway) &&
-      expected.transition === String(selected.transition) &&
-      sameVariant(expected.variant, selected.variant);
+  function starDef(id) {
+    const wanted = up(id);
+    return STARS.find((s) => s.id === wanted) || null;
   }
 
-  function cloneLeg(leg) {
-    return Object.assign({}, leg);
+  function starList(state) {
+    const list = STARS.map((s) => ({ id: s.id, name: s.name }));
+    const expected = state.expectedStar;
+    if (expected && !list.some((s) => s.id === expected)) {
+      list.unshift({ id: expected, name: expected });
+    }
+    return list;
   }
 
-  function pickDefaultFix(points) {
-    if (!Array.isArray(points) || !points.length) return '';
-    const list = points.map((p) => (p && p.type === 'leg' ? p.leg : p)).filter(Boolean);
-    const faf = list.find((p) => p.faf && p.name);
-    if (faf) return String(faf.name);
-    const fix = list.find((p) => p.name && !p.runway && !p.vector);
-    if (fix) return String(fix.name);
-    return list[0] && list[0].name ? String(list[0].name) : '';
+  function variantList(state) {
+    const api = proceduresApi();
+    let list = [];
+    if (api) {
+      if (Array.isArray(api.VARIANTS)) {
+        list = api.VARIANTS.map((v) => ({
+          id: String(v.id),
+          short: String(v.short || v.label || v.id),
+          label: String(v.label || v.short || v.id)
+        }));
+      } else if (typeof api.variantList === 'function') {
+        try {
+          const raw = api.variantList();
+          if (Array.isArray(raw)) {
+            list = raw.map((v) => ({
+              id: String(v.id),
+              short: String(v.short || v.label || v.id),
+              label: String(v.label || v.short || v.id)
+            }));
+          }
+        } catch (err) { /* use fallback */ }
+      }
+    }
+    if (!list.length) list = FALLBACK_VARIANTS.map((v) => Object.assign({}, v));
+    const info = assignmentInfo(state.assignment);
+    if (info.variant && !list.some((v) => sameVariant(v.id, info.variant))) {
+      list.push({
+        id: info.variant,
+        short: info.short || info.variant,
+        label: info.label || info.variant
+      });
+    }
+    // De-duplicate while preserving catalog order.
+    const seen = [];
+    return list.filter((v) => {
+      const key = up(v.id);
+      if (seen.indexOf(key) >= 0) return false;
+      seen.push(key);
+      return true;
+    });
   }
 
-  function legSig(leg) {
-    if (!leg) return '';
-    return [
-      leg.name || '', leg.courseMag == null ? '' : leg.courseMag,
-      leg.distNm == null ? '' : leg.distNm,
-      leg.chartAltFt == null ? '' : leg.chartAltFt,
-      leg.chartAltRule == null ? '' : leg.chartAltRule,
-      leg.faf ? '1' : '0', leg.step ? '1' : '0',
-      leg.runway ? '1' : '0', leg.vector ? '1' : '0'
-    ].join('|');
+  function variantDisplay(id) {
+    const key = up(id);
+    if (key === 'ILSX') return { lbl: 'APCH', data: 'ILS X' };
+    if (key === 'LOCX') return { lbl: 'APCH', data: 'LOC X' };
+    if (key === 'ILSY') return { lbl: 'APCH', data: 'ILS Y' };
+    if (key === 'LOCY') return { lbl: 'APCH', data: 'LOC Y' };
+    if (key === 'RNP') return { lbl: 'RNP Y', data: 'LNAV/VNAV' };
+    if (key === 'LNAV') return { lbl: 'RNP Y', data: 'LNAV' };
+    const raw = up(key) || '---';
+    return { lbl: 'APCH', data: raw.slice(0, 12) };
   }
 
-  function buildRouteForSelection(state) {
-    const sel = state.selected;
-    if (!sel.runway || !sel.variant || !sel.transition) return null;
-    const a = state.assignment;
-    const e = api();
-    const matching = selectionMatches(a, sel);
-    let built = null;
-    let procedure = matching ? a : null;
+  function variantSummary(id) {
+    const key = up(id);
+    if (!key) return '---';
+    if (key === 'ILSX') return 'ILS X';
+    if (key === 'LOCX') return 'LOC X';
+    if (key === 'ILSY') return 'ILS Y';
+    if (key === 'LOCY') return 'LOC Y';
+    if (key === 'RNP' || key === 'LNAV') return 'RNP Y';
+    return key.slice(0, 12);
+  }
 
-    if (!matching && e && typeof e.buildScenario === 'function') {
+  function transitionsFor(state, variantId) {
+    if (!variantId) return [];
+    const info = assignmentInfo(state.assignment);
+    const runway = String(info.runway || '21');
+    const runwayKey = runway.padStart(2, '0');
+    const api = proceduresApi();
+    let list = [];
+    if (api && typeof api.transitionsFor === 'function') {
       try {
-        built = e.buildScenario({
-          runway: sel.runway,
-          variant: sel.variant,
-          transition: sel.transition,
-          weather: a && a.weather ? a.weather : undefined,
+        const raw = api.transitionsFor(runway, variantId);
+        if (Array.isArray(raw)) {
+          list = raw.map((t) => ({
+            id: up(t.id),
+            name: t.name || t.id
+          }));
+        }
+      } catch (err) { /* use fallback */ }
+    }
+    if (!list.length) {
+      const v = up(variantId);
+      const yFamily = v === 'ILSY' || v === 'LOCY' || v === 'ILS Y' || v === 'LOC Y';
+      const source = yFamily ? FALLBACK_Y[runwayKey] : FALLBACK_CDO[runwayKey];
+      list = (source || FALLBACK_CDO['21']).map((t) => ({ id: t.id, name: t.name }));
+    }
+    const seen = [];
+    list = list.filter((t) => {
+      if (seen.indexOf(t.id) >= 0) return false;
+      seen.push(t.id);
+      return true;
+    });
+    if (sameVariant(info.variant, variantId) && info.transition) {
+      const wanted = up(info.transition);
+      if (!list.some((t) => t.id === wanted)) {
+        list.unshift({ id: wanted, name: info.transitionName || wanted });
+      }
+    }
+    return list;
+  }
+
+  function makeStarLegs(id) {
+    const def = starDef(id);
+    if (!def) return id ? [{ name: up(id) }] : [];
+    return def.fixes.map((fix) => cloneLeg(fix));
+  }
+
+  function procedureLegs(state, variantId, transitionId) {
+    if (!variantId || !transitionId) return [];
+    const info = assignmentInfo(state.assignment);
+    if (state.assignment && sameVariant(info.variant, variantId) && up(info.transition) === up(transitionId) && info.routePoints.length) {
+      return info.routePoints.map(cloneLeg);
+    }
+    const api = proceduresApi();
+    if (api && typeof api.buildScenario === 'function' && info.runway) {
+      try {
+        const built = api.buildScenario({
+          runway: info.runway,
+          variant: variantId,
+          transition: transitionId,
+          weather: state.assignment && state.assignment.weather,
           startMode: 'full'
         });
-        procedure = built;
-      } catch (err) { procedure = null; }
+        if (built && Array.isArray(built.routePoints) && built.routePoints.length) {
+          return built.routePoints.map(cloneLeg);
+        }
+      } catch (err) { /* fall back below */ }
     }
+    if (info.routePoints.length) return info.routePoints.map(cloneLeg);
+    return [];
+  }
 
-    let points = procedure && Array.isArray(procedure.routePoints) ? procedure.routePoints : null;
-    if ((!points || !points.length) && e && typeof e.buildScenario === 'function' && !built) {
+  function joinRoute(starId, variantId, transitionId, state) {
+    const starLegs = makeStarLegs(starId);
+    const procLegs = procedureLegs(state, variantId, transitionId);
+    if (!starLegs.length) return procLegs;
+    if (!procLegs.length) return starLegs;
+    const firstName = up(pointName(procLegs[0]));
+    const joinIndex = starLegs.findIndex((leg) => up(pointName(leg)) === firstName);
+    if (joinIndex >= 0) {
+      return starLegs.slice(0, joinIndex + 1).concat(procLegs.slice(1));
+    }
+    return starLegs.concat(procLegs);
+  }
+
+  function readFlight(state) {
+    if (typeof state.getFlight !== 'function') return {};
+    try {
+      const f = state.getFlight();
+      return f && typeof f === 'object' ? f : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function routeSig(points) {
+    if (!Array.isArray(points)) return '';
+    return points.map((p) => up(pointName(p))).join('|');
+  }
+
+  function liveRoute(state) {
+    const f = state.flight || {};
+    return Array.isArray(f.routePoints) && f.routePoints.length ? f.routePoints : null;
+  }
+
+  function activeRoute(state) {
+    const live = liveRoute(state);
+    if (state.internalRoute && state.internalRoute.length) {
+      if (!live) return state.internalRoute;
+      const sig = routeSig(live);
+      if (sig === state.preExecuteLiveSig) return state.internalRoute;
+      return live;
+    }
+    if (live) return live;
+    const info = assignmentInfo(state.assignment);
+    const built = joinRoute(state.activeStar, state.activeVariant, state.activeTransition, state);
+    if (built.length) return built;
+    if (info.routePoints.length) return info.routePoints.map(cloneLeg);
+    return joinRoute(state.expectedStar, info.variant, info.transition, state);
+  }
+
+  function pendingRoute(state) {
+    const star = state.selStar;
+    const variant = state.selVariant;
+    const transition = state.selTransition;
+    if (star && variant && transition) return joinRoute(star, variant, transition, state);
+    if (star) return joinRoute(star, null, null, state);
+    if (variant && transition) return joinRoute(null, variant, transition, state);
+    return [];
+  }
+
+  function starPending(state) {
+    return up(state.selStar) !== up(state.activeStar);
+  }
+
+  function approachPending(state) {
+    return up(state.selVariant) !== up(state.activeVariant) ||
+      up(state.selTransition) !== up(state.activeTransition);
+  }
+
+  function isPending(state) {
+    return starPending(state) || approachPending(state);
+  }
+
+  function markerFor(selected, active, pendingDim, id) {
+    const item = up(id);
+    if (!item) return '';
+    const sel = up(selected);
+    const act = up(active);
+    if (sel === item) return (!pendingDim && act === item) ? '<ACT>' : '<SEL>';
+    if (act === item) return '<ACT>';
+    return '';
+  }
+
+  function vrefValue(weightKg, flaps) {
+    const api = global.ArrivalPerformance;
+    if (api && typeof api.vref === 'function') {
       try {
-        built = e.buildScenario({
-          runway: sel.runway,
-          variant: sel.variant,
-          transition: sel.transition,
-          weather: a && a.weather ? a.weather : undefined,
-          startMode: 'full'
-        });
-        points = built && Array.isArray(built.routePoints) ? built.routePoints : points;
-        if (!procedure && built) procedure = built;
-      } catch (err) { /* leave unavailable */ }
+        const v = Number(api.vref(Number(weightKg), Number(flaps)));
+        if (Number.isFinite(v)) return v;
+      } catch (err) { /* fall back */ }
     }
-    if (!procedure || !Array.isArray(points) || !points.length) return null;
-
-    let transName = procedure.transitionName || '';
-    if (!transName) {
-      const t = transitionsFor(sel.runway, sel.variant).find((x) => x.value === sel.transition);
-      transName = t ? t.label : sel.transition;
-    }
-    return { points: points.map(cloneLeg), procedure: procedure, transName: transName };
-  }
-
-  function resetWorkLegs(state) {
-    const points = state.route ? state.route.points : [];
-    state.uidSeq = 0;
-    state.workLegs = points.map((leg) => ({ type: 'leg', uid: 'u' + (++state.uidSeq), leg: cloneLeg(leg) }));
-    state.removedLegs = [];
-    state.editMode = false;
-    state.modified = false;
-    state.executed = false;
-    resetConfirmations(state);
-    state.reviewRef = false;
-    state.fix = pickDefaultFix(points);
-  }
-
-  function loadRouteFromSelection(state) {
-    state.route = buildRouteForSelection(state);
-    resetWorkLegs(state);
-    if (state.route) {
-      state.message = 'ROUTE LOADED · ' + state.route.points.length + ' LEGS';
-      state.messageKind = 'ok';
-    } else if (state.selected.runway && state.selected.variant && state.selected.transition) {
-      state.message = 'ROUTE DATA UNAVAILABLE';
-      state.messageKind = 'error';
-    } else {
-      state.message = 'SELECT RUNWAY / PROCEDURE / TRANSITION';
-      state.messageKind = 'info';
-    }
-  }
-
-  function activeProcedure(state) {
-    if (state.mode === 'monitor') return state.procedure || null;
-    return state.route && state.route.procedure ? state.route.procedure : null;
-  }
-
-  function isWeightValid(state) {
-    const n = Number(state.weightText);
-    return String(state.weightText).trim() !== '' && Number.isFinite(n) && n >= WEIGHT_MIN && n <= WEIGHT_MAX;
-  }
-
-  function calcVrefFor(state, weightKg, flaps) {
-    const fl = Number(flaps);
-    const kg = Number(weightKg);
-    if (!Number.isFinite(kg) || (fl !== 30 && fl !== 40)) return null;
-    if (typeof state.opts.vref === 'function') {
-      try {
-        const v = Number(state.opts.vref(kg, fl));
-        return Number.isFinite(v) ? v : null;
-      } catch (err) { return null; }
-    }
-    return fl === 40 ? 141 : 146;
+    const base = Number(flaps) === 40 ? 141 : 146;
+    const w = Math.min(WEIGHT_MAX, Math.max(WEIGHT_MIN, Number(weightKg) || DEFAULT_WEIGHT));
+    return Math.round(base * Math.sqrt(w / DEFAULT_WEIGHT));
   }
 
   function currentVref(state) {
-    if (!isWeightValid(state)) return null;
-    return calcVrefFor(state, Number(state.weightText), state.flaps);
+    return vrefValue(state.weightKg, state.flaps);
   }
 
-  function routeFixNames(state) {
-    const source = state.mode === 'monitor'
-      ? (state.procedure && Array.isArray(state.procedure.routePoints) ? state.procedure.routePoints : [])
-      : state.workLegs.filter((e) => e.type === 'leg').map((e) => e.leg);
-    const names = [];
-    source.forEach((leg) => {
-      if (!leg || !leg.name || leg.runway || leg.vector) return;
-      const name = String(leg.name);
-      if (!names.includes(name)) names.push(name);
-    });
-    if (!names.length) {
-      source.forEach((leg) => {
-        if (!leg || !leg.name || leg.runway) return;
-        const name = String(leg.name);
-        if (!names.includes(name)) names.push(name);
-      });
+  function notifyReference(state) {
+    if (typeof state.onReference !== 'function') return;
+    const weightKg = Number(state.weightKg);
+    const flaps = Number(state.flaps);
+    const vref = vrefValue(weightKg, flaps);
+    try {
+      state.onReference({ weightKg: weightKg, flaps: flaps, vref: vref });
+    } catch (err) {
+      if (global.console && typeof global.console.error === 'function') {
+        global.console.error('ArrivalCDU onReference error:', err);
+      }
     }
-    return names;
   }
 
-  function rnpLimit(procedure) {
-    if (!procedure) return 0;
-    if (isNum(procedure.rnpNm) && Number(procedure.rnpNm) > 0) return Number(procedure.rnpNm);
-    if (procedure.isRnp || procedure.rnp || procedure.hasGs === false && procedure.variant === 'RNP') return 0.3;
-    return 0;
-  }
-
-  function routeMatchesAssignment(state) {
-    if (state.mode !== 'mount' || !state.route) return false;
-    if (!selectionMatches(state.assignment, state.selected)) return false;
-    if (state.workLegs.some((entry) => entry.type !== 'leg')) return false;
-    const legs = state.workLegs.map((entry) => entry.leg);
-    if (!legs.length) return false;
-    const expected = state.assignment && Array.isArray(state.assignment.routePoints)
-      ? state.assignment.routePoints
-      : state.route.points;
-    if (!Array.isArray(expected) || expected.length !== legs.length) return false;
-    for (let i = 0; i < expected.length; i++) {
-      if (legSig(legs[i]) !== legSig(expected[i])) return false;
-    }
-    return true;
-  }
-
-  function readiness(state) {
-    const fail = (text) => ({ ok: false, text: text });
-    if (state.mode !== 'mount') return fail('READ ONLY');
-    const s = state.selected;
-    if (!s.runway || !s.variant || !s.transition) return fail('SELECT RUNWAY / PROCEDURE / TRANSITION');
-    if (!selectionMatches(state.assignment, s)) return fail('ROUTE DOES NOT MATCH ASSIGNMENT');
-    if (!state.route) return fail('NO ROUTE LOADED');
-    if (state.workLegs.some((entry) => entry.type !== 'leg')) return fail('RESOLVE DISCONTINUITY BEFORE EXEC');
-    if (!routeMatchesAssignment(state)) return fail('ROUTE MODIFIED · DOES NOT MATCH ASSIGNMENT');
-    if (!isWeightValid(state)) return fail('WEIGHT OUT OF RANGE 55000-75000 KG');
-    if (FLAP_VALUES.indexOf(Number(state.flaps)) < 0) return fail('SELECT FLAPS 30 OR 40');
-    if (AUTOBRAKE_VALUES.indexOf(String(state.autobrake)) < 0) return fail('SELECT AUTOBRAKE 1 / 2 / 3 / MAX');
-    if (!state.fix) return fail('SELECT FIX REFERENCE');
-    if (!state.reviewRef) return fail('CONFIRM APPROACH REF');
-    if (!state.reviewLegs) return fail('REVIEW LEGS');
-    if (!state.reviewMinima) return fail('REVIEW MINIMA');
-    if (!state.reviewMissed) return fail('REVIEW MISSED APPROACH');
-    if (!state.reviewHold) return fail('REVIEW HOLD EHOJI');
-    if (state.executed) return fail('ROUTE ALREADY EXECUTED');
-    if (typeof state.opts.onExecute !== 'function') return fail('NO EXEC HANDLER');
-    return { ok: true, text: 'READY FOR EXEC' };
-  }
-
-  function resetConfirmations(state) {
-    state.reviewLegs = false;
-    state.reviewMinima = false;
-    state.reviewMissed = false;
-    state.reviewHold = false;
-  }
-
-  function formatWp(wp, procedure) {
+  function formatWp(state) {
+    const f = state.flight || {};
+    const wp = f.wp;
     if (wp == null || wp === '') return '---';
-    if (typeof wp === 'object') return dash(wp.name || wp.id || wp.fix);
+    if (typeof wp === 'object') return String(wp.name || wp.id || '---').slice(0, 12);
     if (typeof wp === 'number' && Number.isFinite(wp)) {
-      const pts = procedure && Array.isArray(procedure.routePoints) ? procedure.routePoints : [];
-      if (pts[wp] && pts[wp].name) return String(pts[wp].name);
-      return 'WP' + wp;
+      const route = liveRoute(state) || activeRoute(state);
+      if (route[wp]) return pointName(route[wp]).slice(0, 12);
+      return ('WP' + wp).slice(0, 12);
     }
-    return String(wp);
+    return String(wp).slice(0, 12);
   }
 
   function formatDist(value) {
@@ -389,922 +467,822 @@
     return isNum(value) ? Number(value).toFixed(2) + ' NM' : '---';
   }
 
-  function liveText(state, key) {
-    if (state.mode === 'monitor') {
-      const f = state.flight || {};
-      switch (key) {
-        case 'wp': return formatWp(f.wp, state.procedure);
-        case 'dist': return formatDist(f.dist);
-        case 'alt': return formatAlt(f.alt);
-        case 'ias': return formatIas(f.ias);
-        case 'anp': return formatAnp(f.anp);
-        case 'fix': return f.fix != null && f.fix !== '' ? String(f.fix) : (state.fix || '---');
-        case 'weightKg': return isNum(f.weightKg) ? Math.round(Number(f.weightKg)) + ' KG' : '---';
-        case 'flaps': return f.flaps != null && f.flaps !== '' ? String(f.flaps) : '---';
-        case 'vref': {
-          if (isNum(f.vref)) return formatVref(Number(f.vref));
-          const v = isNum(f.weightKg) && f.flaps != null
-            ? calcVrefFor(state, Number(f.weightKg), f.flaps)
-            : null;
-          return v == null ? '---' : formatVref(v);
-        }
-        case 'autobrake': return f.autobrake != null && f.autobrake !== '' ? String(f.autobrake) : '---';
-        default: return '---';
-      }
-    }
-    switch (key) {
-      case 'weightKg': return isWeightValid(state) ? Math.round(Number(state.weightText)) + ' KG' : 'INVALID';
-      case 'vref': {
-        const v = currentVref(state);
-        return v == null ? '---' : formatVref(v);
-      }
-      case 'flaps': return String(state.flaps);
-      case 'autobrake': return String(state.autobrake);
-      case 'fix': return state.fix || '---';
-      default: return '---';
-    }
-  }
-
-  function courseText(course) {
-    return isNum(course) ? String(Math.round(Number(course)) % 360).padStart(3, '0') + '°' : '---';
-  }
-
-  function constraintText(leg) {
-    if (!leg) return '—';
-    if (leg.alt) return String(leg.alt);
+  function formatLegAlt(leg) {
+    if (!leg || typeof leg !== 'object') return '---';
     if (leg.chartAltFt != null && isNum(leg.chartAltFt)) {
-      const e = api();
-      if (e && typeof e.formatAltRestriction === 'function') {
-        try {
-          const out = e.formatAltRestriction(leg.chartAltFt, leg.chartAltRule || 'min');
-          if (out) return String(out);
-        } catch (err) { /* fall through */ }
+      const ft = Number(leg.chartAltFt);
+      let val;
+      if (ft >= 10000) val = 'FL' + String(Math.round(ft / 100)).padStart(3, '0');
+      else val = String(Math.round(ft)) + 'FT';
+      const sym = leg.chartAltRule === 'max' ? '≤' : (leg.chartAltRule === 'min' ? '≥' : '=');
+      return (sym + val).slice(0, 12);
+    }
+    const planned = leg.planAltFt != null && isNum(leg.planAltFt) ? leg.planAltFt : leg.altFt;
+    if (planned != null && isNum(planned)) {
+      const ft = Number(planned);
+      if (ft >= 10000) return ('FL' + String(Math.round(ft / 100)).padStart(3, '0')).slice(0, 12);
+      return (String(Math.round(ft)) + 'FT').slice(0, 12);
+    }
+    return '---';
+  }
+
+  function fitCell(value) {
+    return String(value == null ? '' : value).slice(0, 12);
+  }
+
+  function fitTitle(value) {
+    return String(value == null ? '' : value).slice(0, 24);
+  }
+
+  function blankCell() {
+    return { lbl: '', data: '', marker: '', markerPos: 'data', tone: '', lsk: null };
+  }
+
+  function createState(element, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const assignment = opts.assignment || null;
+    const info = assignmentInfo(assignment);
+    const expectedStar = opts.star ? up(opts.star) : '';
+    const state = {
+      element: element,
+      opts: opts,
+      assignment: assignment,
+      expectedStar: expectedStar,
+      getFlight: typeof opts.getFlight === 'function' ? opts.getFlight : null,
+      onExecute: typeof opts.onExecute === 'function' ? opts.onExecute : null,
+      onReference: typeof opts.onReference === 'function' ? opts.onReference : null,
+      root: null,
+      timer: null,
+      destroyed: false,
+      page: 'legs',
+      arrPage: 0,
+      transPage: 0,
+      legsPage: 0,
+      scratch: '',
+      scratchError: false,
+      weightKg: DEFAULT_WEIGHT,
+      flaps: 30,
+      weightTouched: false,
+      flapsTouched: false,
+      flight: {},
+      flightSig: '',
+      userDirty: false,
+      activeStar: null,
+      activeVariant: null,
+      activeTransition: null,
+      selStar: null,
+      selVariant: null,
+      selTransition: null,
+      internalRoute: null,
+      preExecuteLiveSig: '',
+      fix: HOLD_FIX,
+      lskActions: {}
+    };
+    return state;
+  }
+
+  function syncFlight(state) {
+    const f = readFlight(state);
+    state.flight = f;
+    if (!state.weightTouched) {
+      const w = Number(f.weightKg);
+      if (Number.isFinite(w) && w >= WEIGHT_MIN && w <= WEIGHT_MAX) state.weightKg = Math.round(w);
+    }
+    if (!state.flapsTouched) {
+      const fl = Number(f.flaps);
+      if (LANDING_FLAPS.indexOf(fl) >= 0) state.flaps = fl;
+    }
+
+    if (f.starActive || f.executed) {
+      if (state.expectedStar) state.activeStar = state.expectedStar;
+      else if (!state.activeStar && state.selStar) state.activeStar = state.selStar;
+    }
+    if (f.executed) {
+      const info = assignmentInfo(state.assignment);
+      if (info.variant && info.transition) {
+        state.activeVariant = info.variant;
+        state.activeTransition = info.transition;
       }
-      const sym = leg.chartAltRule === 'max' ? '≤' : leg.chartAltRule === 'at' ? '=' : '≥';
-      const alt = Number(leg.chartAltFt);
-      return sym + ' ' + (alt >= 6000 ? 'FL' + String(Math.round(alt / 100)).padStart(3, '0') : Math.round(alt) + ' ft');
+      if (state.expectedStar) state.activeStar = state.expectedStar;
     }
-    return '—';
-  }
 
-  function roleOf(leg, index) {
-    if (!leg) return '';
-    if (leg.runway) return 'RWY';
-    if (leg.vector) return 'VECTORS';
-    if (leg.step) return 'STEP';
-    if (leg.faf) return 'FAF';
-    if (index === 0) return 'IF';
-    return '';
-  }
-
-  function optionsHtml(options, selected, placeholder) {
-    let html = '';
-    if (placeholder != null) {
-      html += '<option value=""' + (selected === '' || selected == null ? ' selected' : '') + '>' + esc(placeholder) + '</option>';
+    if (!state.userDirty) {
+      state.selStar = state.activeStar || null;
+      state.selVariant = state.activeVariant || null;
+      state.selTransition = state.activeTransition || null;
     }
-    options.forEach((opt) => {
-      const value = String(opt.value);
-      const label = opt.label != null ? opt.label : value;
-      html += '<option value="' + esc(value) + '"' + (String(selected) === value ? ' selected' : '') + '>' + esc(label) + '</option>';
+    const sig = JSON.stringify({
+      wp: f.wp,
+      dist: f.dist,
+      alt: f.alt,
+      ias: f.ias,
+      anp: f.anp,
+      weightKg: f.weightKg,
+      flaps: f.flaps,
+      vref: f.vref,
+      routePoints: Array.isArray(f.routePoints) ? f.routePoints.map(pointName) : null,
+      starActive: !!f.starActive,
+      executed: !!f.executed
     });
+    const changed = sig !== state.flightSig;
+    state.flightSig = sig;
+    return changed;
+  }
+
+  function openPage(state, page) {
+    state.page = page;
+    if (page === 'legs') state.legsPage = 0;
+    if (page === 'dep-arr') state.arrPage = 0;
+    if (page === 'trans') state.transPage = 0;
+  }
+
+  function handleLsk(state, id) {
+    if (state.destroyed) return;
+    const fn = state.lskActions && state.lskActions[id];
+    if (typeof fn !== 'function') return;
+    fn();
+    render(state);
+  }
+
+  function appendScratch(state, text) {
+    if (state.scratchError) {
+      state.scratch = '';
+      state.scratchError = false;
+    }
+    if (state.scratch.length >= MAX_SCRATCH) return;
+    state.scratch = (state.scratch + text).slice(0, MAX_SCRATCH);
+  }
+
+  function clearScratch(state) {
+    state.scratch = '';
+    state.scratchError = false;
+  }
+
+  function setScratchError(state, message) {
+    state.scratch = String(message || '').slice(0, MAX_SCRATCH);
+    state.scratchError = true;
+  }
+
+  function nextPage(state) {
+    if (state.page === 'arrivals') {
+      const variants = variantList(state);
+      const both = !!(state.selVariant && (state.selStar || !state.expectedStar));
+      const pageCount = Math.max(1, Math.ceil(Math.max(starList(state).length, variants.length) / ARR_PAGE_SIZE));
+      if (both && transitionsFor(state, state.selVariant).length) {
+        state.page = 'trans';
+        state.transPage = 0;
+      } else if (state.arrPage < pageCount - 1) {
+        state.arrPage += 1;
+      }
+      return;
+    }
+    if (state.page === 'trans') {
+      const choices = transitionsFor(state, state.selVariant);
+      const pages = Math.max(1, Math.ceil(choices.length / TRANS_PAGE_SIZE));
+      if (state.transPage < pages - 1) state.transPage += 1;
+      return;
+    }
+    if (state.page === 'legs') {
+      const pending = isPending(state);
+      const route = pending ? pendingRoute(state) : activeRoute(state);
+      const size = pending ? LEGS_MOD_PAGE_SIZE : LEGS_PAGE_SIZE;
+      const pages = Math.max(1, Math.ceil(route.length / size));
+      if (state.legsPage < pages - 1) state.legsPage += 1;
+    }
+  }
+
+  function prevPage(state) {
+    if (state.page === 'arrivals') {
+      if (state.arrPage > 0) state.arrPage -= 1;
+      return;
+    }
+    if (state.page === 'trans') {
+      if (state.transPage > 0) state.transPage -= 1;
+      else state.page = 'arrivals';
+      return;
+    }
+    if (state.page === 'legs') {
+      if (state.legsPage > 0) state.legsPage -= 1;
+    }
+  }
+
+  function erasePending(state) {
+    state.selStar = state.activeStar || null;
+    state.selVariant = state.activeVariant || null;
+    state.selTransition = state.activeTransition || null;
+    state.userDirty = false;
+    clearScratch(state);
+    state.legsPage = 0;
+  }
+
+  function executeSelection(state) {
+    const selectedStar = state.selStar ? up(state.selStar) : '';
+    const variant = state.selVariant ? up(state.selVariant) : '';
+    const transition = state.selTransition ? up(state.selTransition) : '';
+    const hasApproachChoice = !!(variant || transition);
+    const info = assignmentInfo(state.assignment);
+
+    if (!selectedStar) {
+      setScratchError(state, 'ROUTE MISMATCH');
+      return;
+    }
+    if (state.expectedStar && selectedStar !== state.expectedStar) {
+      setScratchError(state, 'ROUTE MISMATCH');
+      return;
+    }
+
+    let procedure = null;
+    if (hasApproachChoice) {
+      if (!variant || !transition) {
+        setScratchError(state, 'ROUTE MISMATCH');
+        return;
+      }
+      if (!state.assignment) {
+        setScratchError(state, 'ROUTE MISMATCH');
+        return;
+      }
+      if (!sameVariant(variant, info.variant) || transition !== up(info.transition)) {
+        setScratchError(state, 'ROUTE MISMATCH');
+        return;
+      }
+      procedure = state.assignment;
+    }
+
+    const pending = isPending(state);
+    const alreadyActive = !!(state.activeStar || state.activeVariant);
+    if (!pending && alreadyActive && !state.userDirty) return;
+
+    state.preExecuteLiveSig = routeSig(liveRoute(state) || []);
+    state.internalRoute = joinRoute(selectedStar, variant || null, transition || null, state);
+    state.activeStar = selectedStar;
+    state.activeVariant = variant || null;
+    state.activeTransition = transition || null;
+    state.selStar = selectedStar;
+    state.selVariant = variant || null;
+    state.selTransition = transition || null;
+    state.userDirty = false;
+    clearScratch(state);
+
+    if (state.onExecute) {
+      try {
+        state.onExecute({ star: selectedStar, procedure: procedure });
+      } catch (err) {
+        if (global.console && typeof global.console.error === 'function') {
+          global.console.error('ArrivalCDU onExecute error:', err);
+        }
+      }
+    }
+    syncFlight(state);
+  }
+
+  function commitWeight(state) {
+    if (state.scratchError) return;
+    if (!state.scratch) {
+      state.scratch = String(state.weightKg);
+      return;
+    }
+    const raw = state.scratch.replace(/\s+/g, '');
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < WEIGHT_MIN || n > WEIGHT_MAX) {
+      setScratchError(state, 'WEIGHT 55-75 T');
+      return;
+    }
+    state.weightKg = Math.round(n);
+    state.weightTouched = true;
+    clearScratch(state);
+    notifyReference(state);
+  }
+
+  function commitFlaps(state) {
+    if (state.scratchError) return;
+    if (!state.scratch) {
+      state.scratch = String(state.flaps);
+      return;
+    }
+    const match = state.scratch.trim().match(/^F?(\d{1,2})$/i);
+    const n = match ? Number(match[1]) : NaN;
+    if (LANDING_FLAPS.indexOf(n) < 0) {
+      setScratchError(state, 'FLAPS 30/40');
+      return;
+    }
+    state.flaps = n;
+    state.flapsTouched = true;
+    clearScratch(state);
+    notifyReference(state);
+  }
+
+  function commitFix(state) {
+    if (state.scratchError) return;
+    const value = up(state.scratch);
+    if (!value) {
+      state.scratch = state.fix;
+      return;
+    }
+    if (!/^[A-Z0-9]{2,6}$/.test(value)) {
+      setScratchError(state, 'INVALID FIX');
+      return;
+    }
+    state.fix = value;
+    clearScratch(state);
+  }
+
+  function handleKey(state, key) {
+    if (state.destroyed) return;
+    const k = String(key == null ? '' : key);
+    if (k === 'INIT REF') { openPage(state, 'init-ref'); render(state); return; }
+    if (k === 'RTE') { openPage(state, 'rte'); render(state); return; }
+    if (k === 'DEP ARR') { openPage(state, 'dep-arr'); render(state); return; }
+    if (k === 'LEGS') { openPage(state, 'legs'); render(state); return; }
+    if (k === 'PROG') { openPage(state, 'prog'); render(state); return; }
+    if (k === 'FIX') { openPage(state, 'fix'); render(state); return; }
+    if (k === 'HOLD') { openPage(state, 'hold'); render(state); return; }
+    if (k === 'PREV') { prevPage(state); render(state); return; }
+    if (k === 'NEXT') { nextPage(state); render(state); return; }
+    if (k === 'EXEC') { executeSelection(state); render(state); return; }
+    if (k === 'CLR') { clearScratch(state); render(state); return; }
+    if (k === 'DEL') {
+      if (state.scratchError) {
+        clearScratch(state);
+      } else if (state.scratch.length) {
+        state.scratch = state.scratch.slice(0, -1);
+      }
+      render(state);
+      return;
+    }
+    if (k === 'SP') { appendScratch(state, ' '); render(state); return; }
+    if (k === '+/-') {
+      if (state.scratchError) { clearScratch(state); }
+      else if (state.scratch.charAt(0) === '-') state.scratch = state.scratch.slice(1);
+      else appendScratch(state, '-');
+      render(state);
+      return;
+    }
+    if (k.length === 1 && /[A-Z0-9./-]/.test(k)) {
+      appendScratch(state, k);
+      render(state);
+    }
+  }
+
+  function makeCell(lskId, lbl, data, opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const cell = {
+      lbl: fitCell(lbl),
+      data: fitCell(data),
+      marker: o.marker ? String(o.marker) : '',
+      markerPos: o.markerPos || 'data',
+      tone: o.tone || '',
+      lsk: null
+    };
+    if (cell.marker && cell.markerPos !== 'label' && (cell.data.length + cell.marker.length) > 12) {
+      if ((cell.lbl.length + cell.marker.length) <= 12) cell.markerPos = 'label';
+      else cell.lbl = cell.lbl.slice(0, Math.max(0, 12 - cell.marker.length));
+    }
+    if (cell.marker && cell.markerPos === 'label' && (cell.lbl.length + cell.marker.length) > 12) {
+      cell.lbl = cell.lbl.slice(0, Math.max(0, 12 - cell.marker.length));
+    }
+    if (typeof o.action === 'function') {
+      cell.lsk = lskId;
+      state_action[ lskId ] = o.action;
+    }
+    return cell;
+  }
+
+  // Kept module-level and reset per screen build; avoids closure allocation on every cell.
+  let state_action = {};
+
+  function addRow(state, rows, item) {
+    rows.push(item);
+  }
+
+  function buildView(state) {
+    state_action = {};
+    const rows = [
+      { left: blankCell(), right: blankCell() },
+      { left: blankCell(), right: blankCell() },
+      { left: blankCell(), right: blankCell() },
+      { left: blankCell(), right: blankCell() },
+      { left: blankCell(), right: blankCell() },
+      { left: blankCell(), right: blankCell() }
+    ];
+    let title = 'CDU';
+    let pageLabel = '';
+    const info = assignmentInfo(state.assignment);
+    const pending = isPending(state);
+    const currentStar = state.selStar || state.activeStar || '';
+    const currentVariant = state.selVariant || state.activeVariant || '';
+    const currentTransition = state.selTransition || state.activeTransition || '';
+
+    function put(rowNumber, side, lskId, lbl, data, opts) {
+      const target = rows[rowNumber - 1];
+      if (!target) return;
+      target[side] = makeCell(lskId, lbl, data, opts);
+    }
+
+    if (state.page === 'dep-arr') {
+      title = 'DEP ARR';
+      put(1, 'left', '1L', 'DEPART', 'EHEH DEP>', {
+        tone: 'dim',
+        action: function () { setScratchError(state, 'DEP NOT USED'); }
+      });
+      put(1, 'right', '1R', 'ROUTE', pending ? 'MOD' : (activeRoute(state).length ? 'ACTIVE' : '---'), { tone: pending ? 'amber' : '' });
+      put(2, 'left', '2L', 'STAR', currentStar || '---', { marker: currentStar ? markerFor(state.selStar, state.activeStar, starPending(state), currentStar) : '' });
+      put(2, 'right', '2R', 'ARRIVALS', 'EHEH ARR>', {
+        tone: 'prompt',
+        action: function () { openPage(state, 'arrivals'); state.arrPage = 0; }
+      });
+      put(3, 'left', '3L', 'APCH', currentVariant ? variantSummary(currentVariant) : '---', {
+        marker: currentVariant ? markerFor(state.selVariant, state.activeVariant, approachPending(state), currentVariant) : ''
+      });
+      put(3, 'right', '3R', 'STATUS', pending ? 'MOD' : (state.activeStar || state.activeVariant ? 'ACT' : 'READY'), { tone: pending ? 'amber' : '' });
+      put(4, 'left', '4L', 'TRANS', currentTransition || '---', { tone: currentTransition ? '' : 'dim' });
+      put(4, 'right', '4R', 'RWY', info.runway || '---');
+      put(5, 'left', '5L', 'ROUTE', activeRoute(state).length + ' LEGS');
+      put(5, 'right', '5R', 'NEXT WP', pointName(activeRoute(state)[0]) || '---', { tone: 'dim' });
+      put(6, 'left', '6L', 'LEGS', 'LEGS>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
+      put(6, 'right', '6R', 'INIT', 'REF>', { tone: 'prompt', action: function () { openPage(state, 'init-ref'); } });
+    } else if (state.page === 'arrivals') {
+      const variants = variantList(state);
+      const stars = starList(state);
+      const count = Math.max(1, Math.ceil(Math.max(stars.length, variants.length) / ARR_PAGE_SIZE));
+      if (state.arrPage < 0) state.arrPage = 0;
+      if (state.arrPage > count - 1) state.arrPage = count - 1;
+      title = pending ? 'MOD ARR EHEH' : 'ARR EHEH';
+      pageLabel = count > 1 ? (state.arrPage + 1) + '/' + count : '';
+      put(1, 'left', '1L', 'STARS', '', { tone: 'dim' });
+      put(1, 'right', '1R', 'APPROACHES', '', { tone: 'dim' });
+      for (let row = 2; row <= 6; row++) {
+        const idx = state.arrPage * ARR_PAGE_SIZE + (row - 2);
+        if (idx < stars.length) {
+          const star = stars[idx];
+          put(row, 'left', row + 'L', 'STAR', star.id, {
+            marker: markerFor(state.selStar, state.activeStar, starPending(state), star.id),
+            action: (function (id) {
+              return function () {
+                state.selStar = id;
+                state.userDirty = true;
+                if (state.scratchError) clearScratch(state);
+                if (state.selVariant && transitionsFor(state, state.selVariant).length) {
+                  state.page = 'trans';
+                  state.transPage = 0;
+                }
+              };
+            })(star.id)
+          });
+        }
+        if (idx < variants.length) {
+          const v = variants[idx];
+          const disp = variantDisplay(v.id);
+          const marker = markerFor(state.selVariant, state.activeVariant, approachPending(state), v.id);
+          put(row, 'right', row + 'R', disp.lbl, disp.data, {
+            marker: marker,
+            markerPos: 'data',
+            action: (function (id) {
+              return function () {
+                if (up(state.selVariant) !== up(id)) {
+                  state.selVariant = id;
+                  state.selTransition = null;
+                }
+                state.userDirty = true;
+                if (state.scratchError) clearScratch(state);
+                if (state.selStar && transitionsFor(state, state.selVariant).length) {
+                  state.page = 'trans';
+                  state.transPage = 0;
+                }
+              };
+            })(v.id)
+          });
+          // Long RNP labels keep their marker with the label line.
+          if (marker && (disp.data.length + marker.length) > 12) {
+            rows[row - 1].right.markerPos = 'label';
+          }
+        }
+      }
+    } else if (state.page === 'trans') {
+      title = 'TRANS';
+      const choices = transitionsFor(state, state.selVariant);
+      const pages = Math.max(1, Math.ceil(choices.length / TRANS_PAGE_SIZE));
+      if (state.transPage < 0) state.transPage = 0;
+      if (state.transPage > pages - 1) state.transPage = pages - 1;
+      pageLabel = pages > 1 ? (state.transPage + 1) + '/' + pages : '';
+      const starLbl = 'STAR';
+      const apchLbl = 'APCH';
+      put(1, 'left', '1L', starLbl, currentStar || '---', {
+        marker: currentStar ? markerFor(state.selStar, state.activeStar, starPending(state), currentStar) : '',
+        markerPos: 'data'
+      });
+      put(1, 'right', '1R', apchLbl, currentVariant ? variantSummary(currentVariant) : '---', {
+        marker: currentVariant ? markerFor(state.selVariant, state.activeVariant, approachPending(state), currentVariant) : '',
+        markerPos: 'data'
+      });
+      if (currentStar && (currentStar.length + 5) > 12) rows[0].left.markerPos = 'label';
+      if (currentVariant && (variantSummary(currentVariant).length + 5) > 12) rows[0].right.markerPos = 'label';
+      for (let row = 2; row <= 5; row++) {
+        const idx = state.transPage * TRANS_PAGE_SIZE + (row - 2);
+        const t = choices[idx];
+        if (!t) continue;
+        put(row, 'right', row + 'R', 'TRANS', t.id, {
+          marker: markerFor(state.selTransition, state.activeTransition, approachPending(state), t.id),
+          action: (function (id) {
+            return function () {
+              state.selTransition = id;
+              state.userDirty = true;
+              if (state.scratchError) clearScratch(state);
+            };
+          })(t.id)
+        });
+      }
+      put(6, 'left', '6L', 'BACK', '<ARR', {
+        tone: 'prompt',
+        action: function () { state.page = 'arrivals'; }
+      });
+      put(6, 'right', '6R', 'STATUS', pending ? 'MOD' : (state.activeTransition ? 'ACT' : 'READY'), { tone: pending ? 'amber' : '' });
+    } else if (state.page === 'legs') {
+      const route = pending ? pendingRoute(state) : activeRoute(state);
+      const size = pending ? LEGS_MOD_PAGE_SIZE : LEGS_PAGE_SIZE;
+      const pages = Math.max(1, Math.ceil(route.length / size));
+      if (state.legsPage < 0) state.legsPage = 0;
+      if (state.legsPage > pages - 1) state.legsPage = pages - 1;
+      title = pending ? 'MOD RTE 1 LEGS' : 'ACT RTE 1 LEGS';
+      pageLabel = pages > 1 ? (state.legsPage + 1) + '/' + pages : '';
+      for (let row = 1; row <= 6; row++) {
+        if (pending && row === 6) {
+          put(6, 'left', '6L', 'MOD', 'ERASE', {
+            tone: 'amber',
+            action: function () { erasePending(state); }
+          });
+          put(6, 'right', '6R', 'STATUS', 'MOD', { tone: 'amber' });
+          continue;
+        }
+        const idx = state.legsPage * size + (row - 1);
+        const leg = route[idx];
+        if (!leg) continue;
+        const name = pointName(leg).slice(0, 12) || '---';
+        put(row, 'left', row + 'L', 'FIX', name, {
+          action: (function (fixName) {
+            return function () {
+              state.scratch = fixName.slice(0, MAX_SCRATCH);
+              state.scratchError = false;
+            };
+          })(name)
+        });
+        put(row, 'right', row + 'R', 'ALT', formatLegAlt(leg));
+      }
+    } else if (state.page === 'rte') {
+      const route = pending ? pendingRoute(state) : activeRoute(state);
+      title = pending ? 'MOD RTE 1' : 'ACT RTE 1';
+      put(1, 'left', '1L', 'ORIG', '---');
+      put(1, 'right', '1R', 'DEST', 'EHEH');
+      put(2, 'left', '2L', 'STAR', currentStar || '---', {
+        marker: currentStar ? markerFor(state.selStar, state.activeStar, starPending(state), currentStar) : ''
+      });
+      put(2, 'right', '2R', 'APCH', currentVariant ? variantSummary(currentVariant) : '---', {
+        marker: currentVariant ? markerFor(state.selVariant, state.activeVariant, approachPending(state), currentVariant) : ''
+      });
+      put(3, 'left', '3L', 'TRANS', currentTransition || '---', {
+        marker: currentTransition ? markerFor(state.selTransition, state.activeTransition, approachPending(state), currentTransition) : ''
+      });
+      put(3, 'right', '3R', 'RWY', info.runway || '---');
+      put(4, 'left', '4L', 'FROM', route.length ? pointName(route[0]).slice(0, 12) : '---');
+      put(4, 'right', '4R', 'TO', route.length ? pointName(route[route.length - 1]).slice(0, 12) : '---');
+      put(5, 'left', '5L', 'NEXT', route.length > 1 ? pointName(route[1]).slice(0, 12) : '---', { tone: 'dim' });
+      put(5, 'right', '5R', 'LEGS', route.length + ' LEGS>', {
+        tone: 'prompt',
+        action: function () { openPage(state, 'legs'); }
+      });
+      put(6, 'left', '6L', 'DEP', 'ARR>', { tone: 'prompt', action: function () { openPage(state, 'dep-arr'); } });
+      put(6, 'right', '6R', 'STATUS', pending ? 'MOD' : (route.length ? 'ACT' : 'READY'), { tone: pending ? 'amber' : '' });
+    } else if (state.page === 'prog') {
+      title = 'PROG';
+      const f = state.flight || {};
+      const route = liveRoute(state) || activeRoute(state);
+      const rnp = info.routePoints.length && state.assignment && state.assignment.isRnp ? '0.30 NM' : '---';
+      put(1, 'left', '1L', 'ACT WP', formatWp(state));
+      put(1, 'right', '1R', 'DIST', formatDist(f.dist));
+      put(2, 'left', '2L', 'ALT', formatAlt(f.alt));
+      put(2, 'right', '2R', 'IAS', formatIas(f.ias));
+      put(3, 'left', '3L', 'ANP', formatAnp(f.anp), { tone: state.assignment && state.assignment.isRnp && isNum(f.anp) && Number(f.anp) > 0.3 ? 'amber' : '' });
+      put(3, 'right', '3R', 'RNP', rnp);
+      put(4, 'left', '4L', 'STAR', currentStar || '---');
+      put(4, 'right', '4R', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
+      put(5, 'left', '5L', 'TRANS', currentTransition || '---');
+      put(5, 'right', '5R', 'LEGS', route.length + ' LEGS');
+      put(6, 'left', '6L', 'STATUS', pending ? 'MOD' : (state.activeStar || state.activeVariant || (state.flight && (state.flight.starActive || state.flight.executed)) ? 'ACTIVE' : 'STANDBY'), { tone: pending ? 'amber' : '' });
+      put(6, 'right', '6R', 'VREF', currentVref(state) + ' KT');
+    } else if (state.page === 'fix') {
+      title = 'FIX';
+      const route = liveRoute(state) || activeRoute(state);
+      const found = route.find((leg) => up(pointName(leg)) === up(state.fix));
+      const radial = found && isNum(found.courseMag) ? String(Math.round(Number(found.courseMag))).padStart(3, '0') + '°' : '---';
+      const dist = found && isNum(found.distNm) ? Number(found.distNm).toFixed(1) + ' NM' : '---';
+      const alt = found ? formatLegAlt(found) : (state.fix === HOLD_FIX ? '≥3000FT' : '---');
+      put(1, 'left', '1L', 'FIX', state.fix || '---', {
+        action: function () { commitFix(state); }
+      });
+      put(1, 'right', '1R', 'RADIAL', radial);
+      put(2, 'left', '2L', 'DIST', dist);
+      put(2, 'right', '2R', 'ALT', alt);
+      put(3, 'left', '3L', 'BRG', radial);
+      put(3, 'right', '3R', 'SPD', '---');
+      put(4, 'left', '4L', 'ABEAM', '---');
+      put(4, 'right', '4R', 'RANGE', '---');
+      put(5, 'left', '5L', 'FIX', 'TYPE ID', { tone: 'dim' });
+      put(5, 'right', '5R', 'HOLD', 'EHOJI>', { tone: 'prompt', action: function () { openPage(state, 'hold'); } });
+      put(6, 'left', '6L', 'ACTIVE', route.length ? pointName(route[0]).slice(0, 12) : '---');
+      put(6, 'right', '6R', 'NEXT', route.length > 1 ? pointName(route[1]).slice(0, 12) : '---');
+    } else if (state.page === 'hold') {
+      title = 'HOLD';
+      put(1, 'left', '1L', 'HOLD', HOLD_FIX);
+      put(1, 'right', '1R', 'INBD', '032°');
+      put(2, 'left', '2L', 'TURNS', 'LEFT');
+      put(2, 'right', '2R', 'LEG', '1.0 MIN');
+      put(3, 'left', '3L', 'ALT', '3000 FT');
+      put(3, 'right', '3R', 'SPD', '210 KT');
+      put(4, 'left', '4L', 'EXIT', '---');
+      put(4, 'right', '4R', 'STATUS', 'PUBLISHED');
+      put(5, 'left', '5L', 'FIX', 'INFO>', { tone: 'prompt', action: function () { state.fix = HOLD_FIX; openPage(state, 'fix'); } });
+      put(5, 'right', '5R', 'PROG', 'STATUS>', { tone: 'prompt', action: function () { openPage(state, 'prog'); } });
+      put(6, 'left', '6L', 'NEXT', 'HOLD', { tone: 'dim' });
+      put(6, 'right', '6R', 'LEGS', 'ROUTE>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
+    } else if (state.page === 'init-ref') {
+      title = 'INIT REF';
+      put(1, 'left', '1L', 'IDENT', '737 MAX 8');
+      put(1, 'right', '1R', 'NAV', 'STATUS>', { tone: 'prompt', action: function () { openPage(state, 'nav-status'); } });
+      put(2, 'left', '2L', 'POS', 'INIT>', { tone: 'dim' });
+      put(2, 'right', '2R', 'AIRAC', '13/2026');
+      put(3, 'left', '3L', 'PERF', 'INIT>', { tone: 'dim' });
+      put(3, 'right', '3R', 'EFFECT', '24DEC26');
+      put(4, 'left', '4L', 'TAKEOFF', 'REF>', { tone: 'dim' });
+      put(4, 'right', '4R', 'ENGINE', 'LEAP-1B');
+      put(5, 'left', '5L', 'APPROACH', 'REF>', { tone: 'prompt', action: function () { openPage(state, 'approach-ref'); } });
+      put(5, 'right', '5R', 'GR WT', state.weightKg + ' KG');
+      put(6, 'left', '6L', 'RETURN', '<RTE', { tone: 'prompt', action: function () { openPage(state, 'rte'); } });
+      put(6, 'right', '6R', 'DATA', 'VALID');
+    } else if (state.page === 'approach-ref') {
+      title = 'APPROACH REF';
+      const weight = Number(state.weightKg);
+      const flaps = Number(state.flaps);
+      const vref = currentVref(state);
+      const v30 = vrefValue(weight, 30);
+      const v40 = vrefValue(weight, 40);
+      put(1, 'left', '1L', 'GR WT', String(weight) + ' KG', {
+        action: function () { commitWeight(state); }
+      });
+      put(1, 'right', '1R', 'FLAPS', String(flaps), {
+        action: function () { commitFlaps(state); }
+      });
+      put(2, 'left', '2L', 'VREF', vref + ' KT');
+      put(2, 'right', '2R', 'VREF+5', (vref + 5) + ' KT');
+      put(3, 'left', '3L', 'VREF 30', v30 + ' KT');
+      put(3, 'right', '3R', 'VREF 40', v40 + ' KT');
+      put(4, 'left', '4L', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
+      put(4, 'right', '4R', 'RWY', info.runway || '---');
+      put(5, 'left', '5L', 'TRANS', currentTransition || '---');
+      put(5, 'right', '5R', 'STAR', currentStar || '---');
+      put(6, 'left', '6L', 'RETURN', '<INIT', { tone: 'prompt', action: function () { openPage(state, 'init-ref'); } });
+      put(6, 'right', '6R', 'NAV', 'STATUS>', { tone: 'prompt', action: function () { openPage(state, 'nav-status'); } });
+    } else if (state.page === 'nav-status') {
+      title = 'NAV STATUS';
+      const f = state.flight || {};
+      const anp = isNum(f.anp) ? Number(f.anp) : null;
+      const warn = !!(state.assignment && state.assignment.isRnp && anp != null && anp > 0.3);
+      const navLabel = state.assignment && state.assignment.hasLoc
+        ? String(state.assignment.ident || 'LOC') + ' ' + String(state.assignment.freq || '')
+        : (state.assignment && state.assignment.isRnp ? 'GNSS' : '---');
+      put(1, 'left', '1L', 'ANP', formatAnp(f.anp), { tone: warn ? 'amber' : '' });
+      put(1, 'right', '1R', 'RNP', state.assignment && state.assignment.isRnp ? '0.30 NM' : '---');
+      put(2, 'left', '2L', 'GPS', state.assignment && state.assignment.isRnp ? 'UPDATE ON' : '---');
+      put(2, 'right', '2R', 'IRS', 'ALIGNED');
+      put(3, 'left', '3L', 'NAV', navLabel.slice(0, 12));
+      put(3, 'right', '3R', 'SENSOR', state.assignment && state.assignment.isRnp ? 'GNSS' : (state.assignment && state.assignment.hasLoc ? 'ILS/LOC' : '---'));
+      put(4, 'left', '4L', 'STATUS', warn ? 'ANP > RNP' : (anp == null ? 'STANDBY' : 'NORMAL'), { tone: warn ? 'amber' : '' });
+      put(4, 'right', '4R', 'AIRCRAFT', '737 MAX 8');
+      put(5, 'left', '5L', 'STAR', currentStar || '---');
+      put(5, 'right', '5R', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
+      put(6, 'left', '6L', 'RETURN', '<INIT', { tone: 'prompt', action: function () { openPage(state, 'init-ref'); } });
+      put(6, 'right', '6R', 'DATA', 'CURRENT');
+    }
+
+    state.lskActions = state_action;
+    return { title: title, pageLabel: pageLabel, rows: rows };
+  }
+
+  function renderCell(cell, side) {
+    const c = cell || blankCell();
+    const cls = ['cdu-cell', side];
+    if (c.lsk) cls.push('is-action');
+    if (c.tone) cls.push('tone-' + c.tone);
+    const actionAttr = c.lsk ? ' data-cell-lsk="' + esc(c.lsk) + '"' : '';
+    const markClass = c.marker === '<ACT>' ? ' cdu-mark-act' : (c.marker === '<SEL>' ? ' cdu-mark-sel' : '');
+    let lblHtml = esc(c.lbl);
+    let dataHtml = esc(c.data);
+    if (c.marker) {
+      const markHtml = '<span class="cdu-mark' + markClass + '">' + esc(c.marker) + '</span>';
+      if (c.markerPos === 'label') lblHtml += markHtml;
+      else dataHtml += markHtml;
+    }
+    return '<div class="' + cls.join(' ') + '"' + actionAttr + '>' +
+      '<span class="cdu-lbl">' + lblHtml + '</span> ' +
+      '<span class="cdu-data">' + dataHtml + '</span>' +
+      '</div>';
+  }
+
+  function renderRows(rows) {
+    return rows.map((row, index) => {
+      return '<div class="cdu-row" data-row="' + (index + 1) + '">' +
+        renderCell(row.left, 'left') + ' ' +
+        renderCell(row.right, 'right') +
+        '</div>';
+    }).join('');
+  }
+
+  function renderLskColumn(side) {
+    let html = '<div class="cdu-lsk-col ' + side + '" aria-hidden="false">';
+    for (let i = 1; i <= 6; i++) {
+      const id = i + (side === 'left' ? 'L' : 'R');
+      html += '<button type="button" class="cdu-lsk cdu-lsk-' + side + '" data-lsk="' + id + '" aria-label="Line select key ' + id + '"><span></span></button>';
+    }
+    html += '</div>';
     return html;
   }
 
-  function summaryParts(state) {
-    if (state.mode === 'monitor') {
-      const p = state.procedure;
-      const s = assignmentSelection(p);
-      const procLabel = p ? (p.title || p.short || (p.variantDef && p.variantDef.label) || variantLabel(s.variant) || s.variant) : '';
-      return {
-        runway: s.runway || '---',
-        procedure: procLabel || '---',
-        transition: (p && p.transitionName) || s.transition || '---'
-      };
-    }
-    return {
-      runway: state.selected.runway || '---',
-      procedure: state.selected.variant ? (variantLabel(state.selected.variant) || state.selected.variant) : '---',
-      transition: state.route ? state.route.transName : (state.selected.transition || '---')
-    };
-  }
-
-  function renderSummary(state) {
-    const p = summaryParts(state);
-    return '' +
-      '<div class="cdu-summary">' +
-        '<span>RWY <b>' + esc(p.runway) + '</b></span>' +
-        '<span>PROC <b>' + esc(p.procedure) + '</b></span>' +
-        '<span>TRANS <b>' + esc(p.transition) + '</b></span>' +
-      '</div>' +
-      '<div class="cdu-strip">' +
-        '<span>WT <b data-live="weightKg">' + esc(liveText(state, 'weightKg')) + '</b></span>' +
-        '<span>FLAPS <b data-live="flaps">' + esc(liveText(state, 'flaps')) + '</b></span>' +
-        '<span>VREF <b data-live="vref">' + esc(liveText(state, 'vref')) + '</b></span>' +
-        '<span>AB <b data-live="autobrake">' + esc(liveText(state, 'autobrake')) + '</b></span>' +
-      '</div>';
-  }
-
-  function renderActions(state) {
-    const ready = readiness(state);
-    return '' +
-      '<div class="cdu-actions">' +
-        '<button type="button" class="cdu-btn cdu-mod' + (state.editMode ? ' active' : '') + '" data-action="mod" aria-pressed="' + (state.editMode ? 'true' : 'false') + '" title="Route modification mode">MOD</button>' +
-        '<button type="button" class="cdu-btn cdu-exec' + (ready.ok ? ' armed' : '') + '" data-action="exec" data-ready="' + (ready.ok ? 'true' : 'false') + '" title="' + esc(ready.text) + '">EXEC</button>' +
-        '<button type="button" class="cdu-btn cdu-erase" data-action="erase" title="Erase route and modification">ERASE</button>' +
-      '</div>';
-  }
-
-  function renderInitRef(state) {
-    const readOnly = state.mode === 'monitor';
-    const valid = isWeightValid(state);
-    return '' +
-      '<div class="cdu-page-title">INIT REF</div>' +
-      '<div class="cdu-form">' +
-        '<label class="cdu-field"><span>GROSS WEIGHT (KG)</span>' +
-          (readOnly
-            ? '<div class="cdu-readonly-val" data-live="weightKg">' + esc(liveText(state, 'weightKg')) + '</div>'
-            : '<input class="cdu-input" type="number" inputmode="numeric" min="' + WEIGHT_MIN + '" max="' + WEIGHT_MAX + '" step="1" data-cdu="weight" aria-label="Gross weight kg" value="' + esc(state.weightText) + '">') +
-        '</label>' +
-      '</div>' +
-      (readOnly ? '' :
-        '<div class="cdu-hint">RANGE 55000–75000 KG · DEFAULT 65752 KG</div>' +
-        '<div class="cdu-error" data-cdu="weight-error"' + (valid ? ' hidden' : '') + '>' + (valid ? '' : 'OUT OF RANGE 55000–75000 KG') + '</div>') +
-      '<div class="cdu-kv"><span>LANDING WEIGHT</span><b data-live="weightKg">' + esc(liveText(state, 'weightKg')) + '</b></div>' +
-      '<div class="cdu-kv"><span>FLAPS</span><b data-live="flaps">' + esc(liveText(state, 'flaps')) + '</b></div>' +
-      '<div class="cdu-kv"><span>VREF</span><b data-live="vref">' + esc(liveText(state, 'vref')) + '</b></div>' +
-      '<div class="cdu-kv"><span>AUTOBRAKE</span><b data-live="autobrake">' + esc(liveText(state, 'autobrake')) + '</b></div>' +
-      '<div class="cdu-hint">VREF is computed from landing weight and flaps 30 / 40.</div>';
-  }
-
-  function renderApproachRef(state) {
-    const readOnly = state.mode === 'monitor';
-    if (readOnly) {
-      return '' +
-        '<div class="cdu-page-title">APPROACH REF</div>' +
-        '<div class="cdu-kv"><span>FLAPS</span><b data-live="flaps">' + esc(liveText(state, 'flaps')) + '</b></div>' +
-        '<div class="cdu-kv"><span>VREF</span><b data-live="vref">' + esc(liveText(state, 'vref')) + '</b></div>' +
-        '<div class="cdu-kv"><span>AUTOBRAKE</span><b data-live="autobrake">' + esc(liveText(state, 'autobrake')) + '</b></div>' +
-        '<div class="cdu-kv"><span>LANDING WEIGHT</span><b data-live="weightKg">' + esc(liveText(state, 'weightKg')) + '</b></div>' +
-        '<div class="cdu-hint">READ ONLY · LIVE FLIGHT REFERENCES</div>';
-    }
-    return '' +
-      '<div class="cdu-page-title">APPROACH REF</div>' +
-      '<div class="cdu-form two">' +
-        '<label class="cdu-field"><span>FLAPS</span>' +
-          '<select class="cdu-select" data-cdu="flaps" aria-label="Landing flaps">' +
-            optionsHtml(FLAP_VALUES.map((v) => ({ value: String(v), label: String(v) })), String(state.flaps), null) +
-          '</select></label>' +
-        '<label class="cdu-field"><span>AUTOBRAKE</span>' +
-          '<select class="cdu-select" data-cdu="autobrake" aria-label="Autobrake">' +
-            optionsHtml(AUTOBRAKE_VALUES.map((v) => ({ value: v, label: v })), String(state.autobrake), null) +
-          '</select></label>' +
-      '</div>' +
-      '<div class="cdu-kv"><span>VREF</span><b data-live="vref">' + esc(liveText(state, 'vref')) + '</b></div>' +
-      '<div class="cdu-kv"><span>LANDING WEIGHT</span><b data-live="weightKg">' + esc(liveText(state, 'weightKg')) + '</b></div>' +
-      '<label class="cdu-check"><input type="checkbox" data-cdu="review-ref"' + (state.reviewRef ? ' checked' : '') + '><span>CONFIRM LANDING REFERENCES</span></label>';
-  }
-
-  function renderDepArr(state) {
-    const runways = runwayOptions();
-    const variants = variantOptions();
-    const selected = state.selected;
-    const transList = selected.runway && selected.variant ? transitionsFor(selected.runway, selected.variant) : [];
-    const transDisabled = !(selected.runway && selected.variant);
-    const transPlaceholder = transDisabled ? 'SELECT RUNWAY + PROC' : (transList.length ? 'SELECT TRANSITION' : 'NO TRANSITIONS');
-
-    let routeBox = '';
-    if (state.route) {
-      const pts = state.workLegs.filter((e) => e.type === 'leg').map((e) => e.leg);
-      const first = pts[0];
-      const last = pts[pts.length - 1];
-      routeBox = '' +
-        '<div class="cdu-route-box">' +
-          '<div class="cdu-kv"><span>TRANSITION</span><b>' + esc(state.route.transName) + '</b></div>' +
-          '<div class="cdu-kv"><span>LEGS</span><b>' + pts.length + '</b></div>' +
-          '<div class="cdu-kv"><span>ROUTE</span><b>' + esc(first ? first.name : '---') + ' &rarr; ' + esc(last ? last.name : '---') + '</b></div>' +
-        '</div>';
-    } else if (selected.runway && selected.variant && selected.transition) {
-      routeBox = '<div class="cdu-empty">ROUTE DATA UNAVAILABLE</div>';
-    } else {
-      routeBox = '<div class="cdu-empty">NO ROUTE LOADED<br>SELECT RUNWAY, PROCEDURE AND TRANSITION</div>';
-    }
-
-    return '' +
-      '<div class="cdu-page-title">DEP ARR</div>' +
-      '<div class="cdu-form">' +
-        '<label class="cdu-field"><span>RUNWAY</span>' +
-          '<select class="cdu-select" data-cdu="runway" aria-label="Runway">' +
-            optionsHtml(runways, selected.runway, 'SELECT RUNWAY') +
-          '</select></label>' +
-        '<label class="cdu-field"><span>PROCEDURE</span>' +
-          '<select class="cdu-select" data-cdu="procedure" aria-label="Approach procedure">' +
-            optionsHtml(variants, selected.variant, 'SELECT PROCEDURE') +
-          '</select></label>' +
-        '<label class="cdu-field"><span>TRANSITION</span>' +
-          '<select class="cdu-select" data-cdu="transition" aria-label="Transition"' + (transDisabled ? ' disabled' : '') + '>' +
-            optionsHtml(transList, selected.transition, transPlaceholder) +
-          '</select></label>' +
-      '</div>' +
-      routeBox +
-      '<div class="cdu-hint">Route selections are blank until chosen here. Use MOD on LEGS to edit, ERASE to clear the route.</div>';
-  }
-
-  function legRowHtml(leg, index, state, editMode) {
-    const role = roleOf(leg, index);
-    const deleteBtn = state.mode === 'mount' && editMode && !leg.runway
-      ? '<button type="button" class="cdu-mini danger" data-action="del-leg" data-index="' + index + '" aria-label="Delete ' + esc(leg.name) + '">DEL</button>'
-      : '';
-    return '' +
-      '<div class="cdu-leg' + (leg.runway ? ' is-rwy' : '') + '" role="listitem" data-fix="' + esc(leg.name) + '">' +
-        '<div class="cdu-leg-top">' +
-          '<span class="cdu-leg-name">' + esc(dash(leg.name || leg.id)) + '</span>' +
-          (role ? '<span class="cdu-role role-' + role.toLowerCase() + '">' + esc(role) + '</span>' : '') +
-          '<span class="cdu-leg-constraint" data-alt-ft="' + (leg.chartAltFt != null ? esc(leg.chartAltFt) : '') + '" data-alt-rule="' + esc(leg.chartAltRule || '') + '">' + esc(constraintText(leg)) + '</span>' +
-        '</div>' +
-        '<div class="cdu-leg-bottom">' +
-          '<span class="cdu-leg-meta">CRS ' + esc(courseText(leg.courseMag)) + ' · ' + esc(isNum(leg.distNm) ? Number(leg.distNm).toFixed(1) + ' NM' : '---') + '</span>' +
-          deleteBtn +
-        '</div>' +
-      '</div>';
-  }
-
-  function discRowHtml(entry, index, state) {
-    const removeOptions = state.removedLegs.map((removed) => ({
-      value: String(removed.uid),
-      label: dash(removed.leg.name) + (isNum(removed.leg.distNm) ? ' · ' + Number(removed.leg.distNm).toFixed(1) + ' NM' : '')
-    }));
-    const controls = state.mode === 'mount'
-      ? '<div class="cdu-disc-controls">' +
-          '<select class="cdu-select cdu-disc-select" data-cdu="disc-fix" data-index="' + index + '" aria-label="Resolve discontinuity to fix">' +
-            optionsHtml(removeOptions, entry.select || '', 'LINK FIX') +
-          '</select>' +
-          '<button type="button" class="cdu-mini go" data-action="resolve-disc" data-index="' + index + '">RESOLVE</button>' +
-          '<button type="button" class="cdu-mini danger" data-action="del-disc" data-index="' + index + '">DELETE</button>' +
-        '</div>'
-      : '';
-    return '' +
-      '<div class="cdu-leg cdu-leg-disc" role="listitem" data-cdu="discontinuity">' +
-        '<div class="cdu-disc-title">DISCONTINUITY</div>' +
-        controls +
-      '</div>';
-  }
-
-  function renderLegs(state) {
-    const readOnly = state.mode === 'monitor';
-    let entries;
-    if (readOnly) {
-      const pts = state.procedure && Array.isArray(state.procedure.routePoints) ? state.procedure.routePoints : [];
-      entries = pts.map((leg) => ({ type: 'leg', leg: leg }));
-    } else {
-      entries = state.workLegs;
-    }
-    const proc = activeProcedure(state);
-    if ((readOnly && !entries.length) || (!readOnly && !state.route)) {
-      return '<div class="cdu-page-title">LEGS</div><div class="cdu-empty">NO ACTIVE ROUTE<br>SELECT RUNWAY / PROCEDURE / TRANSITION ON DEP ARR</div>';
-    }
-    const transName = readOnly
-      ? ((proc && proc.transitionName) || assignmentSelection(proc).transition || 'ROUTE')
-      : state.route.transName;
-    const editMode = state.mode === 'mount' && state.editMode;
-    let listHtml = '';
-    entries.forEach((entry, index) => {
-      if (entry.type === 'disc') {
-        listHtml += discRowHtml(entry, index, state);
-      } else {
-        listHtml += legRowHtml(entry.leg, index, state, editMode);
+  function renderKeys(state) {
+    const alpha = KEY_ALPHA.map((label) => {
+      if (label === 'SP') {
+        return '<button type="button" class="cdu-key cdu-alpha-key cdu-sp" data-key="SP" aria-label="Space">SP</button>';
       }
-    });
-    return '' +
-      '<div class="cdu-page-title">LEGS</div>' +
-      '<div class="cdu-legs-head"><span>' + esc(transName) + '</span><span>' + esc(proc && isNum(proc.crs) ? 'CRS ' + courseText(proc.crs) : '') + '</span></div>' +
-      (editMode
-        ? '<div class="cdu-mod-bar"><span class="cdu-mod-label">MOD · LEG EDIT</span><button type="button" class="cdu-mini" data-action="insert-disc">INSERT DISCONTINUITY</button></div>'
-        : '') +
-      '<div class="cdu-legs" role="list">' + listHtml + '</div>' +
-      (!readOnly && routeMatchesAssignment(state) ? '<label class="cdu-check"><input type="checkbox" data-cdu="review-legs"' + (state.reviewLegs ? ' checked' : '') + '><span>ROUTE AND CONSTRAINTS CHECKED</span></label>' : '') +
-      (readOnly
-        ? '<div class="cdu-hint">READ ONLY · ACTUAL FIXES AND PUBLISHED CONSTRAINTS</div>'
-        : (editMode
-          ? '<div class="cdu-hint">DEL creates a discontinuity. Choose LINK FIX then RESOLVE to close it.</div>'
-          : '<div class="cdu-hint">Press MOD to edit legs or insert a discontinuity.</div>'));
-  }
-
-  function fixDetailHtml(state, fixName) {
-    const legs = state.mode === 'monitor'
-      ? (state.procedure && Array.isArray(state.procedure.routePoints) ? state.procedure.routePoints : [])
-      : state.workLegs.filter((e) => e.type === 'leg').map((e) => e.leg);
-    const leg = legs.find((l) => l && String(l.name) === String(fixName));
-    if (!leg) {
-      return '<div class="cdu-empty">FIX REFERENCE ' + esc(fixName || '---') + '</div>';
-    }
-    return '' +
-      '<div class="cdu-kv"><span>FIX</span><b>' + esc(leg.name) + '</b></div>' +
-      '<div class="cdu-kv"><span>COURSE</span><b>' + esc(courseText(leg.courseMag)) + '</b></div>' +
-      '<div class="cdu-kv"><span>LEG DIST</span><b>' + esc(isNum(leg.distNm) ? Number(leg.distNm).toFixed(1) + ' NM' : '---') + '</b></div>' +
-      '<div class="cdu-kv"><span>CONSTRAINT</span><b>' + esc(constraintText(leg)) + '</b></div>' +
-      '<div class="cdu-kv"><span>PROFILE ALT</span><b>' + esc(formatAlt(leg.altFt)) + '</b></div>' +
-      '<div class="cdu-kv"><span>ROLE</span><b>' + esc(roleOf(leg, legs.indexOf(leg)) || 'FIX') + '</b></div>';
-  }
-
-  function currentFixName(state) {
-    if (state.mode === 'monitor') {
-      const f = state.flight || {};
-      return f.fix != null && f.fix !== '' ? String(f.fix) : state.fix;
-    }
-    return state.fix;
-  }
-
-  function renderFix(state) {
-    const readOnly = state.mode === 'monitor';
-    const proc = activeProcedure(state);
-    if (!readOnly && !state.route) {
-      return '<div class="cdu-page-title">FIX</div><div class="cdu-empty">NO ACTIVE ROUTE<br>LOAD A ROUTE ON DEP ARR TO SELECT A FIX REFERENCE</div>';
-    }
-    const fixes = routeFixNames(state);
-    const selected = state.fix;
-    const activeFix = currentFixName(state);
-    return '' +
-      '<div class="cdu-page-title">FIX REFERENCE</div>' +
-      (readOnly
-        ? '<div class="cdu-kv"><span>ACTIVE FIX REF</span><b data-live="fix">' + esc(liveText(state, 'fix')) + '</b></div>'
-        : '<div class="cdu-form"><label class="cdu-field"><span>REFERENCE FIX</span>' +
-            '<select class="cdu-select" data-cdu="fix" aria-label="Fix reference">' +
-              optionsHtml(fixes.map((n) => ({ value: n, label: n })), selected, 'SELECT FIX') +
-            '</select></label></div>') +
-      '<div class="cdu-route-box" data-fix-detail>' + fixDetailHtml(state, activeFix) + '</div>' +
-      '<div class="cdu-hint">' + (readOnly ? 'READ ONLY · LIVE FIX REFERENCE' : 'Selected fix anchors progress and briefing reference.') + '</div>';
-  }
-
-  function plannedNext(state) {
-    const pts = state.route ? state.route.points : [];
-    if (!pts.length) return { wp: '---', dist: '---', alt: '---' };
-    const first = pts[0];
-    const next = pts[1];
-    return {
-      wp: first.name || '---',
-      dist: next && isNum(next.distNm) ? formatDist(next.distNm) : '---',
-      alt: first.altFt != null && isNum(first.altFt) ? formatAlt(first.altFt) : (first.chartAltFt != null ? constraintText(first) : '---')
-    };
-  }
-
-  function progressStat(state, key, label, attrName) {
-    const attr = (state.mode === 'monitor' ? 'data-live' : 'data-progress') + '="' + key + '"';
-    let value;
-    let cls = 'cdu-stat';
-    if (state.mode === 'monitor') {
-      value = liveText(state, key);
-      if (key === 'anp' && anpExceeded(state)) cls += ' warn';
-    } else if (key === 'wp' || key === 'dist' || key === 'alt') {
-      value = plannedNext(state)[key];
-    } else if (key === 'ias' || key === 'anp') {
-      value = '---';
-    } else {
-      value = liveText(state, key);
-    }
-    return '<div class="' + cls + '"><span class="cdu-stat-label">' + esc(label) + '</span><b class="cdu-stat-val" ' + attr + '>' + esc(value) + '</b></div>';
-  }
-
-  function renderProgress(state) {
-    return '' +
-      '<div class="cdu-page-title">PROGRESS</div>' +
-      '<div class="cdu-progress">' +
-        progressStat(state, 'wp', 'NEXT WPT') +
-        progressStat(state, 'dist', 'DIST') +
-        progressStat(state, 'alt', 'ALT') +
-        progressStat(state, 'ias', 'IAS') +
-        progressStat(state, 'anp', 'ANP') +
-        progressStat(state, 'fix', 'FIX REF') +
-        progressStat(state, 'weightKg', 'WEIGHT') +
-        progressStat(state, 'flaps', 'FLAPS') +
-        progressStat(state, 'vref', 'VREF') +
-        progressStat(state, 'autobrake', 'AUTOBRAKE') +
-      '</div>' +
-      '<div class="cdu-hint">' + (state.mode === 'monitor'
-        ? 'LIVE · READ ONLY INFLIGHT PROGRESS'
-        : 'PREFLIGHT ROUTE PROGRESS · INFLIGHT VALUES UPDATE IN MONITOR MODE') + '</div>';
-  }
-
-  function renderHold(state) {
-    const proc = activeProcedure(state) || state.assignment || {};
-    const rw = proc.runway || {};
-    const missedFix = dash(rw.missedFix || (state.assignment && state.assignment.runway && state.assignment.runway.missedFix) || '—');
-    const missed = proc.missed || (state.assignment && state.assignment.missed) || 'Climb 3000 ft to join the EHOJI hold.';
-    return '' +
-      '<div class="cdu-page-title">HOLD REVIEW</div>' +
-      '<div class="cdu-hold-card">' +
-        '<div class="cdu-hold-name">HOLD ' + HOLD_FIX + '</div>' +
-        '<div class="cdu-kv"><span>HOLD FIX</span><b>' + HOLD_FIX + '</b></div>' +
-        '<div class="cdu-kv"><span>INBOUND</span><b>032° MAG</b></div>' +
-        '<div class="cdu-kv"><span>OUTBOUND</span><b>212° MAG</b></div>' +
-        '<div class="cdu-kv"><span>TURNS</span><b>LEFT · EHEH STAR 1</b></div>' +
-        '<div class="cdu-kv"><span>MIN ALTITUDE</span><b>3000 FT</b></div>' +
-        '<div class="cdu-kv"><span>LEG</span><b>1 MIN / 2.8 NM</b></div>' +
-        '<div class="cdu-kv"><span>MISSED FIX</span><b>' + esc(missedFix) + ' &rarr; ' + HOLD_FIX + '</b></div>' +
-      '</div>' +
-      '<div class="cdu-text"><b>MISSED APPROACH</b><br>' + esc(missed) + '</div>' +
-      (state.mode === 'mount'
-        ? '<label class="cdu-check"><input type="checkbox" data-cdu="review-hold"' + (state.reviewHold ? ' checked' : '') + '><span>HOLD ' + HOLD_FIX + ' REVIEWED</span></label>'
-        : '<div class="cdu-hint">READ ONLY · HOLD ' + HOLD_FIX + '</div>');
-  }
-
-  function anpInfo(state) {
-    const proc = activeProcedure(state);
-    const limit = rnpLimit(proc);
-    if (!limit) return { hidden: true, warn: false, text: '' };
-    if (state.mode !== 'monitor') {
-      return { hidden: false, warn: false, text: 'RNP ' + limit.toFixed(2) + ' NM · ANP AVAILABLE IN FLIGHT' };
-    }
-    const anp = isNum((state.flight || {}).anp) ? Number((state.flight || {}).anp) : null;
-    if (anp == null) return { hidden: false, warn: false, text: 'RNP ' + limit.toFixed(2) + ' NM' };
-    const warn = anp > limit;
-    return {
-      hidden: false,
-      warn: warn,
-      text: warn ? 'ANP EXCEEDS RNP ' + limit.toFixed(2) + ' NM' : 'ANP WITHIN RNP ' + limit.toFixed(2) + ' NM'
-    };
-  }
-
-  function anpExceeded(state) {
-    const info = anpInfo(state);
-    return !info.hidden && info.warn;
-  }
-
-  function renderNavStatus(state) {
-    const proc = activeProcedure(state) || state.assignment || {};
-    const nav = proc.navLabel || (proc.isRnp ? 'GNSS' + (proc.rnp ? ' · ' + proc.rnp : '') : [proc.kindLabel, proc.freq, proc.ident].filter(Boolean).join(' ')) || '—';
-    const rnp = proc.rnpNm != null && isNum(proc.rnpNm)
-      ? 'RNP ' + Number(proc.rnpNm).toFixed(2) + ' NM'
-      : (proc.rnp ? String(proc.rnp) : '—');
-    const step = proc.stepFix ? dash(proc.stepFix) + (proc.stepAltFt != null ? ' · ' + formatAlt(proc.stepAltFt) : '') : '—';
-    const gps = proc.gpsUpdate === true ? 'ON' : (proc.isRnp ? 'OFF' : 'N/A');
-    const info = anpInfo(state);
-    const wx = proc.weather && proc.weather.label ? proc.weather.label : (proc.qnh != null ? 'QNH ' + proc.qnh + ' hPa' : '—');
-    return '' +
-      '<div class="cdu-page-title">NAV STATUS</div>' +
-      '<div class="cdu-kv"><span>NAV SOURCE</span><b>' + esc(nav) + '</b></div>' +
-      '<div class="cdu-kv"><span>IDENT / FREQ</span><b>' + esc(dash(proc.ident)) + ' / ' + esc(proc.freq != null ? proc.freq + ' MHz' : '—') + '</b></div>' +
-      '<div class="cdu-kv"><span>COURSE</span><b>' + esc(isNum(proc.crs) ? courseText(proc.crs) + ' MAG' : '—') + '</b></div>' +
-      '<div class="cdu-kv"><span>FAF</span><b>' + esc(dash(proc.fafName || proc.faf)) + '</b></div>' +
-      '<div class="cdu-kv"><span>STEP</span><b>' + esc(step) + '</b></div>' +
-      '<div class="cdu-kv"><span>RNP</span><b>' + esc(rnp) + '</b></div>' +
-      '<div class="cdu-kv"><span>ANP</span><b data-live="anp"' + (anpExceeded(state) ? ' class="warn"' : '') + '>' + esc(liveText(state, 'anp')) + '</b></div>' +
-      '<div class="cdu-kv"><span>GPS UPDATE</span><b>' + esc(gps) + '</b></div>' +
-      '<div class="cdu-kv"><span>QNH / WX</span><b>' + esc(wx) + '</b></div>' +
-      '<div class="cdu-warn' + (info.warn ? ' alert' : '') + '" data-cdu="anp-warning"' + (info.hidden ? ' hidden' : '') + '>' + esc(info.text) + '</div>' +
-      '<div class="cdu-hint">' + (state.mode === 'monitor' ? 'LIVE · READ ONLY NAVIGATION STATUS' : 'PREFLIGHT NAVIGATION STATUS') + '</div>';
-  }
-
-  function renderBrief(state) {
-    const readOnly = state.mode === 'monitor';
-    const proc = activeProcedure(state);
-    if (!readOnly && !state.route) {
-      return '<div class="cdu-page-title">APPROACH BRIEFING</div><div class="cdu-empty">NO ACTIVE ROUTE<br>LOAD A ROUTE ON DEP ARR TO REVIEW MINIMA AND MISSED APPROACH</div>';
-    }
-    const a = proc || {};
-    const label = a.decisionLabel || (a.isIls || a.rnp === 'LNAV/VNAV' ? 'DA' : 'MDA');
-    const decision = a.decisionAltFt != null && isNum(a.decisionAltFt) ? label + ' ' + Math.round(Number(a.decisionAltFt)) + ' FT' : label + ' —';
-    const oca = a.ocaFt != null ? formatAlt(a.ocaFt) + (a.ochFt != null ? ' / ' + formatAlt(a.ochFt) + ' OCH' : '') : '—';
-    const rnp = a.rnp
-      ? String(a.rnp) + (a.rnpNm != null && isNum(a.rnpNm) ? ' · RNP ' + Number(a.rnpNm).toFixed(2) + ' NM' : '')
-      : '—';
-    const crsFaf = (isNum(a.crs) ? courseText(a.crs) + ' MAG' : '—') + ' / ' + dash(a.fafName || a.faf);
-    const step = a.stepFix ? dash(a.stepFix) + (a.stepAltFt != null ? ' · ' + formatAlt(a.stepAltFt) : '') : '—';
-    const wx = a.weather && a.weather.label ? a.weather.label : (a.qnh != null ? 'QNH ' + a.qnh + ' hPa' : '—');
-    const missed = a.missed || '—';
-    const plateUrl = a.officialPdf || (state.assignment && state.assignment.officialPdf) || '';
-    const title = [a.title, a.transitionName].filter(Boolean).join(' · ') ||
-      [state.selected.variant ? variantLabel(state.selected.variant) : '', state.selected.runway ? 'RWY ' + state.selected.runway : '', state.selected.transition].filter(Boolean).join(' · ') || 'APPROACH';
-    const minTemp = a.minTempC != null && isNum(a.minTempC) ? String(a.minTempC) + ' °C' : '';
-    return '' +
-      '<div class="cdu-page-title">APPROACH BRIEFING</div>' +
-      '<div class="cdu-brief-title">' + esc(title) + '</div>' +
-      '<div class="cdu-brief-block">' +
-        '<div class="cdu-brief-h">MINIMA</div>' +
-        '<div class="cdu-kv"><span>' + esc(label) + '</span><b>' + esc(decision) + '</b></div>' +
-        '<div class="cdu-kv"><span>OCA / OCH</span><b>' + esc(oca) + '</b></div>' +
-        '<div class="cdu-kv"><span>NAV / RNP</span><b>' + esc(rnp) + '</b></div>' +
-        (minTemp ? '<div class="cdu-kv"><span>BARO-VNAV MIN TEMP</span><b>' + esc(minTemp) + '</b></div>' : '') +
-        '<div class="cdu-kv"><span>COURSE / FAF</span><b>' + esc(crsFaf) + '</b></div>' +
-        '<div class="cdu-kv"><span>STEP</span><b>' + esc(step) + '</b></div>' +
-        '<div class="cdu-kv"><span>QNH / WEATHER</span><b>' + esc(wx) + '</b></div>' +
-      '</div>' +
-      '<div class="cdu-brief-block">' +
-        '<div class="cdu-brief-h">MISSED APPROACH</div>' +
-        '<div class="cdu-text">' + esc(missed) + '</div>' +
-      '</div>' +
-      '<div class="cdu-plate-row">' +
-        (plateUrl
-          ? '<a class="cdu-plate-link" data-cdu="plate-link" href="' + esc(plateUrl) + '" target="_blank" rel="noopener">OPEN APPROACH PLATE (PDF) ↗</a><span class="cdu-plate-file">' + esc(plateUrl) + '</span>'
-          : '<span class="cdu-hint">NO PLATE LINK</span>') +
-      '</div>' +
-      (readOnly
-        ? '<div class="cdu-hint">READ ONLY · APPROACH BRIEFING</div>'
-        : '<div class="cdu-checks">' +
-            '<label class="cdu-check"><input type="checkbox" data-cdu="review-minima"' + (state.reviewMinima ? ' checked' : '') + '><span>MINIMA REVIEWED</span></label>' +
-            '<label class="cdu-check"><input type="checkbox" data-cdu="review-missed"' + (state.reviewMissed ? ' checked' : '') + '><span>MISSED APPROACH REVIEWED</span></label>' +
-          '</div>' +
-          '<div class="cdu-hint">Minima, missed approach and HOLD ' + HOLD_FIX + ' reviews are required before EXEC.</div>');
-  }
-
-  function renderPage(state) {
-    switch (state.page) {
-      case 'init-ref': return renderInitRef(state);
-      case 'approach-ref': return renderApproachRef(state);
-      case 'dep-arr': return state.mode === 'mount' ? renderDepArr(state) : renderProgress(state);
-      case 'legs': return renderLegs(state);
-      case 'fix': return renderFix(state);
-      case 'progress': return renderProgress(state);
-      case 'hold': return renderHold(state);
-      case 'nav-status': return renderNavStatus(state);
-      case 'brief': return renderBrief(state);
-      default: return renderProgress(state);
-    }
+      return '<button type="button" class="cdu-key cdu-alpha-key" data-key="' + esc(label) + '">' + esc(label) + '</button>';
+    }).join('');
+    const numeric = KEY_NUM.map((label) => {
+      const extra = label === 'CLR' || label === 'DEL' ? ' cdu-edit-key' : '';
+      return '<button type="button" class="cdu-key cdu-num-key' + extra + '" data-key="' + esc(label) + '">' + esc(label) + '</button>';
+    }).join('');
+    const pending = isPending(state);
+    const exec = '<button type="button" class="cdu-key cdu-exec' + (pending ? ' is-lit' : '') + '" data-key="EXEC" aria-pressed="' + (pending ? 'true' : 'false') + '" data-lit="' + (pending ? 'true' : 'false') + '">' +
+      '<span class="cdu-exec-lamp" aria-hidden="true"></span>' +
+      '<span class="cdu-exec-label">EXEC</span>' +
+      '</button>';
+    return { alpha: alpha, numeric: numeric + exec };
   }
 
   function render(state) {
-    if (state.destroyed || !state.root) return;
-    const pages = state.mode === 'monitor' ? MONITOR_PAGES : MOUNT_PAGES;
-    const current = pages.some((p) => p.key === state.page) ? state.page : pages[0].key;
-    state.page = current;
-    const title = PAGE_TITLES[current] || current;
-    const readOnly = state.mode === 'monitor';
-    const html = '' +
-      '<div class="cdu-bezel">' +
-        '<div class="cdu-head">' +
-          '<div><span class="cdu-brand">EHEH ARRIVAL CDU</span><span class="cdu-sub">' + (readOnly ? 'IN FLIGHT · READ ONLY' : 'PREFLIGHT · OFFLINE') + '</span></div>' +
-          '<span class="cdu-badge' + (readOnly ? ' live' : '') + '">' + (readOnly ? 'MONITOR' : 'CDU') + '</span>' +
-        '</div>' +
-        renderSummary(state) +
-        '<div class="cdu-screen">' +
-          '<div class="cdu-screen-title"><span>' + esc(title) + '</span><span class="cdu-page-ind">' + esc(current) + '</span></div>' +
-          '<div class="cdu-page">' + renderPage(state) + '</div>' +
-          '<div class="cdu-msg ' + esc(state.messageKind) + '" data-cdu="status" role="status" aria-live="polite">' + esc(state.message) + '</div>' +
-        '</div>' +
-        '<nav class="cdu-tabs" aria-label="CDU pages">' +
-          pages.map((p) => '<button type="button" class="cdu-tab' + (state.page === p.key ? ' active' : '') + '" data-page="' + p.key + '" aria-pressed="' + (state.page === p.key ? 'true' : 'false') + '">' + esc(p.label) + '</button>').join('') +
-        '</nav>' +
-        (readOnly
-          ? '<div class="cdu-readonly">READ ONLY · LIVE DATA FROM FLIGHT</div>'
-          : renderActions(state)) +
-      '</div>';
-    state.root.innerHTML = html;
-    if (readOnly) updateLiveDom(state);
-  }
+    if (!state || state.destroyed || !state.root) return;
+    const view = buildView(state);
+    const keys = renderKeys(state);
+    const msgLit = state.scratchError;
+    const scratchText = state.scratch || '';
+    const scratchClass = 'cdu-scratch' + (state.scratchError ? ' is-error' : '') + (scratchText ? '' : ' is-empty');
 
-  function updateExecButton(state) {
-    if (!state.root) return;
-    const btn = state.root.querySelector('[data-action="exec"]');
-    if (!btn) return;
-    const ready = readiness(state);
-    btn.classList.toggle('armed', ready.ok);
-    btn.setAttribute('data-ready', ready.ok ? 'true' : 'false');
-    btn.title = ready.text;
-  }
-
-  function updateAnpWarning(state) {
-    if (!state.root) return;
-    const el = state.root.querySelector('[data-cdu="anp-warning"]');
-    if (!el) return;
-    const info = anpInfo(state);
-    el.hidden = info.hidden;
-    el.textContent = info.text;
-    el.classList.toggle('alert', info.warn);
-  }
-
-  function refreshMountDerived(state) {
-    if (state.mode !== 'mount' || !state.root) return;
-    state.root.querySelectorAll('[data-live]').forEach((el) => {
-      const key = el.getAttribute('data-live');
-      el.textContent = liveText(state, key);
-    });
-    const err = state.root.querySelector('[data-cdu="weight-error"]');
-    if (err) {
-      const valid = isWeightValid(state);
-      err.hidden = valid;
-      err.textContent = valid ? '' : 'OUT OF RANGE 55000–75000 KG';
-    }
-    const status = state.root.querySelector('[data-cdu="status"]');
-    if (status) {
-      status.textContent = state.message;
-      status.className = 'cdu-msg ' + state.messageKind;
-    }
-    updateExecButton(state);
-  }
-
-  function updateLiveDom(state) {
-    if (!state.root || state.destroyed) return;
-    state.root.querySelectorAll('[data-live]').forEach((el) => {
-      const key = el.getAttribute('data-live');
-      el.textContent = liveText(state, key);
-      if (key === 'anp') el.classList.toggle('warn', anpExceeded(state));
-    });
-    const detail = state.root.querySelector('[data-fix-detail]');
-    if (detail) detail.innerHTML = fixDetailHtml(state, currentFixName(state));
-    updateAnpWarning(state);
-  }
-
-  function handleClick(state, event) {
-    const target = event.target;
-    if (!target || typeof target.closest !== 'function') return;
-    const tab = target.closest('[data-page]');
-    if (tab && state.root.contains(tab)) {
-      event.preventDefault();
-      const pages = state.mode === 'monitor' ? MONITOR_PAGES : MOUNT_PAGES;
-      const key = tab.getAttribute('data-page');
-      if (pages.some((p) => p.key === key)) {
-        state.page = key;
-        render(state);
+    const pending = isPending(state);
+    state.root.setAttribute('data-page', state.page);
+    state.root.setAttribute('data-pending', pending ? 'true' : 'false');
+    const screenHtml =
+      '<div class="cdu-title"' + (view.pageLabel ? ' data-page="' + esc(view.pageLabel) + '"' : '') + '><span class="cdu-title-text">' + esc(fitTitle(view.title)) + '</span></div>' +
+      '<div class="cdu-rows">' + renderRows(view.rows) + '</div>' +
+      '<div class="' + scratchClass + '" role="status" aria-live="polite">' + esc(scratchText) + '</div>';
+    // Hardware keys stay in the DOM. Only the display contents and annunciators
+    // update, so a live CDU refresh cannot swallow a button press.
+    if (!state.root.querySelector('.cdu-bezel')) {
+      state.root.innerHTML =
+        '<div class="cdu-bezel">' +
+          '<i class="cdu-screw cdu-screw-tl" aria-hidden="true"></i>' +
+          '<i class="cdu-screw cdu-screw-tr" aria-hidden="true"></i>' +
+          '<i class="cdu-screw cdu-screw-bl" aria-hidden="true"></i>' +
+          '<i class="cdu-screw cdu-screw-br" aria-hidden="true"></i>' +
+          '<div class="cdu-topbar">' +
+            '<span class="cdu-brand">BOEING 737 MAX</span>' +
+            '<span class="cdu-model">CDU</span>' +
+            '<span class="cdu-msg' + (msgLit ? ' is-lit' : '') + '"><i class="cdu-msg-lamp" aria-hidden="true"></i>MSG</span>' +
+          '</div>' +
+          '<div class="cdu-display-shell">' +
+            renderLskColumn('left') +
+            '<div class="cdu-screen" role="region" aria-label="CDU screen">' + screenHtml + '</div>' +
+            renderLskColumn('right') +
+          '</div>' +
+          '<div class="cdu-functions">' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="INIT REF">INIT REF</button>' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="RTE">RTE</button>' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="DEP ARR">DEP ARR</button>' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="LEGS">LEGS</button>' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="PROG">PROG</button>' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="FIX">FIX</button>' +
+            '<button type="button" class="cdu-key cdu-fkey" data-key="HOLD">HOLD</button>' +
+            '<button type="button" class="cdu-key cdu-fkey cdu-page-key" data-key="PREV">PREV</button>' +
+            '<button type="button" class="cdu-key cdu-fkey cdu-page-key" data-key="NEXT">NEXT</button>' +
+          '</div>' +
+          '<div class="cdu-keypad">' +
+            '<div class="cdu-alpha">' + keys.alpha + '</div>' +
+            '<div class="cdu-numeric">' + keys.numeric + '</div>' +
+          '</div>' +
+        '</div>';
+    } else {
+      state.root.querySelector('.cdu-screen').innerHTML = screenHtml;
+      state.root.querySelector('.cdu-msg').classList.toggle('is-lit', msgLit);
+      const exec = state.root.querySelector('[data-key="EXEC"]');
+      if (exec) {
+        exec.classList.toggle('is-lit', pending);
+        exec.setAttribute('aria-pressed', pending ? 'true' : 'false');
+        exec.setAttribute('data-lit', pending ? 'true' : 'false');
       }
-      return;
-    }
-    const btn = target.closest('[data-action]');
-    if (!btn || !state.root.contains(btn)) return;
-    event.preventDefault();
-    const action = btn.getAttribute('data-action');
-
-    if (action === 'mod') {
-      if (!state.route) {
-        state.message = 'NO ROUTE TO MODIFY';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      state.editMode = !state.editMode;
-      state.page = 'legs';
-      state.message = state.editMode ? 'MOD · EDIT LEGS OR INSERT DISCONTINUITY' : 'MOD CANCELLED';
-      state.messageKind = state.editMode ? 'info' : 'ok';
-      render(state);
-      return;
-    }
-
-    if (action === 'erase') {
-      state.selected = { runway: '', variant: '', transition: '' };
-      state.route = null;
-      state.workLegs = [];
-      state.removedLegs = [];
-      state.editMode = false;
-      state.modified = false;
-      state.executed = false;
-      state.fix = '';
-      resetConfirmations(state);
-      state.page = 'dep-arr';
-      state.message = 'ROUTE ERASED';
-      state.messageKind = 'ok';
-      render(state);
-      return;
-    }
-
-    if (action === 'exec') {
-      const check = readiness(state);
-      if (!check.ok) {
-        state.message = 'EXEC FAILED: ' + check.text;
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      const payload = {
-        procedure: state.assignment,
-        weightKg: Number(state.weightText),
-        flaps: Number(state.flaps),
-        vref: currentVref(state),
-        autobrake: state.autobrake,
-        fix: state.fix,
-        hold: HOLD_FIX
-      };
-      state.executed = true;
-      state.editMode = false;
-      state.message = 'EXECUTED · ' + (state.assignment.title || state.assignment.procedureName || 'ROUTE ACTIVE');
-      state.messageKind = 'ok';
-      render(state);
-      try {
-        state.opts.onExecute(payload);
-      } catch (err) {
-        if (global.console && typeof global.console.error === 'function') global.console.error('ArrivalCDU onExecute error:', err);
-      }
-      return;
-    }
-
-    if (action === 'insert-disc') {
-      if (!state.editMode) {
-        state.message = 'PRESS MOD TO EDIT LEGS';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      let index = state.workLegs.findIndex((entry) => entry.type === 'leg' && entry.leg.faf);
-      if (index < 0) index = state.workLegs.findIndex((entry) => entry.type === 'leg' && entry.leg.runway);
-      if (index < 0) index = state.workLegs.length - 1;
-      if (index < 0) {
-        state.message = 'NO LEG AVAILABLE';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      const entry = state.workLegs[index];
-      if (entry.type !== 'leg') {
-        state.message = 'SELECT ANOTHER POSITION TO INSERT DISCONTINUITY';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      state.removedLegs.push(entry);
-      state.discSeq = (state.discSeq || 0) + 1;
-      state.workLegs.splice(index, 1, { type: 'disc', id: state.discSeq, select: '' });
-      state.modified = true;
-      state.executed = false;
-      resetConfirmations(state);
-      state.message = 'DISCONTINUITY INSERTED · LINK FIX TO RESOLVE';
-      state.messageKind = 'warn';
-      render(state);
-      return;
-    }
-
-    if (action === 'del-leg') {
-      if (!state.editMode) {
-        state.message = 'PRESS MOD TO EDIT LEGS';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      const index = Number(btn.getAttribute('data-index'));
-      const entry = state.workLegs[index];
-      if (!entry || entry.type !== 'leg') return;
-      if (entry.leg.runway) {
-        state.message = 'THRESHOLD LEG CANNOT BE DELETED';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      state.removedLegs.push(entry);
-      state.discSeq = (state.discSeq || 0) + 1;
-      state.workLegs.splice(index, 1, { type: 'disc', id: state.discSeq, select: '' });
-      state.modified = true;
-      state.executed = false;
-      resetConfirmations(state);
-      state.message = 'DISCONTINUITY CREATED · RESOLVE TO LINK FIX';
-      state.messageKind = 'warn';
-      render(state);
-      return;
-    }
-
-    if (action === 'resolve-disc') {
-      const index = Number(btn.getAttribute('data-index'));
-      const entry = state.workLegs[index];
-      if (!entry || entry.type !== 'disc') return;
-      if (entry.select === '' || entry.select == null) {
-        state.message = 'SELECT LINK FIX TO RESOLVE DISCONTINUITY';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      const ri = state.removedLegs.findIndex((r) => String(r.uid) === String(entry.select));
-      const removed = ri >= 0 ? state.removedLegs[ri] : null;
-      if (!removed || !removed.leg) {
-        state.message = 'LINK FIX UNAVAILABLE';
-        state.messageKind = 'error';
-        render(state);
-        return;
-      }
-      state.removedLegs.splice(ri, 1);
-      state.workLegs.splice(index, 1, removed);
-      state.executed = false;
-      state.modified = true;
-      resetConfirmations(state);
-      const validFixes = routeFixNames(state);
-      if (validFixes.indexOf(state.fix) < 0) state.fix = pickDefaultFix(state.workLegs.filter((e) => e.type === 'leg').map((e) => e.leg));
-      state.message = 'DISCONTINUITY RESOLVED · ' + removed.leg.name;
-      state.messageKind = 'ok';
-      render(state);
-      return;
-    }
-
-    if (action === 'del-disc') {
-      const index = Number(btn.getAttribute('data-index'));
-      const entry = state.workLegs[index];
-      if (!entry || entry.type !== 'disc') return;
-      state.workLegs.splice(index, 1);
-      state.executed = false;
-      state.modified = true;
-      resetConfirmations(state);
-      state.message = 'DISCONTINUITY DELETED · ROUTE MODIFIED';
-      state.messageKind = 'warn';
-      render(state);
-    }
-  }
-
-  function handleInput(state, event) {
-    const el = event.target;
-    if (!el || typeof el.getAttribute !== 'function') return;
-    if (el.getAttribute('data-cdu') !== 'weight') return;
-    setWeightText(state, el.value);
-    refreshMountDerived(state);
-  }
-
-  function setWeightText(state, text) {
-    if (state.weightText !== text) state.reviewRef = false;
-    state.weightText = String(text == null ? '' : text);
-    const n = Number(String(state.weightText).trim());
-    state.weightKg = String(state.weightText).trim() === '' ? NaN : n;
-    state.executed = false;
-    if (!isWeightValid(state)) {
-      state.message = 'WEIGHT OUT OF RANGE 55000-75000 KG';
-      state.messageKind = 'error';
-    } else if (String(state.message).indexOf('WEIGHT') === 0) {
-      state.message = 'WEIGHT ' + Math.round(Number(state.weightText)) + ' KG';
-      state.messageKind = 'info';
-    }
-  }
-
-  function handleChange(state, event) {
-    const el = event.target;
-    if (!el || typeof el.getAttribute !== 'function') return;
-    const key = el.getAttribute('data-cdu');
-    if (!key) return;
-
-    if (key === 'runway') {
-      state.selected.runway = el.value;
-      state.selected.transition = '';
-      loadRouteFromSelection(state);
-      state.page = 'dep-arr';
-      render(state);
-      return;
-    }
-    if (key === 'procedure') {
-      state.selected.variant = el.value;
-      state.selected.transition = '';
-      loadRouteFromSelection(state);
-      state.page = 'dep-arr';
-      render(state);
-      return;
-    }
-    if (key === 'transition') {
-      state.selected.transition = el.value;
-      loadRouteFromSelection(state);
-      state.page = 'dep-arr';
-      render(state);
-      return;
-    }
-    if (key === 'weight') {
-      setWeightText(state, el.value);
-      refreshMountDerived(state);
-      return;
-    }
-    if (key === 'flaps') {
-      state.reviewRef = false;
-      state.flaps = Number(el.value);
-      state.executed = false;
-      state.message = 'FLAPS ' + state.flaps + ' · VREF ' + formatVref(currentVref(state));
-      state.messageKind = 'info';
-      render(state);
-      return;
-    }
-    if (key === 'autobrake') {
-      state.reviewRef = false;
-      state.autobrake = el.value;
-      state.executed = false;
-      state.message = 'AUTOBRAKE ' + state.autobrake;
-      state.messageKind = 'info';
-      render(state);
-      return;
-    }
-    if (key === 'fix') {
-      state.fix = el.value;
-      state.executed = false;
-      state.message = state.fix ? 'FIX REFERENCE ' + state.fix : 'SELECT FIX REFERENCE';
-      state.messageKind = state.fix ? 'info' : 'error';
-      render(state);
-      return;
-    }
-    if (key.startsWith('review-')) {
-      if (key === 'review-ref') state.reviewRef = el.checked;
-      if (key === 'review-legs') state.reviewLegs = el.checked;
-      if (key === 'review-minima') state.reviewMinima = !!el.checked;
-      if (key === 'review-missed') state.reviewMissed = !!el.checked;
-      if (key === 'review-hold') state.reviewHold = !!el.checked;
-      state.executed = false;
-      const ready = readiness(state);
-      state.message = ready.text;
-      state.messageKind = ready.ok ? 'ok' : 'info';
-      render(state);
-      return;
-    }
-    if (key === 'disc-fix') {
-      const index = Number(el.getAttribute('data-index'));
-      const entry = state.workLegs[index];
-      if (entry && entry.type === 'disc') {
-        entry.select = el.value;
-        render(state);
-      }
-    }
-  }
-
-  function readFlight(state) {
-    if (typeof state.getFlight !== 'function') return {};
-    try {
-      const f = state.getFlight();
-      return f && typeof f === 'object' ? f : {};
-    } catch (err) {
-      return state.flight || {};
     }
   }
 
@@ -1314,114 +1292,81 @@
       destroy(state);
       return;
     }
-    state.flight = readFlight(state);
-    updateLiveDom(state);
+    const changed = syncFlight(state);
+    if (changed) render(state);
   }
 
   function destroy(state) {
-    if (state.destroyed) return;
+    if (!state || state.destroyed) return;
     state.destroyed = true;
     if (state.timer != null) {
       global.clearInterval(state.timer);
       state.timer = null;
     }
-    if (state.root) {
-      if (state.root.parentNode) state.root.parentNode.removeChild(state.root);
-      state.root = null;
-    }
+    if (state.root && state.root.parentNode) state.root.parentNode.removeChild(state.root);
+    state.root = null;
     if (INSTANCES.get(state.element) === state) INSTANCES.delete(state.element);
   }
 
-  function createState(element, mode, opts) {
-    const proc = mode === 'monitor' ? (opts.procedure || null) : null;
-    const state = {
-      element: element,
-      mode: mode,
-      opts: opts,
-      assignment: mode === 'monitor' ? proc : (opts.assignment || null),
-      procedure: proc,
-      selected: { runway: '', variant: '', transition: '' },
-      route: null,
-      workLegs: [],
-      removedLegs: [],
-      discSeq: 0,
-      uidSeq: 0,
-      editMode: false,
-      modified: false,
-      weightText: String(DEFAULT_WEIGHT),
-      weightKg: DEFAULT_WEIGHT,
-      flaps: 30,
-      autobrake: '3',
-      fix: '',
-      reviewMinima: false,
-      reviewMissed: false,
-      reviewHold: false,
-      executed: false,
-      page: mode === 'monitor' ? 'progress' : 'dep-arr',
-      message: mode === 'monitor' ? 'LIVE FLIGHT DATA · READ ONLY' : 'SELECT RUNWAY / PROCEDURE / TRANSITION',
-      messageKind: 'info',
-      flight: {},
-      getFlight: mode === 'monitor' && typeof opts.getFlight === 'function' ? opts.getFlight : null,
-      timer: null,
-      destroyed: false,
-      root: null
-    };
-    if (mode === 'monitor') {
-      state.fix = pickDefaultFix(proc && proc.routePoints);
-      state.flight = readFlight(state);
-    }
-    return state;
-  }
-
-  function setup(element, mode, opts) {
+  function mount(element, options) {
     if (!element || element.nodeType !== 1) throw new Error('ArrivalCDU: mount element required');
-    const options = opts || {};
     const previous = INSTANCES.get(element);
     if (previous) destroy(previous);
 
-    const state = createState(element, mode, options);
+    const state = createState(element, options);
     const root = global.document.createElement('div');
-    root.className = 'cdu ' + (mode === 'monitor' ? 'cdu-monitor' : 'cdu-mount');
-    root.setAttribute('data-mode', mode);
+    root.className = 'cdu cdu-max8';
+    root.setAttribute('data-cdu-root', '737max');
     state.root = root;
 
-    root.addEventListener('click', (event) => handleClick(state, event));
-    root.addEventListener('change', (event) => handleChange(state, event));
-    root.addEventListener('input', (event) => handleInput(state, event));
+    root.addEventListener('click', function (event) {
+      if (state.destroyed) return;
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const lsk = target.closest('[data-lsk]');
+      if (lsk && root.contains(lsk)) {
+        handleLsk(state, lsk.getAttribute('data-lsk'));
+        return;
+      }
+      const cell = target.closest('[data-cell-lsk]');
+      if (cell && root.contains(cell)) {
+        handleLsk(state, cell.getAttribute('data-cell-lsk'));
+        return;
+      }
+      const key = target.closest('[data-key]');
+      if (key && root.contains(key)) {
+        handleKey(state, key.getAttribute('data-key'));
+      }
+    });
 
     element.replaceChildren(root);
     INSTANCES.set(element, state);
+    syncFlight(state);
     render(state);
-
-    if (mode === 'monitor') {
-      state.timer = global.setInterval(() => tick(state), 250);
-    }
+    state.timer = global.setInterval(function () { tick(state); }, 500);
 
     return {
       element: element,
-      destroy: () => destroy(state),
-      refresh: () => {
-        if (mode === 'monitor') tick(state);
-        else render(state);
+      destroy: function () { destroy(state); },
+      refresh: function () {
+        if (state.destroyed) return;
+        syncFlight(state);
+        render(state);
       },
-      setPage: (page) => {
-        const pages = mode === 'monitor' ? MONITOR_PAGES : MOUNT_PAGES;
-        if (pages.some((p) => p.key === page)) {
-          state.page = page;
-          render(state);
-        }
-      },
-      getState: () => state
+      getState: function () { return state; }
     };
   }
 
+  function monitor(element, procedure, getFlight) {
+    return mount(element, {
+      assignment: procedure,
+      getFlight: typeof getFlight === 'function' ? getFlight : null
+    });
+  }
+
   const ArrivalCDU = {
-    mount: function (element, opts) {
-      return setup(element, 'mount', opts);
-    },
-    monitor: function (element, procedure, getFlight) {
-      return setup(element, 'monitor', { procedure: procedure, getFlight: getFlight });
-    }
+    mount: mount,
+    monitor: monitor
   };
 
   global.ArrivalCDU = ArrivalCDU;

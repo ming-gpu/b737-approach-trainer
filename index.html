@@ -61,12 +61,13 @@
   <!-- Approach / plate selector row: always visible, including compact/mobile -->
   <div class="approach-bar" aria-label="Approach selection">
     <button id="approachBtn" class="approach-pick" type="button" aria-haspopup="dialog">
-      <span class="ab-tag">APPROACH</span>
+      <span id="approachModeLabel" class="ab-tag">APPROACH</span>
       <b id="approachCurrent">EHEH · ILS X RWY 21</b>
       <span class="ab-caret" aria-hidden="true">▾</span>
     </button>
     <span id="approachEntry" class="approach-entry" aria-live="polite"></span>
-    <button id="atcBtn" class="plate-btn" type="button" aria-haspopup="dialog">ATC<span> / CDU</span></button>
+    <button id="atcBtn" class="plate-btn" type="button" title="Start a continuous ATC arrival">Start ATC</button>
+    <button id="arrivalRate" type="button" title="Simulation speed" hidden>1×</button>
     <button id="randomApproachBtn" class="random-btn" type="button" aria-label="Load a random approach procedure" title="Load a random published approach, paused at its first fix"><span class="random-full">Random approach</span><span class="random-short">Random</span></button>
     <button id="plateBtn" class="plate-btn" type="button" aria-haspopup="dialog">Plate</button>
     <span id="weatherBadge" class="weather-badge" aria-live="polite"></span>
@@ -1028,10 +1029,29 @@
 
   <!-- Approach chooser -->
   <dialog id="arrivalDialog" aria-labelledby="arrivalTitle">
-    <header><div><small>EHEH · ARRIVAL</small><h2 id="arrivalTitle">Ryanair 4821</h2></div>
+    <header><div><small id="arrivalStation">EHEH · ARRIVAL</small><h2 id="arrivalTitle">Ryanair 4821</h2></div>
+      <button id="arrivalPause" type="button">Pause</button>
       <button id="arrivalClose" aria-label="Close ATC and CDU">×</button></header>
     <div class="arrival-grid">
-      <section id="radioPanel" aria-label="Radio communications"></section>
+      <section id="radioPanel" aria-label="Radio communications">
+        <div id="arrivalPosition"></div>
+        <div id="transmissions" aria-live="polite"></div>
+        <div id="radioActions"></div>
+        <details><summary>ATIS · Eindhoven Information 126.030</summary><p id="arrivalWeather"></p></details>
+        <details><summary>Charts &amp; landing plan</summary>
+          <a target="_blank" rel="noopener" href="assets/plates/EHEH-STAR.pdf">EHEH STAR 1 ↗</a>
+          <a id="arrivalPlate" target="_blank" rel="noopener" hidden>Approach plate ↗</a>
+          <div class="radio-row">Planned autobrake <span id="arrivalBrake"></span></div>
+          <p id="arrivalRef"></p>
+        </details>
+        <details><summary id="arrivalBaro">F/O BARO</summary>
+          <label>hPa <input id="foSetting" type="number" min="980" max="1045" required></label>
+          <button data-radio="set">Set QNH</button> <button data-radio="std">STD</button>
+        </details>
+        <details><summary>Flight options</summary>
+          <button data-radio="restart">Restart flight</button> <button data-radio="next">Next flight</button>
+        </details>
+      </section>
       <section id="arrivalCDU" aria-label="Flight management computer"></section>
     </div>
   </dialog>
@@ -1089,6 +1109,7 @@
 <script src="tower-view.js"></script>
 <script src="performance.js"></script>
 <script src="cdu.js"></script>
+<script src="arrival-route.js"></script>
 <script src="arrival.js"></script>
 <script src="app.js"></script>
 </body>

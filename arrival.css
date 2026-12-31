@@ -1,5 +1,6 @@
 #atcBtn { border-color:#417791; color:#99e3ff; }
-#atcBtn.pending { color:#ffcb6d; border-color:#ffb648; }
+#atcBtn.pending { color:#ffcb6d; border-color:#ffb648; background:#392b19; }
+#arrivalRate { cursor:pointer; padding:4px; background:#132839; color:#bcdcee; border:1px solid #33556a; border-radius:5px; font-size:11px; }
 #arrivalDialog {
   margin:auto; padding:0; width:min(940px,97vw); max-width:97vw; max-height:94dvh;
   background:#101a25; color:#e4edf7; border:1px solid #405669; border-radius:14px;
@@ -7,28 +8,43 @@
 }
 #arrivalDialog::backdrop { background:#02070cd9; }
 #arrivalDialog header,.radio-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-#arrivalDialog header { padding:12px 18px; border-bottom:1px solid #314356; background:#142332; }
+#arrivalDialog header { position:sticky; top:0; z-index:4; padding:9px 16px; border-bottom:1px solid #314356; background:#142332; }
+#arrivalPause { margin-left:auto; }
 #arrivalDialog h2 { margin:0; font-size:19px; }
-#arrivalDialog small { color:#81d9ff; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+#arrivalDialog header small,#radioPanel small { color:#81d9ff; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
 .arrival-grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.18fr); gap:18px; padding:16px; }
-#radioPanel article,#arrivalCDU > article { margin:10px 0; padding:10px 12px; background:#09121d; border-left:2px solid #366d8e; }
+#radioPanel article { margin:7px 0; padding:8px 10px; background:#09121d; border-left:2px solid #366d8e; }
+#radioPanel details { border-top:1px solid #2d4356; padding:10px 0; }
+#radioPanel summary { color:#bed6e9; cursor:pointer; font-size:13px; font-weight:600; }
+#radioPanel details[open] summary { margin-bottom:9px; }
+#radioPanel a { color:#92dfff; margin-right:12px; font-size:13px; }
+#radioPanel .radio-row { margin:12px 0; }
+#arrivalPosition { font:600 13px var(--cond); letter-spacing:.04em; color:#8ee4bb; }
+#transmissions { max-height:min(34dvh,310px); overflow:auto; margin:9px 0; }
+#radioActions { margin-bottom:12px; }
 #radioPanel p { margin:5px 0 10px; }
 #radioPanel article p { margin-bottom:0; }
-#radioPanel button,#arrivalClose,#radioPanel input,#arrivalCDU > [data-radio] {
+#radioPanel button,#arrivalClose,#radioPanel input,#arrivalPause {
   background:#203649; border:1px solid #446078; color:white; border-radius:6px; cursor:pointer;
   font:600 13px var(--ui); padding:10px;
 }
 #radioPanel button:hover,#arrivalClose:hover { border-color:#ffa940; }
-#radioPanel [data-radio="start"],#radioPanel [data-radio="ready"] { background:#28634d; }
+#radioPanel [data-radio="readback"] { background:#283746; border-color:#d8aa62; text-align:left; line-height:1.45; }
+#radioPanel button:disabled { opacity:.55; cursor:default; }
+#radioPanel [aria-pressed=true] { background:#28634d; }
 #radioPanel input { width:92px; margin:5px; background:#070e17; }
 #radioCorrection { color:#ffcb6d; }
-.radio-note { font-size:12px; color:#aabed2; }
 @media(max-width:760px) {
   .arrival-grid { grid-template-columns:minmax(0,1fr); padding:10px; }
-  #arrivalDialog header { position:sticky; top:0; z-index:3; }
+  #arrivalDialog header { padding:6px 10px; }
+  #arrivalDialog h2 { font-size:15px; }
+  #arrivalDialog header small { font-size:10px; }
+  #radioPanel details { padding:6px 0; }
+  #radioPanel { font-size:12px; }
+  #arrivalRate { font-size:9px; }
+  #transmissions { max-height:22dvh; }
 }
 @media(max-width:1050px), (max-height:520px) {
-  #atcBtn span { display:none; }
   .approach-bar:has(#atcBtn) .random-full { display:none; }
   .approach-bar:has(#atcBtn) .random-short { display:inline; }
 }

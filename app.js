@@ -91,6 +91,27 @@
     if (typeof refreshApproachText === 'function') refreshApproachText();
   }
 
+  // Only the route changes on EXEC. An active common leg keeps its position,
+  // speed, altitude, autoflight modes and waypoint sequencing history.
+  function replaceArrivalRoute(points) {
+    const active = ROUTE_POINTS[sim.activeWp]?.id;
+    ROUTE_POINTS = ACTIVE.routePoints = points;
+    if (points[sim.activeWp]?.id !== active) {
+      sim.activeWp = Math.max(1, points.findIndex(wp => wp.id === active));
+      sim.prevWpDist = null;
+      sim.wpApproaching = false;
+    }
+    rebuildRouteDom();
+    updateRouteProgress();
+    updateVnavPath();
+    renderAll();
+  }
+
+  function inboundLabel() {
+    if (!sim.radio || sim.radio.executed) return '';
+    return sim.radio.starActive ? sim.radio.starName : `DCT ${ROUTE_POINTS[1].name}`;
+  }
+
   const FLAP_VALUES = [0, 1, 2, 5, 10, 15, 25, 30, 40];
   const FLAP_LABELS = ['UP', '1', '2', '5', '10', '15', '25', '30', '40'];
   const aircraftWeightKg = () => ACTIVE.plan?.weightKg ?? 65752;
@@ -449,7 +470,7 @@
     const initial = ACTIVE.legacy ? { gs: 238, hdg: st.hdg } : windGroundForTrack(st.hdg, startTas);
     if (!ACTIVE.legacy) state.mcp.hdg = mod(Math.round(initial.hdg), 360);
     Object.assign(sim, {
-      radio: ACTIVE.procedural ? { stage: 'arrival', cleared: false } : null,
+      radio: ArrivalRadio.reset(ACTIVE),
       t: 0, x: st.x, y: st.y, alt: startAlt, ias: st.ias, iasRate: 0,
       hdg: initial.hdg, roll: 0, pitch: 0.9, vs: st.vs, gs: initial.gs, tas: startTas, track: st.hdg,
       n1: 42.6, manualN1: 42.6, fmcSpeed: 210, activeWp: st.wp,
@@ -2172,7 +2193,7 @@
     if (dom.pfdMach) dom.pfdMach.textContent = mach >= 0.4 ? mach.toFixed(2).replace(/^0/, '') : '';
     const pfdIlsSignal = ilsSignalValid();
     dom.pfdProc.textContent = sim.missed ? 'MISSED APPROACH' : pfdIlsSignal ? ACTIVE.short : (ACTIVE.isRnp ? ACTIVE.title : ACTIVE.transitionName);
-    dom.pfdProc.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
+    dom.pfdProc.style.display = !inboundLabel() && (pfdIlsSignal || ACTIVE.isRnp) ? '' : 'none';
     dom.pfdCrs.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
     if (dom.pfdIlsId) {
       dom.pfdIlsId.style.display = pfdIlsSignal ? '' : 'none';
@@ -2283,6 +2304,7 @@
     dom.ndDme.textContent = signal || ACTIVE.isRnp ? sim.dme.toFixed(1) : '---';
     dom.ndProc.textContent = signal ? ACTIVE.short : (appMode && !ACTIVE.isRnp ? '---' : ACTIVE.isRnp ? 'RNP Y' : ACTIVE.transitionName);
     if (sim.missed) dom.ndProc.textContent = 'MISSED';
+    else if (inboundLabel()) dom.ndProc.textContent = inboundLabel();
     dom.ndHdgTop.innerHTML = appMode
       ? `HDG ${pad(mod(Math.round(hdg), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`
       : `TRK ${pad(mod(Math.round(trk), 360), 3)} <tspan fill="#50ff46">MAG</tspan>`;
@@ -2381,7 +2403,7 @@
     };
     // Display the same geometry that LNAV follows. Retain the full
     // racetrack after entry, dropping completed legs of the missed.
-    dom.ndMissed.style.display = sim.phase === 'air' ? '' : 'none';
+    dom.ndMissed.style.display = sim.phase === 'air' && !inboundLabel() ? '' : 'none';
     if (!appMode && sim.phase === 'air') {
       const first = sim.missed ? Math.min(sim.missedNav.leg - 1, MISSED.loop) : 0;
       const tracking = sim.missed && state.mcp.modes.rollMode === 'LNAV';
@@ -2417,7 +2439,7 @@
       const future = next && !sim.missed && idx > activeIdx;
       const s = project(wp.pos);
       const onMap = s.x > 10 && s.x < 236 && s.y > 22 && s.y < 316;
-      const declutter = range >= 40;
+      const declutter = range >= 40 && !(sim.radio && range === 40 && idx <= sim.radio.entryIndex);
       if (g) {
         if (future && onMap) {
           g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
@@ -2430,7 +2452,7 @@
       }
       if (future) routePts.push(`${s.x.toFixed(1)},${s.y.toFixed(1)}`);
     });
-    const declutterText = range >= 40;
+    const declutterText = range >= 40 && !(sim.radio && range === 40);
     if (next) {
       const ap = project(next.wp.pos);
       dom.ndRouteLine.setAttribute('points', routePts.join(' '));
@@ -3534,7 +3556,9 @@
     // terminal area -> 151 with landing flaps. Legacy lesson speed is untouched.
     if (!ACTIVE.legacy && m.at && (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT')) {
       const distThr = Math.hypot(sim.x, sim.y);
-      if (landingFlapsSet()) sim.fmcSpeed = ACTIVE.plan ? targetSpeedFor(state.flaps) : vrefFor(state.flaps) + 5;
+      if (sim.radio && sim.activeWp <= sim.radio.entryIndex && !sim.shortFinalMode && (sim.radio.toEntry ?? Infinity) > 10) sim.fmcSpeed = 250;
+      else if (sim.radio && state.flaps === 0) sim.fmcSpeed = Math.max(210, maneuverSpeedFor(0));
+      else if (landingFlapsSet()) sim.fmcSpeed = ACTIVE.plan ? targetSpeedFor(state.flaps) : vrefFor(state.flaps) + 5;
       else if (distThr <= 14 || flapDisplayValue() >= 10 || (ACTIVE.random && ACTIVE.start && ACTIVE.start.altFt <= 3500)) sim.fmcSpeed = 180;
       else sim.fmcSpeed = 210;
     }
@@ -4307,6 +4331,18 @@
     renderFocusCard();
     renderChecklist();
     renderSideFoot();
+    if (sim.radio && !sim.radio.expected && !sim.missed && !free) {
+      const r = sim.radio;
+      dom.sideEyebrow.textContent = 'RYANAIR 4821 · EHEH';
+      dom.sideTitle.textContent = 'Arrival';
+      dom.sideSub.textContent = r.station;
+      dom.phaseSteps.hidden = dom.sideNote.hidden = dom.checklistList.hidden = true;
+      dom.progressCount.parentElement.hidden = dom.progressFill.parentElement.hidden = true;
+      dom.briefChips.textContent = inboundLabel() || 'En route';
+      dom.focusCard.innerHTML = `<h3 class="focus-title">${r.pending ? 'Radio call' : 'Monitoring'}</h3>
+        <p class="focus-text">${r.log.at(-1)?.text || 'Maintain FL120. Monitor Amsterdam Control for your arrival clearance.'}</p>
+        <button class="btn primary" type="button" data-action="radio">ATC / CDU</button>`;
+    }
   }
 
   function renderSideFoot() {
@@ -4509,6 +4545,14 @@
     else if (sim.landCall) text = ACTIVE.isIls || ACTIVE.procedural ? 'LAND called' : 'LAND · Visual assist armed';
     else if (sim.baroFinal && state.mcp.alt !== 2000) text = 'VNAV PTH · reset missed approach altitude to 2,000 ft';
     else if (onFinal()) text = `${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft · ${ACTIVE.isIls ? 'ILS' : ACTIVE.procedural ? 'LAND' : 'LAND for visual assist'}`;
+    if (sim.radio && !sim.missed && !sim.touchdown) {
+      const r = sim.radio;
+      if (r.pending) text = `${r.station} · ${r.log.at(-1).text}`;
+      else if (r.routeEnd) text = 'End of route · STAR not loaded';
+      else if (r.bypass) text = 'Continue STAR to EHOJI';
+      else if (!r.expected) text = `${r.station} · ${r.log.at(-1)?.text || 'Monitoring'}`;
+      else if (!r.executed) text = `Expect ${ACTIVE.transitionName} · ${ACTIVE.title} · check FMC route`;
+    }
     const caption = paused ? `Paused · ${text}` : text;
     if (dom.captionText.textContent !== caption) dom.captionText.textContent = caption;
     syncManualControls();
@@ -4517,7 +4561,7 @@
   function renderAll() {
     ArrivalRadio.update(ACTIVE, sim);
     updateMinsState();
-    dom.scenarioStart.textContent = sim.missed ? 'Missed approach' : sim.shortFinalMode ? 'Short final' : `${ACTIVE.transitionName} · ${ACTIVE.legacy ? 'EH594' : (ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start')}`;
+    dom.scenarioStart.textContent = sim.missed ? 'Missed approach' : sim.shortFinalMode ? 'Short final' : sim.radio ? sim.radio.station : `${ACTIVE.transitionName} · ${ACTIVE.legacy ? 'EH594' : (ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start')}`;
     renderApproachChrome();
     renderMCP();
     renderDisplays();
@@ -4744,6 +4788,10 @@
     if (!snapshot) return;
     Object.keys(sim).forEach((k) => { delete sim[k]; });
     Object.assign(sim, deepCopy(snapshot));
+    if (sim.radio) {
+      ROUTE_POINTS = ACTIVE.routePoints = ArrivalRadio.points(sim.radio);
+      rebuildRouteDom();
+    }
     sim.lastFrame = 0;
     sim.lastDisplay = 0;
     radioCallouts.resetApproach();
@@ -4875,6 +4923,11 @@
     guided.mode = 'free';
     state = shortFinalState();
     resetSim();
+    if (sim.radio) {
+      Object.assign(sim.radio, {stage:'clearance', expected:true, starActive:true, executed:true, approachCleared:true, changed:-10});
+      ROUTE_POINTS = ACTIVE.routePoints = ArrivalRadio.points(sim.radio);
+      rebuildRouteDom();
+    }
     clearManualInput();
     const alongNm = -2.0; // 2 NM before the displaced threshold
     const pos = RUNWAY.fromRunway(alongNm, 0);
@@ -5012,6 +5065,20 @@
     guided = newGuided();
     resetSim();
     clearManualInput();
+    if (sim.radio) {
+      ROUTE_POINTS = ACTIVE.routePoints = ArrivalRadio.points(sim.radio);
+      rebuildRouteDom();
+      state.efis.range = 40;
+      state.mcp.spd = ACTIVE.start.ias;
+      state.flaps = state.flapPos = 0;
+      Object.assign(state.mcp.modes, {rollMode:'LNAV', pitchMode:'ALT HOLD',
+        altHoldAlt:sim.alt, altHoldMCP:state.mcp.alt});
+      sim.n1 = sim.manualN1 = requiredN1(sim.ias, 0, sim.alt);
+      sim.fmcSpeed = sim.ias;
+      updateIlsGeometry();
+      updateRouteProgress();
+      updateVnavPath();
+    }
     if (randomReady) {
       configureRandomStart();
       APPROACH_IDS.forEach((id) => { if (CHECKS[id](state)) guided.done[id] = true; });
@@ -5050,10 +5117,12 @@
     document.getElementById('eisGrossWeight').textContent = `${(aircraftWeightKg() / 1000).toFixed(1)} t`;
     const cur = document.getElementById('approachCurrent');
     const badge = document.getElementById('weatherBadge');
-    if (cur) cur.textContent = mobileLayout.matches ? ACTIVE.title : `EHEH · ${ACTIVE.title}`;
+    document.getElementById('approachModeLabel').textContent = sim.radio ? (sim.radio.executed ? 'APPROACH' : 'ARRIVAL') : 'APPROACH';
+    const label = inboundLabel() || ACTIVE.title;
+    if (cur) cur.textContent = mobileLayout.matches ? label : `EHEH · ${label}`;
     if (badge) { badge.textContent = ACTIVE.weather.label; badge.title = ACTIVE.weather.label; }
     const title = document.getElementById('scenarioTitle');
-    if (title) title.textContent = `EHEH · ${ACTIVE.title}`;
+    if (title) title.textContent = `EHEH · ${label}`;
     const qnh = document.getElementById('scenarioQnh');
     if (qnh) qnh.textContent = `QNH ${targetQnh()} hPa`;
     if (dom.hudDme) {
@@ -5067,6 +5136,7 @@
       let entryText;
       if (sim.missed) entryText = 'Missed approach';
       else if (sim.shortFinalMode) entryText = 'Short final';
+      else if (sim.radio) entryText = sim.radio.executed ? ACTIVE.transitionName : '';
       else if (ACTIVE.legacy) entryText = 'IPTAS 2F · EH594';
       else {
         const fixName = ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start';
@@ -5311,10 +5381,16 @@
   }
 
   function openPlateDialog() {
+    if (sim.radio && !sim.radio.expected) {
+      window.open('assets/plates/EHEH-STAR.pdf', '_blank', 'noopener');
+      return;
+    }
     const dlg = document.getElementById('plateDialog');
     const content = document.getElementById('plateContent');
     if (!dlg || !content) return;
-    content.innerHTML = EHEHApproaches.renderPlate(ACTIVE);
+    content.innerHTML = EHEHApproaches.renderPlate(sim.radio ? EHEHApproaches.buildScenario({
+      runway: ACTIVE.runwayId, variant: ACTIVE.variant, transition: ACTIVE.transitionId, weather: ACTIVE.weather
+    }) : ACTIVE);
     const h = document.getElementById('plateTitle');
     if (h) h.textContent = ACTIVE.title;
     openTrainerDialog(dlg);
@@ -5346,6 +5422,7 @@
   }
 
   function onFinal() {
+    if (sim.radio && (!sim.radio.executed || sim.activeWp <= sim.radio.entryIndex)) return false;
     return sim.phase === 'air' && !sim.missed && (sim.shortFinalMode ||
       (sim.ilsAlong <= 5.9 && sim.ilsAlong >= -0.5 &&
        (ROUTE_POINTS[sim.activeWp]?.runway || Math.abs(sim.runwayCrossNm) <= 0.45)));
@@ -7033,6 +7110,7 @@
       if (!btn) return;
       const action = btn.dataset.action;
       if (action === 'hint') toggleHint();
+      else if (action === 'radio') ArrivalRadio.open();
       else if (action === 'confirm') confirmApproach(guided.focusId);
       else if (action === 'run-landing') runLandingChecklist();
       else if (action === 'reset') resetRun();
@@ -7250,13 +7328,17 @@
     const dt = Math.min(100, Math.max(0, now - sim.lastFrame));
     sim.lastFrame = now;
     if (!paused && dt > 0) {
-      sim.t += dt / 1000;
-      tickGear(dt);
-      tickFlaps(dt);
-      tickFlight(dt);
-      updateMinsState();
-      radioCallouts.update();
-      checkDecisionPoint();
+      const steps = sim.radio ? ArrivalRadio.rate() : 1;
+      for (let i = 0; i < steps; i++) {
+        sim.t += dt / 1000;
+        tickGear(dt);
+        tickFlaps(dt);
+        tickFlight(dt);
+        updateMinsState();
+        radioCallouts.update();
+        checkDecisionPoint();
+        if (sim.radio) ArrivalRadio.step(ACTIVE, sim);
+      }
     }
     const flapMoving = Math.abs(state.flapPos - flapTravelFor(state.flaps)) > 1e-4;
     const gearTransit = !!state.gear.transit;
@@ -7295,8 +7377,18 @@
     bindChrome();
     bindApproachUi();
     ArrivalRadio.bind({
-      pause() { const running = !paused; setPaused(true); return running; },
-      resume: () => setPaused(false),
+      pause: () => setPaused(!paused),
+      paused: () => paused,
+      refresh: renderAll,
+      route: replaceArrivalRoute,
+      endLeg() {
+        if (state.mcp.modes.rollMode === 'LNAV') state.mcp.modes.rollMode = 'CWS R';
+      },
+      reference(values) {
+        Object.assign(ACTIVE.plan, values);
+        refreshApproachText();
+        handleChange();
+      },
       start(p) {
         installScenario(p);
         resetRun(true);
@@ -7304,7 +7396,8 @@
         resizeCockpit();
       },
       current: () => ({ sim, p: ACTIVE, baro: state.baro }),
-      captured: () => state.mcp.modes.locCaptured,
+      established: () => ACTIVE.isRnp ? state.mcp.modes.rollMode === 'LNAV' && state.nav.verified :
+        state.mcp.modes.locCaptured || (ilsApproachConfigured() && Math.abs(sim.locDots) < 1),
       fo: v => v == null ? (!state.baro.foStd && pushBaroStd('fo')) : setBaro('fo', v),
       progress() {
         const next = activeNextWaypoint();

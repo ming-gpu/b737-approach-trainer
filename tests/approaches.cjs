@@ -10,7 +10,8 @@ const { pathToFileURL } = require('url');
 const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 const LOCAL_PLATES = [
   'EHEH-IAC-03-ILS-LOC-X.pdf', 'EHEH-IAC-03-ILS-LOC-Y.pdf', 'EHEH-IAC-03-RNP-Y.pdf',
-  'EHEH-IAC-21-ILS-LOC-X.pdf', 'EHEH-IAC-21-ILS-LOC-Y.pdf', 'EHEH-IAC-21-RNP-Y.pdf'
+  'EHEH-IAC-21-ILS-LOC-X.pdf', 'EHEH-IAC-21-ILS-LOC-Y.pdf', 'EHEH-IAC-21-RNP-Y.pdf',
+  'EHEH-STAR.pdf'
 ];
 for (const name of LOCAL_PLATES) {
   const file = path.join(__dirname, '..', 'assets', 'plates', name);
