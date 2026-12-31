@@ -30,13 +30,13 @@ window.ArrivalRadio = (() => {
   function startConfig(config) {
     if (!config) return;
     const p = config.scenario;
-    const launch = ArrivalRoute.build(p, { startNm: config.startNm });
+    const launch = ArrivalRoute.build(p, { startNm: config.startNm, starId: config.starId });
     const plan = { weightKg: 65752, flaps: 30, vref: 146, autobrake: '3' };
     if (dialog.open) dialog.close();
     if (setupDialog.open) setupDialog.close();
     const c = {
       mode: config.mode, hidden: !!config.hidden,
-      starId: config.starId, starName: config.starName, entryFix: config.entryFix,
+      starId: config.starId, starName: config.starName, entryFix: config.entryFix, startFix: config.startFix,
       runwayId: config.runwayId, variantId: config.variantId, variantLabel: config.variantLabel,
       transitionId: config.transitionId, transitionName: config.transitionName,
       approachLabel: config.approachLabel, startNm: config.startNm
@@ -62,7 +62,7 @@ window.ArrivalRadio = (() => {
     if (!p.arrivalConfig) return null;
     const cfg = p.arrivalConfig;
     assignment = buildAssignment(p);
-    route = ArrivalRoute.build(assignment, { startNm: cfg.startNm });
+    route = ArrivalRoute.build(assignment, { startNm: cfg.startNm, starId: cfg.starId });
     return {
       stage: 'inbound', station: station.control,
       star: route.star, starName: route.starName, startNm: cfg.startNm,
@@ -492,7 +492,7 @@ window.ArrivalRadio = (() => {
         (wx.gustKt > wx.windSpd ? ` · gusts <b>${wx.gustKt} kt</b>` : '') +
         `<p class="setup-meta">${randomMode
           ? `Random arrival start between 16 and 24 NM before the first fix. STAR and approach are assigned by ATC.`
-          : `Start at FL120, 18 NM before ${setup.manual.starId === 'DENU2E' ? 'DENUT' : 'LNO'}.`}</p>` +
+          : `Start at FL120, 18 NM before ${(ArrivalSetup.STARS.find(s => s.id === setup.manual.starId) || {}).startFix || 'the first fix'}.`}</p>` +
         (liveWx ? `<span class="weather-live-meta">Live EHEH METAR · ${esc(wx.sourceName || 'VATSIM')} · wind converted to magnetic${estimated ? ' · ceiling estimated' : ''}</span>` : '');
     } else {
       target.innerHTML = '<span class="weather-error">No weather selected.</span>';

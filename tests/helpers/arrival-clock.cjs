@@ -46,6 +46,28 @@ async function reply(page) {
   if (!open) await page.click('#arrivalClose');
 }
 
+// Select a STAR from the open CDU ARR EHEH page, paging forward if needed.
+async function pickCduStar(page, starId) {
+  const wanted = String(starId).toUpperCase();
+  for (let i = 0; i < 4; i++) {
+    const lsk = await page.evaluate((id) => {
+      for (const cell of document.querySelectorAll('#arrivalCDU .cdu-cell')) {
+        const text = (cell.innerText || '').replace(/\s+/g, ' ').trim();
+        if (new RegExp(`^STAR\\s+${id}(?:<|$)`).test(text)) {
+          return cell.getAttribute('data-cell-lsk');
+        }
+      }
+      return null;
+    }, wanted);
+    if (lsk) {
+      await page.locator(`#arrivalCDU [data-lsk="${lsk}"]`).click();
+      return lsk;
+    }
+    await page.locator('#arrivalCDU [data-key="NEXT"]').click();
+  }
+  throw new Error(`STAR ${starId} not found in CDU arrival list`);
+}
+
 async function advanceUntil(page, predicate, options) {
   const opts = options || {};
   const limit = opts.limit || 80000;
@@ -92,5 +114,6 @@ module.exports = {
   snapshot,
   advanceUntil,
   advanceToPending,
-  reply
+  reply,
+  pickCduStar
 };

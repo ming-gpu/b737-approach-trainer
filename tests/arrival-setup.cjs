@@ -22,7 +22,7 @@ assert.ok(globalThis.EHEHWeather, 'EHEHWeather missing');
 const env = globalThis;
 const wxEnv = globalThis;
 assert.equal(typeof required.pickRandom, 'function');
-assert.equal(required.STARS.length, 2);
+assert.equal(required.STARS.length, 8);
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -39,8 +39,14 @@ function stub(values) {
 
 // STARS and deterministic option matrix.
 assert.deepEqual(JSON.parse(JSON.stringify(Setup.STARS)), [
-  { id: 'DENU2E', name: 'DENUT 2E', entry: 'IPTAS' },
-  { id: 'LNO4E', name: 'LNO 4E', entry: 'SOPVI' }
+  { id: 'DENU2E', name: 'DENUT 2E', entry: 'IPTAS', startFix: 'DENUT' },
+  { id: 'LNO4E', name: 'LNO 4E', entry: 'SOPVI', startFix: 'LNO' },
+  { id: 'HELE6E', name: 'HELEN 6E', entry: 'IPTAS', startFix: 'HELEN' },
+  { id: 'LAMS4E', name: 'LAMSO 4E', entry: 'IPTAS', startFix: 'LAMSO' },
+  { id: 'MOLI4E', name: 'MOLIX 4E', entry: 'IPTAS', startFix: 'MOLIX' },
+  { id: 'REDF4E', name: 'REDFA 4E', entry: 'IPTAS', startFix: 'REDFA' },
+  { id: 'TOPP4E', name: 'TOPPA 4E', entry: 'IPTAS', startFix: 'TOPPA' },
+  { id: 'OSGO2E', name: 'OSGOS 2E', entry: 'SOPVI', startFix: 'OSGOS' }
 ]);
 const expectedPairs = [];
 for (const runwayId of ['21', '03']) {
@@ -54,6 +60,7 @@ for (const star of Setup.STARS) {
     assert.equal(option.starId, star.id);
     assert.equal(option.starName, star.name);
     assert.equal(option.entry, star.entry);
+    assert.equal(option.startFix, star.startFix);
     assert.ok(option.transitionId.startsWith(star.entry), `bad transition ${option.transitionId}`);
     assert.ok(option.transitionName);
     assert.ok(option.variantLabel);
@@ -171,6 +178,7 @@ for (const star of Setup.STARS) {
     assert.equal(built.starId, star.id);
     assert.equal(built.starName, star.name);
     assert.equal(built.entryFix, star.entry);
+    assert.equal(built.startFix, star.startFix);
     assert.equal(built.runwayId, option.runwayId);
     assert.equal(built.variantId, option.variantId);
     assert.equal(built.variantLabel, option.variantLabel);
@@ -196,10 +204,16 @@ assert.throws(() => Setup.buildManual({ starId: 'DENU2E', runwayId: '99', varian
 
 // LNO does not allow DENUT transitions: every LNO option is SOPVI entry and vice versa.
 for (const option of Setup.optionsForStar('LNO4E')) assert.ok(option.transitionId.startsWith('SOPVI'));
+for (const option of Setup.optionsForStar('OSGO2E')) assert.ok(option.transitionId.startsWith('SOPVI'));
+for (const id of ['HELE6E', 'LAMS4E', 'MOLI4E', 'REDF4E', 'TOPP4E']) {
+  for (const option of Setup.optionsForStar(id)) assert.ok(option.transitionId.startsWith('IPTAS'));
+}
 
 // Random picks use generated weather, pick a valid option, and are serialization-safe.
+const pickedStars = new Set();
 for (let i = 0; i < 120; i++) {
   const picked = Setup.pickRandom({ rng: seeded(5000 + i) });
+  pickedStars.add(picked.starId);
   assert.equal(picked.mode, 'random');
   assert.equal(picked.hidden, true);
   assert.ok(Number.isInteger(picked.startNm) && picked.startNm >= 16 && picked.startNm <= 24);
@@ -216,12 +230,14 @@ for (let i = 0; i < 120; i++) {
   assert.ok(match, `picked option not in catalog: ${picked.runwayId}-${picked.variantId}-${picked.transitionId}`);
   assert.equal(picked.starName, match.starName);
   assert.equal(picked.entryFix, match.entry);
+  assert.equal(picked.startFix, match.startFix);
   assert.equal(picked.approachLabel, match.label);
   assert.equal(picked.scenario.runwayId, picked.runwayId);
   assert.equal(picked.scenario.variant, picked.variantId);
   assert.equal(picked.scenario.transitionId, picked.transitionId);
   assert.deepEqual(JSON.parse(JSON.stringify(picked)), picked, 'random result must be serialization-safe');
 }
+assert.equal(pickedStars.size, Setup.STARS.length, 'random picks should cover the STAR catalog');
 
 // Supplied live weather is cloned and recalculated for the selected runway.
 const liveWx = {
