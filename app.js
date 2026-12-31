@@ -349,9 +349,9 @@
     }
     if (ACTIVE.procedural) {
       const { flaps, autobrake } = ACTIVE.plan;
-      a.focusExpect = `QNH ${q} hPa · both altimeters`;
-      a.instruction = `Preselect ${q} hPa on CAPT BARO while STD is selected, then push the knob at ${fix} to switch to QNH. Open ATC / CDU to set F/O BARO independently and cross-check both settings.`;
-      a.hint = `Set both to ${q} hPa. Confirm each checklist response after checking the indication.`;
+      a.focusExpect = `QNH ${q} hPa · CAPT and linked F/O`;
+      a.instruction = `Preselect ${q} hPa on BARO while STD is selected, then push the knob at ${fix} to switch to QNH. The F/O altimeter follows the Captain.`;
+      a.hint = `Rotate or drag the BARO knob to preselect ${q} under STD, then push it to switch to QNH. CAPT and linked F/O must both read ${q} hPa.`;
       Object.assign(APPROACH_MAP.autobrake, {
         expect: autobrake, focusExpect: `Autobrake ${autobrake} · armed`,
         instruction: `Select autobrake ${autobrake} as briefed on APPROACH REF.`,
@@ -3831,18 +3831,14 @@
   function renderBaroNav() {
     const b = state.baro;
     const dialed = b.captStd ? b.prevCapt : b.capt;
-    dom.baroCaptKnob.title = ACTIVE.procedural
-      ? `Captain BARO. Rotate to ${b.captStd ? 'preselect QNH' : 'set QNH'}; click to ${b.captStd ? 'switch to QNH' : 'push STD'}. Set F/O pressure in ATC / CDU.`
-      : `Drag, scroll or use arrow keys to ${b.captStd ? 'preselect QNH' : 'set QNH'}. Click to ${b.captStd ? 'switch to QNH' : 'push STD'}. F/O altimeter follows CAPT.`;
-    dom.baroCaptKnob.setAttribute('aria-label', ACTIVE.procedural
-      ? `Captain altimeter setting, ${b.captStd ? 'QNH ' + b.prevCapt + ' preselected, click to switch to QNH' : 'QNH ' + b.capt + ', click to push STD'}`
-      : `Altimeter setting (CAPT and F/O linked), ${b.captStd ? 'QNH ' + b.prevCapt + ' preselected, click to switch to QNH' : 'QNH ' + b.capt + ', click to push STD'}`);
+    dom.baroCaptKnob.title = `Drag, scroll or use arrow keys to ${b.captStd ? 'preselect QNH' : 'set QNH'}. Click to ${b.captStd ? 'switch to QNH' : 'push STD'}. F/O altimeter follows CAPT.`;
+    dom.baroCaptKnob.setAttribute('aria-label', `Altimeter setting (CAPT and linked F/O), ${b.captStd ? 'QNH ' + b.prevCapt + ' preselected, click to switch to QNH' : 'QNH ' + b.capt + ', click to push STD'}`);
     dom.baroCapt.textContent = b.captStd ? 'STD' : String(b.capt);
     dom.baroCapt.classList.toggle('std', b.captStd);
     dom.baroCaptKnob.setAttribute('aria-valuenow', String(dialed));
     dom.baroCaptKnob.setAttribute('aria-valuetext', (b.captStd
       ? `Standard pressure 1013 hectopascals, QNH ${b.prevCapt} preselected`
-      : `${b.capt} hectopascals`) + (ACTIVE.procedural ? ', captain' : ', linked to first officer'));
+      : `${b.capt} hectopascals`) + ', CAPT and linked F/O');
     dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((dialed - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
 
     const n = state.nav;
@@ -4085,7 +4081,7 @@
   function stateText(id) {
     const s = state;
     switch (id) {
-      case 'baro': return `QNH ${s.baro.captStd ? 'STD' : s.baro.capt}` + (ACTIVE.procedural ? ` / ${s.baro.foStd ? 'STD' : s.baro.fo}` : '');
+      case 'baro': return `QNH ${s.baro.captStd ? 'STD' : s.baro.capt}`;
       case 'nav': return ACTIVE.isRnp ? `GNSS · RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : `${s.nav.active} · ${pad(s.nav.crs, 3)}°`;
       case 'autobrake': return s.brakeDisarmed ? 'DISARM' : s.autobrake === 'OFF' ? 'OFF' : `${s.autobrake} armed`;
       case 'gear': return s.gear.transit ? 'IN TRANSIT' : (s.gear.position === 'down' && s.gear.handle === 'down') ? '3 GREEN' : 'UP';
@@ -4185,8 +4181,7 @@
         fc.classList.add('done');
         fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">9 / 9</span> APPROACH COMPLETE</div>
           <h3 class="focus-title">Configured for the approach</h3>
-          <p class="focus-text">All nine approach items are complete. Run the landing checklist to verify the four critical items before landing.</p>
-          <div class="focus-actions"><button class="btn green focus-cta" type="button" data-action="run-landing">Run landing checklist</button></div>`;
+          <p class="focus-text">All nine approach items are complete. Continuing to the landing checklist.</p>`;
         return;
       }
       const id = guided.focusId;
@@ -4367,7 +4362,7 @@
     }
     if (ACTIVE.procedural && !free) dom.sideSub.textContent = landing
       ? 'Verify each item in sequence using its checklist row.'
-      : 'Check each indication, then confirm the response in sequence. Set F/O pressure in ATC / CDU.';
+      : 'Check each indication, then confirm the response in sequence. The F/O altimeter follows the Captain.';
     const flightShown = !!(sim.shortFinalMode || sim.touchdown || sim.phase !== 'air');
     dom.freeCard.hidden = !free || flightShown;
     dom.sideNote.hidden = free;
@@ -4536,7 +4531,7 @@
     if (guided.mode === 'free') {
       text = 'Free play · all controls live';
     } else if (guided.phase === 'approach') {
-      if (approachAllDone()) text = 'Approach checklist complete — run the landing checklist';
+      if (approachAllDone()) text = 'Approach checklist complete — starting landing checklist';
       else {
         const it = APPROACH_MAP[guided.focusId];
         text = it ? `Approach checklist — ${it.title}` : 'Approach checklist';
@@ -4658,8 +4653,10 @@
         if (!ACTIVE.procedural && ok && !guided.done[id]) { guided.done[id] = true; newly.push(id); }
         else if (!ok && guided.done[id]) { guided.done[id] = false; }
       });
-      if (newly.length) {
-        if (approachAllDone()) sound.chime();
+      if (newly.length && approachAllDone()) {
+        sound.chime();
+        runLandingChecklist();
+        return;
       }
       if (guided.done[guided.focusId]) {
         const next = approachNextId();
@@ -4706,9 +4703,13 @@
       sound.invalid();
     } else {
       guided.done[id] = true;
+      if (approachAllDone()) {
+        sound.chime();
+        runLandingChecklist();
+        return;
+      }
       guided.focusId = approachNextId() || id;
-      if (approachAllDone()) sound.chime();
-      else sound.click();
+      sound.click();
     }
     renderAll();
   }
@@ -5457,7 +5458,7 @@
         <span>FAF <strong>${a.faf} · 2,000 ft</strong> · ${pad(a.crs, 3)}° MAG · 5.9 NM to THR<br>
           Final modes <strong>LNAV · ${baro ? 'VNAV PTH' : 'V/S'}</strong> · ${baro ? '3° Baro-VNAV' : 'Monitor descent profile to MDA'}</span>
         <span class="${navOk ? 'ok' : 'bad'}">GPS UPDATE ${a.gpsUpdate ? 'ON' : 'OFF'} · ANP ${state.nav.anpNm.toFixed(2)} NM / RNP ${a.rnpNm} NM</span>
-        <span class="${CHECKS.baro(state) ? 'ok' : 'bad'}">Local QNH ${targetQnh()} hPa · CAPT ${state.baro.captStd ? 'STD' : state.baro.capt} · F/O ${state.baro.foStd ? 'STD' : state.baro.fo}
+        <span class="${CHECKS.baro(state) ? 'ok' : 'bad'}">Local QNH ${targetQnh()} hPa · CAPT/F/O ${state.baro.captStd ? 'STD' : state.baro.capt}
           ${baro ? `<br>OAT ${a.weather.tempC}°C · chart minimum ${a.minTempC}°C` : ''}</span>
         <span class="${e.minsMode === 'BARO' && e.minsActive && selectedMinimum() === a.decisionAltFt ? 'ok' : 'bad'}">Practice ${a.decisionLabel} · set BARO ${a.decisionAltFt} ft on MINS<br>Selected · ${mins}</span>
       </div>
@@ -5964,30 +5965,14 @@
   /* ------------------------------------------------------------------------
      Mutations: baro, course, MCP, autobrake, transponder
      ------------------------------------------------------------------------ */
-  // Rotating a BARO knob while STD is selected preselects the QNH memory
-  // without leaving standard pressure. Pushing the knob switches to it.
+  // Rotating the BARO knob while STD is selected preselects the shared QNH
+  // memory without leaving standard pressure. Pushing the knob switches to it.
+  // CAPT and F/O altimeters are always linked to the same setting.
   function setBaro(which, value, opts) {
     if (which !== 'capt' && which !== 'fo') return;
     const v = clamp(Math.round(value), QNH_MIN, QNH_MAX);
     const b = state.baro;
     const activate = !!(opts && opts.activate);
-    if (ACTIVE.procedural) {
-      const key = which === 'fo' ? 'prevFo' : 'prevCapt';
-      if (b[which + 'Std'] && !activate) {
-        if (b[key] === v) return;
-        b[key] = v;
-        sound.click();
-        handleChange();
-        return;
-      }
-      b[which] = v;
-      b[which + 'Std'] = false;
-      b[key] = v;
-      sound.click();
-      handleChange();
-      return;
-    }
-    // F/O altimeter is linked to the Captain's BARO setting.
     if (b.captStd && !activate) {
       if (b.prevCapt === v && b.prevFo === v) return;
       b.prevCapt = v; b.prevFo = v;
@@ -6004,19 +5989,10 @@
   }
 
   // EFIS BARO knob push: switches between STD (1013 hPa) and the selected or
-  // preselected QNH without losing the memory value.
+  // preselected QNH without losing the memory value. CAPT and F/O are linked.
   function pushBaroStd(which) {
     if (which !== 'capt' && which !== 'fo') return;
     const b = state.baro;
-    if (ACTIVE.procedural) {
-      const key = which === 'fo' ? 'prevFo' : 'prevCapt';
-      if (!b[which + 'Std']) b[key] = b[which];
-      b[which + 'Std'] = !b[which + 'Std'];
-      b[which] = b[which + 'Std'] ? 1013 : b[key];
-      sound.click();
-      handleChange();
-      return;
-    }
     if (b.captStd) {
       b.captStd = false; b.foStd = false;
       b.capt = b.prevCapt; b.fo = b.prevFo;
@@ -7178,7 +7154,6 @@
       if (action === 'hint') toggleHint();
       else if (action === 'radio') ArrivalRadio.open();
       else if (action === 'confirm') confirmApproach(guided.focusId);
-      else if (action === 'run-landing') runLandingChecklist();
       else if (action === 'reset') resetRun();
       else if (action === 'free') enterFreePlay();
     });
@@ -7464,10 +7439,9 @@
         sound.setPaused(false);
         resizeCockpit();
       },
-      current: () => ({ sim, p: ACTIVE, baro: state.baro }),
+      current: () => ({ sim, p: ACTIVE }),
       established: () => ACTIVE.isRnp ? state.mcp.modes.rollMode === 'LNAV' && state.nav.verified :
         state.mcp.modes.locCaptured || (ilsApproachConfigured() && Math.abs(sim.locDots) < 1),
-      fo: v => v == null ? (!state.baro.foStd && pushBaroStd('fo')) : setBaro('fo', v, { activate: true }),
       progress() {
         const next = activeNextWaypoint();
         return { ...ACTIVE.plan, wp: next?.wp.name, dist: next?.dist,

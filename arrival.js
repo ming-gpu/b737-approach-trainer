@@ -285,7 +285,7 @@ window.ArrivalRadio = (() => {
       `<button type="button" data-atc-reply="${i}"${api.paused() ? ' disabled' : ''}>${esc(s.text)}</button>`).join('');
   }
   function paint() {
-    const { p, sim, baro } = api.current();
+    const { p, sim } = api.current();
     const r = sim.radio;
     if (!r) return;
     lastRadio = r;
@@ -298,7 +298,6 @@ window.ArrivalRadio = (() => {
     el('arrivalWeather').textContent = `Information Alpha. Runway ${p.runwayId} dry. ${p.weather.label}.`;
     el('arrivalPlate').hidden = !r.expected;
     el('arrivalPlate').href = p.officialPdf;
-    el('arrivalBaro').textContent = `F/O BARO · ${baro.foStd ? 'STD' : baro.fo} / CAPT ${baro.captStd ? 'STD' : baro.capt}`;
     el('arrivalRef').textContent = `Flaps ${p.plan.flaps} · VREF ${p.plan.vref} kt · Target ${ArrivalPerformance.target(p.plan.weightKg,p.plan.flaps,p)} kt`;
     el('arrivalBrake').innerHTML = ['1','2','3','MAX'].map(v => `<button data-brake="${v}" aria-pressed="${v===p.plan.autobrake}">${v}</button>`).join('');
     const log = el('transmissions');
@@ -332,11 +331,10 @@ window.ArrivalRadio = (() => {
     if (dialog.open && displayedSecond !== Math.floor(sim.t)) updatePosition();
   }
   function open() {
-    const { sim, baro } = api.current();
+    const { sim } = api.current();
     if (!sim.radio) { openSetup(); return; }
     setSpeed(1);
     dialog.showModal();
-    el('foSetting').value = baro.fo;
     if (!cdu) cdu = ArrivalCDU.mount(el('arrivalCDU'), {
       assignment, star: route.star,
       getFlight: () => ({
@@ -591,12 +589,6 @@ window.ArrivalRadio = (() => {
       if (kind === 'readback') acknowledge();
       else if (kind === 'next') { if (dialog.open) dialog.close(); openSetup(); }
       else if (kind === 'restart') { if (activeConfig) startConfig(activeConfig); }
-      else if (kind === 'set' || kind === 'std') {
-        const field = el('foSetting');
-        if (kind === 'set' && !field.reportValidity()) return;
-        api.fo(kind === 'set' ? field.valueAsNumber : null);
-        paint();
-      }
     };
     bindSetup();
   }

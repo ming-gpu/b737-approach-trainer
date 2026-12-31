@@ -46,7 +46,7 @@ The initial approach is **Eindhoven (EHEH), IPTAS 2F arrival, ILS X RWY 21**, in
 
 ## Modes
 
-- **Guided**: nine-item approach checklist, then four-item landing verification. The sidebar shows the current item and hints. Completion shows time, items, hints used and landing configuration. On final, the checklist finishes quietly in the sidebar. The transponder starts verified as TA/RA. The other items depend on the selected exercise.
+- **Guided**: nine-item approach checklist that moves directly into four-item landing verification when complete. The sidebar shows the current item and hints. Completion shows time, items, hints used and landing configuration. On final, the checklist finishes quietly in the sidebar. The transponder starts verified as TA/RA. The other items depend on the selected exercise.
 - **Free play**: every control stays live, the guided checklist is snapshotted and restored when you return.
 - **Short final** enters free play at 2.0 NM with the selected weather, QNH set, flaps 30, Vref+5 (151 kt), gear down, landing lights on, spoilers armed and autobrake 3. It uses the final modes in the table above. ILS starts with dual CMD and FLARE armed. **Restart final** repeats the preset.
 - **Pause / Resume**: the top-bar button freezes the flight model, flight timer, flap/gear transit timers, touchdown/rollout state, outside view and scheduled completion. Resume continues from the same state.

@@ -75,7 +75,7 @@ function replay(skipApproach, landFull) {
     }
     if (r.executed && sim.activeWp > r.entryIndex && sim.phase === 'air') {
       if (state.baro.captStd && sim.activeWp > ROUTE_POINTS.findIndex(w => w.name === ACTIVE.legacyQnhSwitch)) {
-        setBaro('capt', ACTIVE.qnh, { activate: true }); setBaro('fo', ACTIVE.qnh, { activate: true });
+        setBaro('capt', ACTIVE.qnh, { activate: true });
         if (ACTIVE.isRnp) {
           state.efis.minsActive = true;
           state.efis.minsMode = 'BARO';

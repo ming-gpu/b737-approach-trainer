@@ -298,9 +298,17 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
   await p.locator('.light-switch[data-light="left"]').click();
   await p.locator('.light-switch[data-light="right"]').click();
   await p.waitForTimeout(150);
-  if ((await txt(p, '#progressCount')) !== '9 / 9') fail('guided approach did not complete 9/9: ' + await txt(p, '#progressCount'));
-  await p.locator('#focusCard [data-action="run-landing"]').click();
-  await p.waitForTimeout(120);
+  const autoLanding = await p.evaluate(() => ({
+    done: Object.values(window.__trainerSnapshot().guided.done).filter(Boolean).length,
+    phase: window.__trainerSnapshot().guided.phase,
+    title: (document.getElementById('sideTitle')?.textContent || '').trim(),
+    focus: (document.getElementById('focusCard')?.innerText || ''),
+    progress: (document.getElementById('progressCount')?.textContent || '').trim()
+  }));
+  if (autoLanding.done !== 9) fail('guided approach did not complete 9/9: ' + JSON.stringify(autoLanding));
+  if (autoLanding.phase !== 'landing' || autoLanding.title !== 'Landing checklist' || autoLanding.progress !== '0 / 4' || !/LANDING/i.test(autoLanding.focus)) {
+    fail('Approach completion did not go directly to landing checklist: ' + JSON.stringify(autoLanding));
+  }
   for (const id of ['start', 'speedbrake', 'gear', 'flaps']) {
     await p.locator(`.check-row[data-item="${id}"]`).click();
     await p.waitForTimeout(60);
