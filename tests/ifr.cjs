@@ -30,7 +30,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
     window.__clickPlays = 0;
     const bstart = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
-      if (!this.loop) window.__clickPlays++;
+      if (!this.loop && /Object\.click/.test((new Error()).stack || '')) window.__clickPlays++;
       return bstart.apply(this, args);
     };
     const play = HTMLMediaElement.prototype.play;
