@@ -757,6 +757,8 @@
     _gearMotorEnded: false,
     _htmlReady: false, _htmlLoops: null, _htmlGear: null, _htmlPools: null, _htmlIdx: null,
     _htmlLoopRetryAt: 0, _htmlGearRetryAt: 0, _sfxOn: false,
+    _radioCache: null, _radioBuffers: null, _radioSeq: 0,
+    _radioHtmlList: null, _radioHtmlCurrent: null,
     _lastPlay: null,
 
     _ensureContext() {
@@ -764,6 +766,8 @@
       if (this.ctx) {
         this._gearVoice = null;
         this._resumePending = this._suspendPending = false;
+        this._radioBuffers = null;
+        this._radioCache = null;
         this._ctxGen++;
       }
       if (this._ctxFailed || !this._AudioCtor) return null;
@@ -1214,6 +1218,139 @@
       this._synth.clear();
     },
 
+    stopRadio() {
+      this._radioSeq = (this._radioSeq || 0) + 1;
+      if (this._voices) {
+        this._voices.filter((v) => v.tag === 'radio').forEach((v) => this._stopVoice(v, true));
+      }
+      if (this._radioHtmlList) {
+        this._radioHtmlList.forEach((a) => {
+          try {
+            if (!a.paused) a.pause();
+            if (a.currentTime !== 0) a.currentTime = 0;
+            if (a.volume !== 0) a.volume = 0;
+          } catch (err) {}
+        });
+        this._radioHtmlList = null;
+      }
+      this._radioHtmlCurrent = null;
+    },
+
+    _playRadioHtml(paths, opts, token) {
+      this._initHtml();
+      if (typeof Audio === 'undefined') return false;
+      const gainValue = clamp(Number(opts && opts.gain != null ? opts.gain : 0.8) || 0, 0, 1);
+      if (gainValue <= 0) return false;
+      const list = paths.map((src) => {
+        try {
+          const a = new Audio();
+          a.preload = 'auto';
+          a.volume = 0;
+          a.src = src;
+          if (typeof a.load === 'function') a.load();
+          return a;
+        } catch (err) { return null; }
+      }).filter(Boolean);
+      if (!list.length) return false;
+      this._radioHtmlList = list;
+      let index = 0;
+      const playNext = () => {
+        if (token !== this._radioSeq || this._paused || this.muted || !this._visible) return;
+        if (index >= list.length) {
+          this._radioHtmlCurrent = null;
+          this._radioHtmlList = null;
+          return;
+        }
+        const a = list[index++];
+        this._radioHtmlCurrent = a;
+        a.volume = gainValue;
+        let advanced = false;
+        const advance = () => {
+          if (advanced) return;
+          advanced = true;
+          if (this._radioHtmlCurrent === a) this._radioHtmlCurrent = null;
+          playNext();
+        };
+        a.addEventListener('ended', advance, { once: true });
+        a.addEventListener('error', advance, { once: true });
+        try {
+          const p = a.play();
+          if (p && typeof p.catch === 'function') p.catch(() => advance());
+        } catch (err) { advance(); }
+      };
+      playNext();
+      return true;
+    },
+
+    playRadio(paths, opts) {
+      const list = (Array.isArray(paths) ? paths : [paths])
+        .filter((src) => typeof src === 'string' && src);
+      if (!list.length) return false;
+      if (this.muted || this._paused || !this._visible) {
+        this.stopRadio();
+        return false;
+      }
+      this.ensure();
+      this.stopRadio();
+      const token = this._radioSeq;
+      if (this._mode === 'html') return this._playRadioHtml(list, opts, token);
+      if (!this.ctx || !this.bus) return false;
+      if (!this._radioBuffers) this._radioBuffers = {};
+      if (!this._radioCache) this._radioCache = {};
+      const buffers = this._radioBuffers;
+      const cache = this._radioCache;
+      const load = (src) => {
+        if (buffers[src]) return Promise.resolve(buffers[src]);
+        if (cache[src]) return cache[src];
+        const promise = fetch(src).then((res) => {
+          if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
+          return res.arrayBuffer();
+        }).then((data) => {
+          if (!this.ctx) throw new Error('no audio context');
+          return this.ctx.decodeAudioData(data);
+        }).then((buf) => {
+          if (buf) buffers[src] = buf;
+          return buf;
+        }).catch(() => {
+          delete cache[src];
+          return null;
+        });
+        cache[src] = promise;
+        return promise;
+      };
+      Promise.all(list.map(load)).then((loaded) => {
+        if (token !== this._radioSeq || this.muted || this._paused || !this._visible) return;
+        const ctx = this.ctx;
+        if (!ctx || !this.bus || this._mode !== 'webaudio') return;
+        const gainValue = clamp(Number(opts && opts.gain != null ? opts.gain : 0.8) || 0, 0, 1);
+        if (gainValue <= 0) return;
+        let start = ctx.currentTime + 0.04;
+        let scheduled = 0;
+        loaded.forEach((buf) => {
+          if (!buf) return;
+          if (scheduled) start += 0.09;
+          try {
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const gain = ctx.createGain();
+            gain.gain.value = gainValue;
+            src.connect(gain);
+            gain.connect(this.bus);
+            const voice = { src, gain, tag: 'radio', stopped: false };
+            this._voices.push(voice);
+            src.onended = () => {
+              this._removeVoice(voice);
+              try { gain.disconnect(); } catch (err) {}
+            };
+            src.start(start);
+            start += Math.max(0.05, buf.duration);
+            scheduled++;
+          } catch (err) {}
+        });
+      });
+      return true;
+    },
+
     _playHtmlSample(name, gain, rate) {
       const pool = this._htmlPools && this._htmlPools[name];
       if (!pool || !pool.length) return false;
@@ -1314,6 +1451,7 @@
     },
 
     _silenceAll(suspend) {
+      this.stopRadio();
       this._killSynth();
       this._setSfx(false);
       this._stopVoices(null, true);
@@ -1665,13 +1803,6 @@
       if (this.muted) return;
       if (!this.playSample('chimeComplete')) {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.07, i * 0.13));
-      }
-    },
-    radioChime() {
-      if (this.muted) return;
-      if (!this.playSample('chimeComplete', { gain: 0.42 })) {
-        this.tone(880, 0.11, 'sine', 0.055);
-        this.tone(1174.66, 0.18, 'sine', 0.055, 0.12);
       }
     },
     warn() {
@@ -7726,7 +7857,7 @@
       paused: () => paused,
       setPaused: next => { if (paused !== !!next) setPaused(!!next); },
       restart: () => restartCurrentRun(true),
-      chime: () => { if (sound.radioChime) sound.radioChime(); },
+      voice: (paths) => sound.playRadio(paths),
       invalid: () => sound.invalid(),
       revealApproach,
       groundStatus,
@@ -7744,6 +7875,7 @@
         installScenario(p);
         resetRun(true);
         sound.setPaused(false);
+        sound.ensure(true);
         resizeCockpit();
       },
       current: () => ({ sim, p: ACTIVE }),

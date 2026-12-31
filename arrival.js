@@ -10,6 +10,10 @@ window.ArrivalRadio = (() => {
     tower: 'Eindhoven Tower · 131.005',
     ground: 'Eindhoven Ground · 121.930'
   };
+  const stationRole = from => from === station.control ? 'control'
+    : from === station.arrival ? 'arrival'
+      : from === station.tower ? 'tower'
+        : from === station.ground ? 'ground' : 'arrival';
   let api, cdu, route, assignment, lastRadio, lastPaused, lastCduSig, displayedSecond, speed = 1;
   let setupWasRunning = false, setupCanCancel = false;
   const setup = {
@@ -82,6 +86,9 @@ window.ArrivalRadio = (() => {
     speed = n;
     rate.textContent = `${n}×`;
   }
+  function speak(paths) {
+    if (api && api.voice && paths && paths.length) api.voice(paths);
+  }
   function logPilot(sim, text) {
     sim.radio.log.push({ time: sim.t, station: 'Ryanair 4821', text });
   }
@@ -99,7 +106,8 @@ window.ArrivalRadio = (() => {
     r.chimes = (r.chimes || 0) + 1;
     if (correct) setSpeed(1);
     paint();
-    if (api.chime) api.chime();
+    const { p } = api.current();
+    speak(AtcVoice.callClips({ stage, role: stationRole(from), p, route, taxi: sim.taxi }));
     api.refresh();
   }
   function respond(index) {
@@ -124,6 +132,7 @@ window.ArrivalRadio = (() => {
     r.log.push({ time: sim.t, station: 'Ryanair 4821', text });
     clearPending(r);
     r.changed = sim.t;
+    speak(AtcVoice.replyClips({ stage, p: api.current().p, route, taxi: sim.taxi }));
     if (stage === 'handoff') r.station = station.arrival;
     else if (stage === 'tower') r.station = station.tower;
     else if (stage === 'clearance') r.approachCleared = true;
@@ -155,6 +164,7 @@ window.ArrivalRadio = (() => {
         clearPending(r);
         r.stage = 'missed'; r.changed = sim.t; r.reported = true;
         logPilot(sim, 'Going around, Ryanair 4821.');
+        speak([AtcVoice.missedReportClip()]);
         paint(); api.refresh();
       } else if (r.stage === 'missed' && elapsed >= 6 && !r.pending) {
         transmit(sim, 'missed_ack', r.station,
@@ -241,6 +251,7 @@ window.ArrivalRadio = (() => {
         if (elapsed >= 7) {
           const level = Math.round(api.progress().alt / 100);
           logPilot(sim, `Eindhoven Arrival, Ryanair 4821, flight level ${level}, information Alpha.`);
+          speak([AtcVoice.checkinClip(level)]);
           r.stage = 'checkin';
           r.changed = sim.t;
           paint();
@@ -273,6 +284,7 @@ window.ArrivalRadio = (() => {
       case 'tower':
         if (elapsed >= 6 && sim.ilsAlong > 0) {
           logPilot(sim, `Eindhoven Tower, Ryanair 4821, final runway ${rw}.`);
+          speak([AtcVoice.finalClip(rw)]);
           r.stage = 'final';
           r.changed = sim.t;
           paint();

@@ -24,7 +24,7 @@ Opening the simulator starts paused behind **Prepare the arrival**. Nothing flie
 
 ## ATC from the arrival fix to the stand
 
-ATC times calls by distance, acknowledged readbacks and aircraft state: Amsterdam Control STAR clearance, Eindhoven Arrival 124.530 handoff and check-in, descent and expected approach, CDO approach clearance with QNH, Tower 131.005 handoff and landing clearance. After landing, Tower hands you to Ground 121.930; Ground issues taxi to a stand and welcomes you on stand. Each incoming call plays a chime. Click the suggested reply in the notification or **ATC / CDU**. Flight continues while the panel is open. Pause freezes flight and disables replies until you resume.
+ATC times calls by distance, acknowledged readbacks and aircraft state: Amsterdam Control STAR clearance, Eindhoven Arrival 124.530 handoff and check-in, descent and expected approach, CDO approach clearance with QNH, Tower 131.005 handoff and landing clearance. After landing, Tower hands you to Ground 121.930; Ground issues taxi to a stand and welcomes you on stand. Each incoming call plays pre-rendered radio speech in the controller's voice, with phonetic stand and taxiway designators. Click the suggested reply in the notification or **ATC / CDU**; the pilot readback plays in the pilot voice. Flight continues while the panel is open. Pause freezes flight and disables replies until you resume.
 
 Use **ATC / CDU** to open the radio log and the FMC. On **DEP ARR**, select **EHEH ARR** (`2R`). Load the assigned STAR, check **LEGS** and press **EXEC** before DENUT or LNO. Manage descent separately on the MCP. When Arrival tells you which approach to expect, preload it and its transition. Read back the CDO clearance and execute the modification while more than 1.5 NM from IPTAS or SOPVI. If you miss the turn onto the approach, continue on the STAR to EHOJI. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md) for the full walkthrough.
 
@@ -147,8 +147,9 @@ callout is latched once per approach and minimums calls have priority.
 
 The hosted trainer mixes the recordings in Web Audio. Opening `index.html`
 directly uses native HTML audio for offline playback. Mute, pause or hide
-the tab to silence the trainer. See the
-[recording credits and licences](assets/sounds/CREDITS.md).
+the tab to silence the trainer. ATC controller and pilot calls are pre-rendered
+offline radio assets under `assets/atc/`, played through the same audio mixer.
+See the [recording credits and licences](assets/sounds/CREDITS.md).
 
 ## Files
 
@@ -158,6 +159,7 @@ the tab to silence the trainer. See the
 - `missed.js` — shared MAP and LNAV geometry for the missed approach and hold
 - `runway.js` — shared EHEH runway geometry and procedural canvas outside view
 - `app.js` — state, energy model, AFDS/flare/rollout, display rendering, Web Audio sounds, checklist logic
+- `atc-voice.js`, `assets/atc/` — pre-rendered ATC and pilot radio phraseology and path selection
 - `tests/procedures.cjs` — decision timing, assisted landing, RNP failures, missed turns and hold tracking
 - `tests/approaches.cjs` — approach selection, weather, guidance, practice decisions and chart controls
 - `tests/random-approach.cjs` — seeded random approach selection, coherent starts, pause/reset, mobile layout and flight progression
@@ -169,6 +171,7 @@ the tab to silence the trainer. See the
 - `tests/energy-layout.cjs` — compact console, pause and energy regression checks
 - `tests/short-final.cjs` — deterministic short-final, pause, stop, reset, single-channel and unsafe-touchdown checks
 - `tests/audio.cjs` — audio unlock, mix, mute, pause, visibility and file/hosted playback checks
+- `tests/atc-voice.cjs` — ATC phrase bank completeness and controller/pilot radio playback checks
 - `tests/callouts.cjs` — Mode 6 callout playback, triggers, priority, reset, pause/mute and file/hosted checks
 - `tests/gestures.cjs` — minimums progressive drag/wheel precision, horizontal gestures across cockpit controls, touch safeguards and guided-mode checks
 - `tests/weather-visibility.cjs` — visibility/cloud-base rendering progression and randomized weather bounds
@@ -176,6 +179,7 @@ the tab to silence the trainer. See the
 - `docs/DISPLAY_FIDELITY.md`, `docs/shots/` — reference matrix, checklist status and validation screenshots
 - `assets/fonts.css`, `assets/fonts/` — locally hosted B612, Barlow Condensed, Inter, JetBrains Mono
 - `assets/sounds/` — 737 cockpit recordings and sound credits/licenses
+- `assets/atc/` — pre-rendered radio speech for the four controllers and pilot
 
 Run the regressions with:
 

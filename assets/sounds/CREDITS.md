@@ -64,3 +64,13 @@ configured as the hard-500 option.
 
 These audio files are not affiliated with or endorsed by The Boeing Company or any
 airline. They are used here as an unofficial familiarisation aid only.
+
+## Synthetic ATC radio voices
+
+The controller and pilot radio calls under `assets/atc/` were generated offline
+with Google Gemini 3.8 Flash TTS using synthetic voice IDs configured for this
+unofficial trainer, then band-limited, compressed and mixed with faint VHF
+static. They are synthetic voices, not recordings of real controllers or real
+radio traffic. The callsign, airports, frequencies and weather are training
+scenario data. Radio phraseology assets are not affiliated with or endorsed by
+The Boeing Company, Ryanair, LVNL or any air navigation service provider.

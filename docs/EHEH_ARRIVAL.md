@@ -6,7 +6,7 @@ Every load opens **Prepare the arrival** while the simulator is paused. Pick **R
 - **Choose arrival** offers STAR DENUT 2E via IPTAS or LNO 4E via SOPVI, runway 21 or 03, and the compatible CDO procedures: ILS X, LOC X, RNP Y LNAV/VNAV and RNP Y LNAV.
 - **Weather** is generated random EHEH weather or a live EHEH METAR from the VATSIM textual feed. A failed live fetch shows an error and disables Start until you retry or choose random weather.
 
-Each new ATC call plays a chime and opens a notification with the suggested readback. Click it to transmit the reply and clear the call. **ATC / CDU** contains the same options inside the radio log and the 737 MAX CDU. The flight continues inside the panel; use **Pause** explicitly. The speed control cycles through 1×, 2×, 4× and 8× and returns to real time on an incoming call or when you open the panel. **Flight options** restarts the flight or reopens arrival setup for a new flight.
+Each new ATC call plays radio speech in the station's voice and opens a notification with the suggested readback. Click it to transmit the reply and clear the call; the reply plays in the pilot voice. **ATC / CDU** contains the same options inside the radio log and the 737 MAX CDU. The flight continues inside the panel; use **Pause** explicitly. The speed control cycles through 1×, 2×, 4× and 8× and returns to real time on an incoming call or when you open the panel. **Flight options** restarts the flight or reopens arrival setup for a new flight.
 
 ## Flight sequence
 
