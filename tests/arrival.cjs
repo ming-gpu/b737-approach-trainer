@@ -187,19 +187,22 @@ const {
     assert.equal(expectCall.sim.radio.stage, 'expect');
     assert.equal((await qsnap()).sim.radio.expected, true);
 
-    // Expected approach now validated: wrong transition reports mismatch; the
-    // correct transition stays MOD until the approach clearance is acknowledged.
+    // Expected approach now validated: a different variant reports mismatch;
+    // the assigned transition stays MOD until approach clearance is acknowledged.
     await k('DEP ARR');
     await l('2R');
-    await l('2R');
+    await l('3R'); // LOC X: valid CDU choice, wrong ATC assignment.
     assert.match(await q.innerText('.cdu-screen'), /TRANS/);
-    await l('3R'); // OKLOV2F: valid CDU option, wrong ATC assignment.
+    assert.doesNotMatch(await q.innerText('.cdu-screen'), /OKLOV|RUMER|SOPVI/);
+    await l('2R'); // IPTAS2F: STAR-compatible transition.
     await k('EXEC');
-    assert.match(await q.innerText('.cdu-screen'), /ROUTE MISMATCH/);
+    assert.match(await q.innerText('.cdu-screen'), /ROUTE MISMATCH APCH/);
     st = await qsnap();
     assert.equal(st.sim.radio.starActive, true);
     assert.equal(st.sim.radio.executed, false);
     assert.equal(await q.getAttribute('#arrivalCDU [data-cdu-root="737max"]', 'data-pending'), 'true');
+    await l('6L'); // Back to ARR EHEH.
+    await l('2R'); // ILS X: assigned approach.
     await l('2R'); // IPTAS2F: assigned transition.
     await k('EXEC');
     assert.match(await q.innerText('.cdu-screen'), /AWAIT APCH CLEARANCE/);

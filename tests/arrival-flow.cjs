@@ -208,8 +208,44 @@ function forceStateHook() {
     assert.doesNotMatch(await screen(ground), /ILS X<ACT>/);
     await ground.close();
 
+    // A guessed approach loaded before ATC names it must not block clearance.
+    const guess = await openPage();
+    await startManual(guess, 'DENU2E', '21', 'ILSX');
+    await advanceToPending(guess, 'star');
+    await guess.click('#atcBtn');
+    await key(guess, 'DEP ARR');
+    await lsk(guess, '2R');
+    await lsk(guess, '2L');
+    await key(guess, 'LEGS');
+    await key(guess, 'EXEC');
+    await guess.click('#arrivalClose');
+    await reply(guess);
+    await guess.click('#atcBtn');
+    await key(guess, 'DEP ARR');
+    await lsk(guess, '2R');
+    await lsk(guess, '3R'); // Wrong LOC X guess before ATC issues the expected approach.
+    await lsk(guess, '2R');
+    await guess.click('#arrivalClose');
+    await advanceToPending(guess, 'expect', { autoAck: true });
+    await guess.click('#atcBtn');
+    assert.match(await screen(guess), /ARR EHEH/);
+    assert.doesNotMatch(await screen(guess), /LOC X<SEL>|IPTAS2F<SEL>/);
+    await guess.click('#arrivalClose');
+    await reply(guess);
+    await advanceToPending(guess, 'clearance', { autoAck: true });
+    await reply(guess);
+    await guess.click('#atcBtn');
+    await key(guess, 'DEP ARR');
+    await lsk(guess, '2R');
+    await lsk(guess, '2R');
+    await lsk(guess, '2R');
+    await key(guess, 'EXEC');
+    assert.equal((await snap(guess)).sim.radio.executed, true);
+    assert.doesNotMatch(await screen(guess), /ROUTE MISMATCH/);
+    await guess.close();
+
     assert.deepEqual(errors, []);
-    console.log('Arrival CDU gates passed: hidden pages, route end, bypass, missed approach and ground');
+    console.log('Arrival CDU gates passed: hidden pages, route end, bypass, missed approach, ground and pre-expect guess');
   } catch (err) {
     console.error(err);
     process.exitCode = 1;

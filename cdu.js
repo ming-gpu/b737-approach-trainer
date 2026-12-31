@@ -34,6 +34,7 @@
     {
       id: 'DENU2E',
       name: 'DENUT 2E',
+      entry: 'IPTAS',
       fixes: [
         { name: 'DENUT', chartAltFt: 18000, chartAltRule: 'max' },
         { name: 'RIMBU' },
@@ -46,6 +47,7 @@
     {
       id: 'LNO4E',
       name: 'LNO 4E',
+      entry: 'SOPVI',
       fixes: [
         { name: 'LNO' },
         { name: 'EDUMA' },
@@ -302,6 +304,13 @@
       const yFamily = v === 'ILSY' || v === 'LOCY' || v === 'ILS Y' || v === 'LOC Y';
       const source = yFamily ? FALLBACK_Y[runwayKey] : FALLBACK_CDO[runwayKey];
       list = (source || FALLBACK_CDO['21']).map((t) => ({ id: t.id, name: t.name }));
+    }
+    const variantKey = up(variantId);
+    const ySelected = variantKey === 'ILSY' || variantKey === 'LOCY' || variantKey === 'ILS Y' || variantKey === 'LOC Y';
+    const selectedStar = starDef(state.selStar || state.activeStar || state.expectedStar);
+    if (selectedStar && selectedStar.entry && !ySelected) {
+      const compatible = list.filter((t) => t.id.startsWith(selectedStar.entry));
+      if (compatible.length) list = compatible;
     }
     const seen = [];
     list = list.filter((t) => {
@@ -568,6 +577,7 @@
 
   function syncFlight(state) {
     const f = readFlight(state);
+    const wasExpected = approachExpected(state);
     state.flight = f;
     if (!state.weightTouched) {
       const w = Number(f.weightKg);
@@ -600,6 +610,19 @@
       state.selStar = state.activeStar || null;
       state.selVariant = state.activeVariant || null;
       state.selTransition = state.activeTransition || null;
+    }
+    // A selection made before ATC names the expected approach is only a guess.
+    // When the assignment becomes known, drop a mismatched guess so the pilot
+    // can select the cleared procedure instead of hitting ROUTE MISMATCH later.
+    if (!wasExpected && approachExpected(state) && state.userDirty && state.assignment) {
+      const info = assignmentInfo(state.assignment);
+      if (state.selVariant && !sameVariant(state.selVariant, info.variant)) {
+        state.selVariant = null;
+        state.selTransition = null;
+        if (state.page === 'trans') state.page = 'arrivals';
+      } else if (state.selTransition && up(state.selTransition) !== up(info.transition)) {
+        state.selTransition = null;
+      }
     }
     const sig = JSON.stringify({
       wp: f.wp,
@@ -732,16 +755,15 @@
     if (ended) return blocked(ended);
     if (!selectedStar) return blocked('SELECT STAR');
     if (!starIssued(state)) return blocked('AWAIT STAR CLEARANCE');
-    if (state.expectedStar && selectedStar !== state.expectedStar) return blocked('ROUTE MISMATCH');
+    if (state.expectedStar && selectedStar !== state.expectedStar) return blocked('ROUTE MISMATCH STAR');
 
     let procedure = null;
     if (hasApproachChoice) {
       if (!approachExpected(state)) return blocked('AWAIT APPROACH EXPECT');
       if (!variant || !transition) return blocked('SELECT TRANSITION');
       if (!state.assignment) return blocked('ROUTE MISMATCH');
-      if (!sameVariant(variant, info.variant) || transition !== up(info.transition)) {
-        return blocked('ROUTE MISMATCH');
-      }
+      if (!sameVariant(variant, info.variant)) return blocked('ROUTE MISMATCH APCH');
+      if (transition !== up(info.transition)) return blocked('ROUTE MISMATCH TRANS');
       if (!approachCleared(state)) {
         return blocked(clearancePending(state) ? 'ACK APCH CLEARANCE' : 'AWAIT APCH CLEARANCE');
       }
