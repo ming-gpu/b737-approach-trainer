@@ -14,6 +14,14 @@
   const STAND_STOP_C = 388.7;
   const DEFAULT_FILLET_RADIUS_M = 20;
   const M_TO_NM = 1 / 1852;
+  const KT_TO_MPS = 0.514444;
+  const MPS_TO_KT = 1 / KT_TO_MPS;
+  const TAXI_ACCEL_MPS2 = 0.9;
+  const TAXI_BRAKE_MPS2 = 1.2;
+  const TAXI_TURN_LAT_ACCEL_MPS2 = 2.4;
+  const TAXI_SPEED_PROFILE_STEP_M = 1;
+  const TAXI_MAX_YAW_RATE_DPS = 26;
+  const TAXI_MAX_YAW_ACCEL_DPS2 = 40;
 
   const STANDS = Object.freeze([
     { id: 'S1', a: 3000.2 },
@@ -251,6 +259,91 @@
     };
   }
 
+  function mod(v, m) { return ((v % m) + m) % m; }
+  function angleDiffDeg(target, current) { return mod(target - current + 180, 360) - 180; }
+  function angleDiffRad(a, b) { return Math.atan2(Math.sin(a - b), Math.cos(a - b)); }
+
+  function sampleTangentRad(route, distanceM, halfSpanM) {
+    const total = Number(route.lengthM) || 0;
+    const half = halfSpanM > 0 ? halfSpanM : 1;
+    const d = clamp(Number(distanceM) || 0, 0, total);
+    const d0 = clamp(d - half, 0, total);
+    const d1 = clamp(d + half, 0, total);
+    if (d1 - d0 < 1e-9) return 0;
+    const p0 = sampleRoute(route, d0);
+    const p1 = sampleRoute(route, d1);
+    return Math.atan2(p1.c - p0.c, p1.a - p0.a);
+  }
+
+  const speedProfiles = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  // Plan a smooth speed profile once per route. Curvature sets a lateral-accel
+  // limit through the 20 m fillets, then a backward pass creates the braking
+  // ramp needed to arrive at each turn already slowed. The profile also ramps
+  // to zero at the stand stop so the aircraft parks without an abrupt stop.
+  function speedProfile(route) {
+    if (!route || !Array.isArray(route.points) || !route.points.length || !(Number(route.lengthM) > 0)) return null;
+    if (speedProfiles && speedProfiles.has(route)) return speedProfiles.get(route);
+    const lengthM = Number(route.lengthM);
+    const n = Math.max(1, Math.ceil(lengthM / TAXI_SPEED_PROFILE_STEP_M));
+    const ds = lengthM / n;
+    const maxMps = TAXI_SPEED_KT * KT_TO_MPS;
+    const speedMps = new Float32Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const d = i * ds;
+      const back = Math.max(0, d - 2);
+      const fwd = Math.min(lengthM, d + 2);
+      const span = fwd - back;
+      const th0 = sampleTangentRad(route, back, 1);
+      const th1 = sampleTangentRad(route, fwd, 1);
+      const kappa = span > 1e-3 ? Math.abs(angleDiffRad(th1, th0)) / span : 0;
+      let limit = maxMps;
+      if (kappa > 0.003) limit = Math.min(maxMps, Math.sqrt(TAXI_TURN_LAT_ACCEL_MPS2 / kappa));
+      speedMps[i] = Math.max(2 * KT_TO_MPS, limit);
+    }
+    speedMps[n] = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const allowed = Math.sqrt(speedMps[i + 1] * speedMps[i + 1] + 2 * TAXI_BRAKE_MPS2 * ds);
+      if (allowed < speedMps[i]) speedMps[i] = allowed;
+    }
+    const profile = { n: n, ds: ds, lengthM: lengthM, speedMps: speedMps };
+    if (speedProfiles) speedProfiles.set(route, profile);
+    return profile;
+  }
+
+  function targetSpeedKt(route, distanceM) {
+    const profile = speedProfile(route);
+    if (!profile) return TAXI_SPEED_KT;
+    const d = clamp(Number(distanceM) || 0, 0, profile.lengthM);
+    const f = d / profile.ds;
+    const i = Math.min(profile.n - 1, Math.floor(f));
+    const t = clamp(f - i, 0, 1);
+    const mps = profile.speedMps[i] + (profile.speedMps[i + 1] - profile.speedMps[i]) * t;
+    return mps * MPS_TO_KT;
+  }
+
+  function stepTaxiSpeed(speedKt, targetKt, dt) {
+    const s = Math.max(0, Number(dt) || 0);
+    const speed = Math.max(0, Number(speedKt) || 0);
+    const target = Math.max(0, Number(targetKt) || 0);
+    const accelKtPerS = TAXI_ACCEL_MPS2 * MPS_TO_KT;
+    const brakeKtPerS = TAXI_BRAKE_MPS2 * MPS_TO_KT;
+    return Math.max(0, speed + clamp(target - speed, -brakeKtPerS * s, accelKtPerS * s));
+  }
+
+  function stepTaxiHeading(headingDeg, targetDeg, yawRateDps, dt) {
+    const s = Math.max(0, Number(dt) || 0);
+    const hdg = Number.isFinite(headingDeg) ? headingDeg : 0;
+    const rate = Number.isFinite(yawRateDps) ? yawRateDps : 0;
+    const err = angleDiffDeg(Number(targetDeg) || 0, hdg);
+    const rateCmd = clamp(err * 3.5, -TAXI_MAX_YAW_RATE_DPS, TAXI_MAX_YAW_RATE_DPS);
+    const nextRate = clamp(rate + clamp(rateCmd - rate, -TAXI_MAX_YAW_ACCEL_DPS2 * s, TAXI_MAX_YAW_ACCEL_DPS2 * s),
+      -TAXI_MAX_YAW_RATE_DPS, TAXI_MAX_YAW_RATE_DPS);
+    const turn = nextRate * s;
+    const applied = Math.abs(turn) > Math.abs(err) ? err : turn;
+    return { hdg: mod(hdg + applied, 360), yawRate: nextRate };
+  }
+
   const api = {
     TAXI_SPEED_KT: TAXI_SPEED_KT,
     RUNWAY_HALF_WIDTH_M: RUNWAY_HALF_WIDTH_M,
@@ -259,13 +352,21 @@
     TAXILANE_C: TAXILANE_C,
     STAND_STOP_C: STAND_STOP_C,
     DEFAULT_FILLET_RADIUS_M: DEFAULT_FILLET_RADIUS_M,
+    TAXI_ACCEL_MPS2: TAXI_ACCEL_MPS2,
+    TAXI_BRAKE_MPS2: TAXI_BRAKE_MPS2,
+    TAXI_TURN_LAT_ACCEL_MPS2: TAXI_TURN_LAT_ACCEL_MPS2,
+    TAXI_MAX_YAW_RATE_DPS: TAXI_MAX_YAW_RATE_DPS,
+    TAXI_MAX_YAW_ACCEL_DPS2: TAXI_MAX_YAW_ACCEL_DPS2,
     STANDS: STANDS,
     EXITS: EXITS,
     runwayToChart: runwayToChart,
     chooseExit: chooseExit,
     pickStand: pickStand,
     buildRoute: buildRoute,
-    sampleRoute: sampleRoute
+    sampleRoute: sampleRoute,
+    targetSpeedKt: targetSpeedKt,
+    stepTaxiSpeed: stepTaxiSpeed,
+    stepTaxiHeading: stepTaxiHeading
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

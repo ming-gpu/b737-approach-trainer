@@ -27,12 +27,102 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   await ctx.addInitScript(() => {
     let vt = 1000;
     window.requestAnimationFrame = (cb) => setTimeout(() => { vt += 100; cb(vt); }, 1);
+    window.__clickPlays = 0;
+    const bstart = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!this.loop) window.__clickPlays++;
+      return bstart.apply(this, args);
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (/click\.wav/i.test(this.src || '')) window.__clickPlays++;
+      return play.apply(this, args);
+    };
   });
   const p = await ctx.newPage();
   p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
   p.on('pageerror', e => errors.push('pageerror: ' + e.message));
   await p.goto(URL, { waitUntil: 'networkidle' });
   await p.waitForTimeout(100);
+  const expectedTat = (snap) => {
+    const sat = snap.scenario.weather.tempC ?? 15;
+    if (snap.sim.onGround || snap.sim.phase !== 'air') return sat;
+    const satK = sat + 273.15;
+    const a = 38.967 * Math.sqrt(satK);
+    const mach = Math.max(0, snap.sim.tas) / a;
+    return satK * (1 + 0.2 * 0.98 * mach * mach) - 273.15;
+  };
+
+  // EIS TAT is live from SAT/TAS: initial high-speed cruise shows realistic ram rise.
+  const initialTat = await p.evaluate(() => ({
+    snap: window.__trainerSnapshot(),
+    text: document.getElementById('eisTat').textContent.trim()
+  }));
+  const initialTatC = Math.round(expectedTat(initialTat.snap));
+  if (initialTat.text !== `${initialTatC === 0 ? 0 : initialTatC}°C`) {
+    fail('Initial EIS TAT does not match SAT/TAS: ' + initialTat.text + ' expected ' + initialTatC);
+  }
+  const initialRise = initialTatC - (initialTat.snap.scenario.weather.tempC ?? 15);
+  if (!(initialRise >= 5 && initialRise <= 8)) fail('Initial TAT ram rise implausible at cruise speed: ' + initialRise);
+
+  /* MINS knob audible feedback while the sim is running: keyboard, wheel and
+   * drag changes click once/audibly; unchanged key presses stay silent. */
+  await p.waitForTimeout(60);
+  let clickBase = await p.evaluate(() => window.__clickPlays);
+  await p.locator('#minsKnob').focus();
+  await p.keyboard.press('ArrowUp');
+  await p.waitForTimeout(60);
+  let clickNow = await p.evaluate(() => window.__clickPlays);
+  if (clickNow !== clickBase + 1) fail('MINS keyboard value change did not click once: ' + clickBase + '->' + clickNow);
+  if ((await txt(p, '#minsReadout')) !== '210') fail('MINS keyboard change failed during sound test');
+  await p.waitForTimeout(60);
+  clickBase = await p.evaluate(() => window.__clickPlays);
+  await p.keyboard.press('Home');
+  await p.waitForTimeout(60);
+  clickNow = await p.evaluate(() => window.__clickPlays);
+  if (clickNow !== clickBase + 1) fail('MINS Home value change did not click once: ' + clickBase + '->' + clickNow);
+  await p.waitForTimeout(60);
+  clickBase = await p.evaluate(() => window.__clickPlays);
+  await p.keyboard.press('Home');
+  await p.waitForTimeout(60);
+  clickNow = await p.evaluate(() => window.__clickPlays);
+  if (clickNow !== clickBase) fail('MINS unchanged Home produced a click: ' + clickBase + '->' + clickNow);
+  await p.waitForTimeout(60);
+  clickBase = await p.evaluate(() => window.__clickPlays);
+  const minsBox = await p.locator('#minsKnob').boundingBox();
+  await p.mouse.move(minsBox.x + minsBox.width / 2, minsBox.y + minsBox.height / 2);
+  await p.mouse.wheel(0, -100);
+  await p.waitForTimeout(60);
+  clickNow = await p.evaluate(() => window.__clickPlays);
+  if (clickNow !== clickBase + 1) fail('MINS wheel value change did not click once: ' + clickBase + '->' + clickNow);
+  await p.waitForTimeout(60);
+  clickBase = await p.evaluate(() => window.__clickPlays);
+  await p.mouse.move(minsBox.x + minsBox.width / 2, minsBox.y + minsBox.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(minsBox.x + minsBox.width / 2 + 20, minsBox.y + minsBox.height / 2, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForTimeout(60);
+  clickNow = await p.evaluate(() => window.__clickPlays);
+  if (!(clickNow > clickBase)) fail('MINS drag value change did not produce audible clicks: ' + clickBase + '->' + clickNow);
+
+  // Checklist item completion must not raise a success toast; warnings still do.
+  await p.evaluate(() => { document.getElementById('toastStack').innerHTML = ''; });
+  await p.locator('#abKnob').click();
+  await p.locator('#abKnob').click();
+  await p.locator('#abKnob').click();
+  await p.waitForTimeout(40);
+  const toastDone = await p.evaluate(() => ({
+    done: !!window.__trainerSnapshot().guided.done.autobrake,
+    toasts: Array.from(document.querySelectorAll('#toastStack .toast')).map((e) => e.textContent.trim())
+  }));
+  if (!toastDone.done) fail('Autobrake checklist item did not complete during toast regression');
+  if (toastDone.toasts.length) fail('Checklist completion raised a toast: ' + JSON.stringify(toastDone.toasts));
+  await p.locator('.ab-pos[data-ab="RTO"]').click();
+  await p.waitForTimeout(40);
+  const warnToast = await p.evaluate(() => Array.from(document.querySelectorAll('#toastStack .toast.warn')).map((e) => e.textContent.trim()));
+  if (!warnToast.length) fail('Warning toast did not appear after RTO selection');
+  await p.locator('#resetBtn').click();
+  await p.waitForTimeout(80);
 
   // Changing display format must neither change the AFDS mode nor leave map data in APP.
   await p.locator('#pauseBtn').click();
@@ -94,6 +184,14 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   if (!base.inboard || Math.abs(base.gap) > 3) fail('ND/EIS are not one aligned inboard bezel: gap=' + base.gap);
   if (base.minsReadout !== '---' || base.pfdMins !== 'none' || base.marker !== 'none') fail('MINS not blank at start');
   if (base.range !== '10' || !/^TRK /.test(base.ndMode) || base.routeDisplay === 'none') fail('MAP default wrong');
+  const finalTat = await p.evaluate(() => ({
+    snap: window.__trainerSnapshot(),
+    text: document.getElementById('eisTat').textContent.trim()
+  }));
+  const finalTatC = Math.round(expectedTat(finalTat.snap));
+  if (finalTat.text !== `${finalTatC === 0 ? 0 : finalTatC}°C`) fail('Short-final EIS TAT mismatch: ' + finalTat.text + ' expected ' + finalTatC);
+  const finalRise = finalTatC - (finalTat.snap.scenario.weather.tempC ?? 15);
+  if (!(finalRise >= 2 && finalRise <= 4)) fail('Short-final TAT ram rise at ~150 kt not ~3C: ' + finalRise);
 
   /* MINS RADIO/BARO separate storage, reset and BARO tape marker. */
   await p.locator('#minsBaroBtn').click();
@@ -243,8 +341,19 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   await p.locator('.ab-pos[data-ab="3"]').click();
   const landed = await waitFor(p, async () => (await attr(p, '#flightPanel', 'data-phase')) === 'stopped', 120000, 20);
   if (!landed) fail('Short final did not reach stopped for ground EIS check');
-  const groundRef = await p.evaluate(() => ({ ref: document.getElementById('n1Cmd1').textContent.trim(), label: document.getElementById('eisThrustRef').textContent.trim(), hidden: document.getElementById('eng1Bug').style.display }));
+  const groundRef = await p.evaluate(() => {
+    const s = window.__trainerSnapshot();
+    return {
+      ref: document.getElementById('n1Cmd1').textContent.trim(),
+      label: document.getElementById('eisThrustRef').textContent.trim(),
+      hidden: document.getElementById('eng1Bug').style.display,
+      tat: document.getElementById('eisTat').textContent.trim(),
+      sat: s.scenario.weather.tempC ?? 15,
+      onGround: s.sim.onGround
+    };
+  });
   if (groundRef.ref !== '' || groundRef.label !== '' || groundRef.hidden !== 'none') fail('EIS reference not blank on ground: ' + JSON.stringify(groundRef));
+  if (!groundRef.onGround || groundRef.tat !== `${groundRef.sat}°C`) fail('Ground EIS TAT not equal OAT/SAT: ' + JSON.stringify(groundRef));
 
   /* LNAV/APP capture from the original EH594 start. */
   await p.locator('#resetBtn').click();

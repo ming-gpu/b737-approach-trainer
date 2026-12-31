@@ -1112,8 +1112,7 @@ button:focus-visible, [role="slider"]:focus-visible {
 .free-try li::marker { color: var(--cyan); }
 .free-try b { color: #e6eff8; font-weight: 600; }
 
-.side-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-top: 1px solid #1c2a39; background: #080e15; }
-.foot-note { font: 500 9px/1.4 var(--ui); color: #5f7489; letter-spacing: .01em; }
+.side-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid #1c2a39; background: #080e15; }
 .foot-btn {
   display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border-radius: 7px;
   border: 1px solid #2a3d50; background: #0e1822; color: #c9d7e5; font: 600 10.5px var(--ui); cursor: pointer; white-space: nowrap; transition: .15s;
@@ -1154,7 +1153,6 @@ button:focus-visible, [role="slider"]:focus-visible {
 .stat span { font: 600 8.5px var(--cond); letter-spacing: .13em; color: #7f92a5; text-transform: uppercase; }
 .stat b { font: 700 15px var(--av); color: #fff; letter-spacing: .02em; }
 .complete-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
-.disclaimer-small { margin: 18px 0 0; font: 400 9.5px/1.55 var(--ui); color: #62778b; }
 
 /* ==========================================================================
    Animations

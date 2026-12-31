@@ -13,7 +13,6 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   const errors = [];
   const fail = (m) => errors.push('ASSERT: ' + m);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   const p = await ctx.newPage();
   p.on('console', (m) => {
     if ((m.type() === 'error' || m.type() === 'warning') && !/willReadFrequently/.test(m.text())) {

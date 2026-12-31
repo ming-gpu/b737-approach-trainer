@@ -79,7 +79,6 @@ const RESPONSE_2 = {
     if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 80));
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(payload) });
   });
-  await p.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   await p.goto(PAGE_URL, { waitUntil: 'networkidle' });
   await p.waitForTimeout(120);
 
@@ -265,6 +264,20 @@ const RESPONSE_2 = {
   if (wx.ceilingEstimated !== true || wx.ceilingAglFt !== 820 || wx.observedAt !== '2026-12-30T12:15' || wx.headwindKt !== 12 || wx.crosswindKt !== -9) fail('Active live metadata/wind wrong: ' + JSON.stringify(wx));
   const badge = await txt('#weatherBadge');
   if (!/LIVE/.test(badge) || !/QNH 1004/.test(badge) || !/177°\/15G25/.test(badge) || !/ceil ~820/.test(badge)) fail('Weather badge live label wrong: ' + badge);
+  const liveTat = await p.evaluate(() => {
+    const s = window.__trainerSnapshot();
+    const sat = s.scenario.weather.tempC;
+    const satK = sat + 273.15;
+    const a = 38.967 * Math.sqrt(satK);
+    const mach = Math.max(0, s.sim.tas) / a;
+    const expected = Math.round(satK * (1 + 0.2 * 0.98 * mach * mach) - 273.15);
+    return { text: document.getElementById('eisTat').textContent.trim(), expected, sat };
+  });
+  const liveTatVal = parseFloat(liveTat.text);
+  if (liveTat.sat !== 8 || liveTat.text !== `${liveTat.expected}°C` && Math.abs(liveTatVal - liveTat.expected) > 1) {
+    fail('Live weather TAT did not follow live OAT/TAS: ' + JSON.stringify(liveTat));
+  }
+  if (!(liveTatVal >= 10 && liveTatVal <= 17)) fail('Live weather TAT did not reflect cool live OAT: ' + JSON.stringify(liveTat));
 
   await p.locator('#plateBtn').click();
   const plate = await txt('#plateContent');

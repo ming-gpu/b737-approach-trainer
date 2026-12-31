@@ -41,7 +41,6 @@ function expectedWind(s) {
       return seed / 4294967296;
     };
   });
-  await ctx.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   const p = await ctx.newPage();
   p.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   p.on('pageerror', e => errors.push('pageerror: ' + e.message));

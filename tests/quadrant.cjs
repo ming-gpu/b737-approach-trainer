@@ -351,7 +351,6 @@ async function runQuadrantFlow(page, io, label, reportFail) {
   for (const device of devices) {
     console.log(`${device.label} quadrant`);
     const ctx = await browser.newContext(device.options);
-    await ctx.route('https://eaip.lvnl.nl/**', (r) => r.abort());
     await ctx.addInitScript(() => {
       let vt = 1000;
       window.requestAnimationFrame = (cb) => setTimeout(() => { vt += 100; cb(vt); }, 1);

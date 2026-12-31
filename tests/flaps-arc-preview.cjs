@@ -27,7 +27,6 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
     let vt = 1000;
     window.requestAnimationFrame = (cb) => setTimeout(() => { vt += 100; cb(vt); }, 1);
   });
-  await ctx.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   const p = await ctx.newPage();
   p.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   p.on('pageerror', e => errors.push('pageerror: ' + e.message));

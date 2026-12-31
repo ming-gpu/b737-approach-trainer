@@ -22,7 +22,6 @@ const mod = (n, m) => ((n % m) + m) % m;
   const errors = [];
   const fail = (m) => errors.push('ASSERT: ' + m);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   const p = await ctx.newPage();
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -337,7 +336,6 @@ const mod = (n, m) => ((n % m) + m) % m;
   const mctx = await browser.newContext({
     viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2
   });
-  await mctx.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   const mp = await mctx.newPage();
   mp.on('console', (m) => { if (m.type() === 'error') errors.push('mobile console: ' + m.text()); });
   mp.on('pageerror', (e) => errors.push('mobile pageerror: ' + e.message));

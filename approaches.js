@@ -1,6 +1,5 @@
-/* Offline EHEH approach catalog, trainer weather and practice-plate renderer.
+/* Offline EHEH approach catalog, weather and local plate renderer.
  * Procedure data transcribed from AIP EHEH AD 2.22 / IAC charts (AIRAC AMDT 13-2026).
- * Practice only. This file does not contain or reproduce official charts.
  */
 (function (global) {
   'use strict';
@@ -10,6 +9,20 @@
   const mod = (v, m = 360) => ((v % m) + m) % m;
   const rad = (d) => (d * Math.PI) / 180;
   const magToTrue = (c) => c + VAR_DEG;
+
+  const ALT_RULE_SYMBOLS = Object.freeze({ min: '≥', max: '≤', at: '=' });
+  function normalizeAltRule(rule) {
+    return rule === 'max' || rule === 'at' ? rule : 'min';
+  }
+  function formatAltValue(altFt) {
+    const alt = Number(altFt);
+    if (!Number.isFinite(alt)) return '';
+    return alt >= 6000 ? `FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `${Math.round(alt)} ft`;
+  }
+  function formatAltRestriction(altFt, rule) {
+    if (altFt == null || !Number.isFinite(Number(altFt))) return '—';
+    return `${ALT_RULE_SYMBOLS[normalizeAltRule(rule)]} ${formatAltValue(altFt)}`;
+  }
 
   const RUNWAYS = {
     '03': {
@@ -28,43 +41,44 @@
     }
   };
 
-  // Each transition is [fix, inboundMagCourse, distanceNm, minimumAltFt].
-  // Omitted altitude means no published restriction.
+  // Each transition is [fix, inboundMagCourse, distanceNm, altFt, altRule].
+  // altRule is explicit: 'min' (at/above), 'max' (at/below) or 'at' (exact).
+  // All published EHEH CDO/FAF/step values here are minimum-altitude restrictions.
   const CDO = {
     '03': [
       { id: 'IPTAS2D', name: 'IPTAS 2D', qnh: 'EH582', points: [
-        ['IPTAS', null, null, 7000], ['EH582', 103, 3.6, 6000], ['EH595', 187, 6.8, 4000],
-        ['RUSAL', 187, 8, null], ['ERSUL', 123, 5, 2000]
+        ['IPTAS', null, null, 7000, 'min'], ['EH582', 103, 3.6, 6000, 'min'], ['EH595', 187, 6.8, 4000, 'min'],
+        ['RUSAL', 187, 8, null, null], ['ERSUL', 123, 5, 2000, 'min']
       ] },
       { id: 'OKLOV2D', name: 'OKLOV 2D', qnh: 'SOMEM', points: [
-        ['OKLOV', null, null, null], ['EH589', 215, 8.5, 7000], ['DERUV', 223, 4.7, 6000], ['SOMEM', 223, 9.3, null],
-        ['EH588', 250, 7.6, 4000], ['MITSA', 250, 3.4, null], ['ERSUL', 301, 5, 2000]
+        ['OKLOV', null, null, null, null], ['EH589', 215, 8.5, 7000, 'min'], ['DERUV', 223, 4.7, 6000, 'min'], ['SOMEM', 223, 9.3, null, null],
+        ['EH588', 250, 7.6, 4000, 'min'], ['MITSA', 250, 3.4, null, null], ['ERSUL', 301, 5, 2000, 'min']
       ] },
       { id: 'RUMER2D', name: 'RUMER 2D', qnh: 'SOMEM', points: [
-        ['RUMER', null, null, null], ['EH590', 193, 1.7, 7000], ['DERUV', 193, 8.9, 6000], ['SOMEM', 223, 9.3, null],
-        ['EH588', 250, 7.6, 4000], ['MITSA', 250, 3.4, null], ['ERSUL', 301, 5, 2000]
+        ['RUMER', null, null, null, null], ['EH590', 193, 1.7, 7000, 'min'], ['DERUV', 193, 8.9, 6000, 'min'], ['SOMEM', 223, 9.3, null, null],
+        ['EH588', 250, 7.6, 4000, 'min'], ['MITSA', 250, 3.4, null, null], ['ERSUL', 301, 5, 2000, 'min']
       ] },
       { id: 'SOPVI2D', name: 'SOPVI 2D', qnh: 'SOMEM', points: [
-        ['SOPVI', null, null, null], ['EH586', 295, 5.1, 7000], ['EH587', 295, 3.6, 6000], ['SOMEM', 295, 2.9, null],
-        ['EH588', 250, 7.6, 4000], ['MITSA', 250, 3.4, null], ['ERSUL', 301, 5, 2000]
+        ['SOPVI', null, null, null, null], ['EH586', 295, 5.1, 7000, 'min'], ['EH587', 295, 3.6, 6000, 'min'], ['SOMEM', 295, 2.9, null, null],
+        ['EH588', 250, 7.6, 4000, 'min'], ['MITSA', 250, 3.4, null, null], ['ERSUL', 301, 5, 2000, 'min']
       ] }
     ],
     '21': [
       { id: 'IPTAS2F', name: 'IPTAS 2F', qnh: 'EH594', points: [
-        ['IPTAS', null, null, 7000], ['EH582', 103, 3.6, 6000], ['EH594', 89, 5.3, null],
-        ['BESTI', 64, 3.4, 4000], ['GILIV', 122, 5, 2000]
+        ['IPTAS', null, null, 7000, 'min'], ['EH582', 103, 3.6, 6000, 'min'], ['EH594', 89, 5.3, null, null],
+        ['BESTI', 64, 3.4, 4000, 'min'], ['GILIV', 122, 5, 2000, 'min']
       ] },
       { id: 'OKLOV2F', name: 'OKLOV 2F', qnh: 'DERUV', points: [
-        ['OKLOV', null, null, null], ['EH589', 215, 8.5, 7000], ['DERUV', 223, 4.7, 6000], ['GEMTI', 311, 8.4, 4000],
-        ['GILIV', 303, 5, 2000]
+        ['OKLOV', null, null, null, null], ['EH589', 215, 8.5, 7000, 'min'], ['DERUV', 223, 4.7, 6000, 'min'], ['GEMTI', 311, 8.4, 4000, 'min'],
+        ['GILIV', 303, 5, 2000, 'min']
       ] },
       { id: 'RUMER2F', name: 'RUMER 2F', qnh: 'VENAV', points: [
-        ['RUMER', null, null, null], ['EH591', 223, 1.5, 7000], ['VENAV', 223, 3.5, 6000], ['EH596', 223, 4.4, null],
-        ['GEMTI', 311, 3.1, 4000], ['GILIV', 303, 5, 2000]
+        ['RUMER', null, null, null, null], ['EH591', 223, 1.5, 7000, 'min'], ['VENAV', 223, 3.5, 6000, 'min'], ['EH596', 223, 4.4, null, null],
+        ['GEMTI', 311, 3.1, 4000, 'min'], ['GILIV', 303, 5, 2000, 'min']
       ] },
       { id: 'SOPVI2F', name: 'SOPVI 2F', qnh: 'DERUV', points: [
-        ['SOPVI', null, null, null], ['EH585', 341, 5.7, 7000], ['DERUV', 341, 6.8, 6000], ['GEMTI', 311, 8.4, 4000],
-        ['GILIV', 303, 5, 2000]
+        ['SOPVI', null, null, null, null], ['EH585', 341, 5.7, 7000, 'min'], ['DERUV', 341, 6.8, 6000, 'min'], ['GEMTI', 311, 8.4, 4000, 'min'],
+        ['GILIV', 303, 5, 2000, 'min']
       ] }
     ]
   };
@@ -72,21 +86,21 @@
   const Y_TRANS = {
     '03': [
       { id: 'ITILV-Y', name: 'ITILV via RUSAL (Y)', points: [
-        ['ITILV', null, null, null], ['RUSAL', 169, 8.3, null], ['EH574', 122, 5, 2000]
+        ['ITILV', null, null, null, null], ['RUSAL', 169, 8.3, null, null], ['EH574', 122, 5, 2000, 'min']
       ] },
       { id: 'MITSA-Y', name: 'MITSA (Y)', points: [
-        ['MITSA', null, null, null], ['EH574', 302, 5, 2000]
+        ['MITSA', null, null, null, null], ['EH574', 302, 5, 2000, 'min']
       ] },
       { id: 'VECTORS-03Y', name: 'ATC vectors final (trainer)', points: [
-        ['VECTORS', null, null, 2000]
+        ['VECTORS', null, null, 2000, 'min']
       ] }
     ],
     '21': [
       { id: 'GEMTI-Y', name: 'GEMTI (Y)', points: [
-        ['GEMTI', null, null, null], ['EH571', 297, 4, null], ['EH568', 242, 2.1, 2000]
+        ['GEMTI', null, null, null, null], ['EH571', 297, 4, null, null], ['EH568', 242, 2.1, 2000, 'min']
       ] },
       { id: 'VECTORS-21Y', name: 'ATC vectors final (trainer)', points: [
-        ['VECTORS', null, null, 2000]
+        ['VECTORS', null, null, 2000, 'min']
       ] }
     ]
   };
@@ -127,28 +141,31 @@
     const v = normalizeVariant(variant);
     const list = transitionsFor(runwayId, v.id);
     const t = list.find((x) => x.id === transId) || list[0];
-    const raw = t.points.map((p) => ({ name: p[0], course: p[1], dist: p[2], chartAltFt: p[3] }));
+    const raw = t.points.map((p) => ({
+      name: p[0], course: p[1], dist: p[2], chartAltFt: p[3],
+      chartAltRule: p[3] == null ? null : normalizeAltRule(p[4])
+    }));
     const last = raw[raw.length - 1];
     const isVector = last.name === 'VECTORS';
     const ifDist = r.ifDist[last.name] || 5.9;
     const fafDist = 5.9;
     if (!isVector) {
-      raw.push({ name: r.faf, course: r.crs, dist: Math.max(0.5, ifDist - fafDist), chartAltFt: 2000, faf: true });
+      raw.push({ name: r.faf, course: r.crs, dist: Math.max(0.5, ifDist - fafDist), chartAltFt: 2000, chartAltRule: 'min', faf: true });
       if (v.kind === 'ILS' || v.kind === 'LOC') {
-        raw.push({ name: r.step, course: r.crs, dist: 2.1, chartAltFt: r.stepAltFt, step: true });
-        raw.push({ name: 'RWY' + r.id, course: r.crs, dist: 3.8, chartAltFt: null, runway: true });
+        raw.push({ name: r.step, course: r.crs, dist: 2.1, chartAltFt: r.stepAltFt, chartAltRule: 'min', step: true });
+        raw.push({ name: 'RWY' + r.id, course: r.crs, dist: 3.8, chartAltFt: null, chartAltRule: null, runway: true });
       } else {
-        raw.push({ name: 'RWY' + r.id, course: r.crs, dist: fafDist, chartAltFt: null, runway: true });
+        raw.push({ name: 'RWY' + r.id, course: r.crs, dist: fafDist, chartAltFt: null, chartAltRule: null, runway: true });
       }
     } else {
       // Vectors join the final approach 2.1 NM before the FAF (8 NM from THR).
       // The first fix has no published inbound course or distance.
       const fafName = r.faf;
       raw.length = 0;
-      raw.push({ name: 'VECTORS', course: null, dist: null, chartAltFt: null, vector: true });
-      raw.push({ name: fafName, course: r.crs, dist: 2.1, chartAltFt: 2000, faf: true });
-      raw.push({ name: r.step, course: r.crs, dist: 2.1, chartAltFt: r.stepAltFt, step: true });
-      raw.push({ name: 'RWY' + r.id, course: r.crs, dist: 3.8, chartAltFt: null, runway: true });
+      raw.push({ name: 'VECTORS', course: null, dist: null, chartAltFt: null, chartAltRule: null, vector: true });
+      raw.push({ name: fafName, course: r.crs, dist: 2.1, chartAltFt: 2000, chartAltRule: 'min', faf: true });
+      raw.push({ name: r.step, course: r.crs, dist: 2.1, chartAltFt: r.stepAltFt, chartAltRule: 'min', step: true });
+      raw.push({ name: 'RWY' + r.id, course: r.crs, dist: 3.8, chartAltFt: null, chartAltRule: null, runway: true });
     }
     const n = raw.length;
     const coords = new Array(n);
@@ -188,10 +205,11 @@
     }
     const points = raw.map((p, i) => {
       const chartAlt = p.chartAltFt;
-      const altLabel = chartAlt == null ? '' : (chartAlt >= 6000 ? 'FL' + String(Math.round(chartAlt / 100)).padStart(3, '0') : String(chartAlt));
+      const chartAltRule = chartAlt == null ? null : normalizeAltRule(p.chartAltRule);
+      const altLabel = chartAlt == null ? '' : formatAltRestriction(chartAlt, chartAltRule);
       return {
         id: p.name, name: p.name, courseMag: p.course, distNm: p.dist,
-        altFt: Math.round(train[i]), chartAltFt: chartAlt, alt: altLabel,
+        altFt: Math.round(train[i]), chartAltFt: chartAlt, chartAltRule: chartAltRule, alt: altLabel,
         pos: coords[i], faf: !!p.faf, step: !!p.step, runway: !!p.runway,
         vector: !!p.vector,
         label: { dx: p.runway ? -7 : (i % 2 ? -7 : 8), dy: p.runway ? 2.5 : (i % 2 ? -2 : 2.5), anchor: p.runway || i % 2 ? 'end' : 'start' }
@@ -204,7 +222,8 @@
     const route = buildRoute(runwayId, variant, transId);
     return route.points.map((q) => ({
       name: q.name, courseMag: q.courseMag, distNm: q.distNm,
-      chartAltFt: q.chartAltFt, faf: q.faf, step: q.step, runway: q.runway, vector: q.vector
+      chartAltFt: q.chartAltFt, chartAltRule: q.chartAltRule, alt: q.alt,
+      faf: q.faf, step: q.step, runway: q.runway, vector: q.vector
     }));
   }
 
@@ -385,7 +404,7 @@
       title: `${v.short} RWY ${r.id}`,
       navLabel: isRnp ? 'GNSS' : `${v.kind} ${freq} ${ident}`,
       approachLabel: `${v.short} · RWY ${r.id}`,
-      officialPdf: `https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/documents/Root_WePub/Charts/AD/EHEH/EHEH-IAC-${runwayId}-${isRnp ? 'RNP-Y' : (isIls || isLoc ? (v.family === 'X' ? 'ILS-LOC-X' : 'ILS-LOC-Y') : 'RNP-Y')}.pdf`,
+      officialPdf: `assets/plates/EHEH-IAC-${runwayId}-${isRnp ? 'RNP-Y' : ((isIls || isLoc) ? (v.family === 'X' ? 'ILS-LOC-X' : 'ILS-LOC-Y') : 'RNP-Y')}.pdf`,
       missed, qnh: weather.qnh, windDir: weather.windDir, windSpd: weather.windSpd,
       legacyQnhSwitch: route.trans.qnh || null
     };
@@ -398,7 +417,6 @@
   // keep the same in-chart callouts with leaders, growing taller so phones
   // never need horizontal scrolling.
   function routeFixMeta(route, r) {
-    const floorLabel = (alt) => alt == null ? '—' : (alt >= 6000 ? `≥ FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `≥ ${alt} ft`);
     return route.points.map((q, i) => {
       let role = '', lead = '';
       if (q.vector) { role = 'Vectors (sim)'; lead = 'VECTORS (sim)'; }
@@ -407,9 +425,9 @@
       else if (q.faf) { role = 'FAF'; lead = `FAF ${q.name}`; }
       else if (i === 0) { role = 'IF / entry'; lead = `IF ${q.name}`; }
       else lead = q.name;
-      const floor = floorLabel(q.chartAltFt);
+      const floor = formatAltRestriction(q.chartAltFt, q.chartAltRule);
       const kind = q.vector ? 'vector' : q.runway ? 'threshold' : q.step ? 'step' : q.faf ? 'faf' : i === 0 ? 'entry' : 'fix';
-      return { idx: i, name: q.name, role, lead, floor, hasFloor: q.chartAltFt != null, kind, q };
+      return { idx: i, name: q.name, role, lead, floor, rule: q.chartAltRule || '', hasFloor: q.chartAltFt != null, kind, q };
     });
   }
 
@@ -446,7 +464,7 @@
       const x = sx(f.q.pos.x), y = sy(f.q.pos.y);
       return Object.assign(f, {
         x, y,
-        w: Math.max(46, Math.max(f.lead.length, f.floor.length) * 5.9 + 12), h: 29
+        w: Math.max(48, Math.max(f.lead.length, f.floor.length) * 6.0 + 14), h: 29
       });
     });
     const placed = [];
@@ -519,7 +537,7 @@
     }).join('');
     const callouts = fixes.map((f) => {
       const hasFloor = f.hasFloor;
-      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-kind="${f.kind}">` +
+      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-rule="${f.rule}" data-kind="${f.kind}">` +
         `<rect class="route-fix-box" x="${f.box.x.toFixed(1)}" y="${f.box.y.toFixed(1)}" width="${f.w.toFixed(1)}" height="${f.h}"/>` +
         `<text class="route-fix-name" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 12).toFixed(1)}">${f.lead}</text>` +
         `<text class="route-fix-floor${hasFloor ? ' has-floor' : ' no-floor'}" x="${(f.box.x + 6).toFixed(1)}" y="${(f.box.y + 25).toFixed(1)}">${f.floor}</text></g>`;
@@ -539,7 +557,7 @@
       `<g class="route-scale"><line x1="${scaleX}" y1="${scaleY}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY}"/>` +
       `<line x1="${scaleX}" y1="${scaleY - 3}" x2="${scaleX}" y2="${scaleY + 3}"/><line x1="${(scaleX + scaleW).toFixed(1)}" y1="${scaleY - 3}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY + 3}"/>` +
       `<text x="${(scaleX + scaleW / 2).toFixed(1)}" y="${scaleY - 5}" text-anchor="middle">${scaleNm} NM</text></g>` +
-      `<text class="route-chart-note" x="${W - 12}" y="${H - 12}" text-anchor="end">CHART MINIMUMS · NORTH UP</text></svg>`;
+      `<text class="route-chart-note" x="${W - 12}" y="${H - 12}" text-anchor="end">CHART RESTRICTIONS · NORTH UP</text></svg>`;
   }
 
   function renderCompactRoutePreview(runwayId, variant, transId, W) {
@@ -578,7 +596,7 @@
     function layoutAt(H, allowLegCover) {
       const fixes = meta.map((f) => Object.assign({}, f, {
         x: sx(f.q.pos.x), y: sy(H, f.q.pos.y),
-        w: Math.max(46, Math.max(f.lead.length, f.floor.length) * 5.9 + 12), h: 29
+        w: Math.max(48, Math.max(f.lead.length, f.floor.length) * 6.0 + 14), h: 29
       }));
       const legSegments = [];
       for (let i = 1; i < fixes.length; i++) {
@@ -686,7 +704,7 @@
     }).join('');
     const callouts = fixes.map((f) => {
       const hasFloor = f.hasFloor;
-      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-kind="${f.kind}">` +
+      return `<g class="route-fix${hasFloor ? ' has-floor' : ''}" data-fix="${f.name}" data-role="${f.role}" data-floor="${f.floor}" data-rule="${f.rule}" data-kind="${f.kind}">` +
         `<rect class="route-fix-box" x="${f.box.x1.toFixed(1)}" y="${f.box.y1.toFixed(1)}" width="${f.w.toFixed(1)}" height="${f.h}"/>` +
         `<text class="route-fix-name" x="${(f.box.x1 + 6).toFixed(1)}" y="${(f.box.y1 + 12).toFixed(1)}">${f.lead}</text>` +
         `<text class="route-fix-floor${hasFloor ? ' has-floor' : ' no-floor'}" x="${(f.box.x1 + 6).toFixed(1)}" y="${(f.box.y1 + 25).toFixed(1)}">${f.floor}</text></g>`;
@@ -707,10 +725,10 @@
       `<g class="route-scale"><line x1="${scaleX}" y1="${scaleY}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY}"/>` +
       `<line x1="${scaleX}" y1="${scaleY - 3}" x2="${scaleX}" y2="${scaleY + 3}"/><line x1="${(scaleX + scaleW).toFixed(1)}" y1="${scaleY - 3}" x2="${(scaleX + scaleW).toFixed(1)}" y2="${scaleY + 3}"/>` +
       `<text x="${(scaleX + scaleW / 2).toFixed(1)}" y="${scaleY - 5}" text-anchor="middle">${scaleNm} NM</text></g>` +
-      `<text class="route-chart-note" x="${W - 8}" y="${H - 11}" text-anchor="end">CHART MINIMUMS · NORTH UP</text></svg>`;
+      `<text class="route-chart-note" x="${W - 8}" y="${H - 11}" text-anchor="end">CHART RESTRICTIONS · NORTH UP</text></svg>`;
   }
 
-  // SVG practice plate. Explicitly labelled not for navigation / not operational minima.
+  // SVG practice plate rendered from the local EHEH procedure catalog.
   function renderPlate(p) {
     const mapH = 310, profH = 190, PW = 640;
     const pts = p.routePoints;
@@ -761,8 +779,8 @@
       if (markerRects.some((q) => overlaps(r, q))) return false;
       return !routeSegments.some((seg) => segmentHitsRect(seg, r, 2.5));
     }
-    const plateAlt = (alt) => alt == null ? '' : (alt >= 6000 ? `FL ${String(Math.round(alt / 100)).padStart(3, '0')}` : `${Math.round(alt)} AMSL`);
-    function placeLabel(name, altText, x, y, cls, fixName) {
+    const plateAlt = (alt, rule) => alt == null ? '' : formatAltRestriction(alt, rule);
+    function placeLabel(name, altText, x, y, cls, fixName, rule) {
       const alt = altText || '';
       const w = Math.max(26, Math.max(name.length * 6.2, alt.length * 5.6) + 8);
       const h = alt ? 24 : 13;
@@ -810,17 +828,17 @@
         ? `<line class="plate-leader" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"/>`
         : '';
       const altLine = alt ? `<text x="${chosen.lx.toFixed(1)}" y="${(chosen.ly + 10).toFixed(1)}" text-anchor="${chosen.anchor}" class="plate-alt">${alt}</text>` : '';
-      return `<g class="plate-fix-label${alt ? ' has-alt' : ''}" data-fix="${fixName}" data-alt="${alt}">${leader}` +
+      return `<g class="plate-fix-label${alt ? ' has-alt' : ''}" data-fix="${fixName}" data-alt="${alt}" data-rule="${rule || ''}">${leader}` +
         `<text x="${chosen.lx.toFixed(1)}" y="${chosen.ly.toFixed(1)}" text-anchor="${chosen.anchor}" class="${cls}">${name}</text>${altLine}</g>`;
     }
-    const rwyLabel = placeLabel(`THR RWY ${p.runwayId}`, '', thr.x, thr.y, 'plate-wp plate-rwy-label', `RWY${p.runwayId}`);
+    const rwyLabel = placeLabel(`THR RWY ${p.runwayId}`, '', thr.x, thr.y, 'plate-wp plate-rwy-label', `RWY${p.runwayId}`, null);
     const markers = pts.filter((q) => !q.runway).map((q) => {
       const x = sx(q.pos.x), y = sy(q.pos.y);
-      const alt = plateAlt(q.chartAltFt);
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q.faf || q.step ? 5 : 3.5}" fill="${q.faf ? '#ff4dff' : q.step ? '#38d9f5' : '#f2f2f2'}"/>` +
-        placeLabel(q.name, alt, x, y, 'plate-wp', q.name);
+      const alt = plateAlt(q.chartAltFt, q.chartAltRule);
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q.faf || q.step ? 5 : 3.5}" fill="${q.faf ? '#ff4dff' : q.step ? '#38d9f5' : '#f2f2f2'}"><title>${q.name}${alt ? ' · ' + alt : ''}</title></circle>` +
+        placeLabel(q.name, alt, x, y, 'plate-wp', q.name, q.chartAltRule);
     }).join('');
-    const plateAria = pts.map((q) => `${q.name}${q.chartAltFt != null ? ' ' + plateAlt(q.chartAltFt) : ''}`).join(', ');
+    const plateAria = pts.map((q) => `${q.name}${q.chartAltFt != null ? ' ' + plateAlt(q.chartAltFt, q.chartAltRule) : ''}`).join(', ');
     // Profile shows only the final segment: IF -> FAF -> step -> threshold.
     const profile = (() => {
       const fafIdx = pts.findIndex((q) => q.faf);
@@ -837,21 +855,26 @@
       const line = seg.map((q, i) => `${px(dist[i]).toFixed(1)},${py(q.altFt).toFixed(1)}`).join(' ');
       const dots = seg.map((q, i) => `<circle cx="${px(dist[i]).toFixed(1)}" cy="${py(q.altFt).toFixed(1)}" r="3.5" fill="${q.chartAltFt != null ? '#ffb648' : '#38d9f5'}"/>`).join('');
       const grid = [0, .25, .5, .75, 1].map((f) => `<line x1="${left}" y1="${(plotBottom - f * (plotBottom - plotTop)).toFixed(1)}" x2="${PW - right}" y2="${(plotBottom - f * (plotBottom - plotTop)).toFixed(1)}" class="plate-grid"/><text x="${left - 5}" y="${(plotBottom - f * (plotBottom - plotTop) + 3).toFixed(1)}" text-anchor="end" class="plate-axis">${Math.round(maxA * f)}</text>`).join('');
-      const ticks = seg.map((q, i) => {
+      const tickInfo = seg.map((q, i) => {
         const x = px(dist[i]);
         const anchor = i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
         const role = i === n - 1 ? 'THR' : q.step ? 'STEP' : q.faf ? 'FAF' : 'IF';
-        const alt = Math.round(q.altFt);
-        return `<line x1="${x.toFixed(1)}" y1="${plotTop}" x2="${x.toFixed(1)}" y2="${plotBottom}" class="plate-guide"/>` +
-          `<text x="${x.toFixed(1)}" y="${profH - 27}" text-anchor="${anchor}" class="plate-prof-label">${role} ${q.name}</text>` +
-          `<text x="${x.toFixed(1)}" y="${profH - 15}" text-anchor="${anchor}" class="plate-axis">${alt} ft · ${dist[i].toFixed(1)} NM</text>`;
-      }).join('');
-      return `<div class="plate-diagram-scroll"><svg viewBox="0 0 ${PW} ${profH}" class="plate-svg plate-profile" role="img" aria-label="Final segment vertical profile">` +
+        const restriction = q.chartAltFt != null ? formatAltRestriction(q.chartAltFt, q.chartAltRule) : '';
+        const altText = restriction || `${Math.round(q.altFt)} ft`;
+        return { q, i, x, anchor, role, altText };
+      });
+      const ticks = tickInfo.map((t) =>
+        `<line x1="${t.x.toFixed(1)}" y1="${plotTop}" x2="${t.x.toFixed(1)}" y2="${plotBottom}" class="plate-guide"/>` +
+        `<text x="${t.x.toFixed(1)}" y="${profH - 27}" text-anchor="${t.anchor}" class="plate-prof-label">${t.role} ${t.q.name}</text>` +
+        `<text x="${t.x.toFixed(1)}" y="${profH - 15}" text-anchor="${t.anchor}" class="plate-axis">${t.altText} · ${dist[t.i].toFixed(1)} NM</text>`
+      ).join('');
+      const profileAria = `Final segment vertical profile: ${tickInfo.map((t) => `${t.role} ${t.q.name} ${t.altText}`).join(', ')}`;
+      return `<div class="plate-diagram-scroll"><svg viewBox="0 0 ${PW} ${profH}" class="plate-svg plate-profile" role="img" aria-label="${profileAria}">` +
         `<text x="${left}" y="14" class="plate-prof-title">3.0° · RDH 50 ft · distance to threshold</text>${grid}${ticks}` +
         `<polyline points="${line}" fill="none" stroke="#38d9f5" stroke-width="2.5"/>${dots}</svg></div>`;
     })();
-    const fmtAlt = (v) => v == null ? '—' : (v >= 6000 ? 'FL' + String(Math.round(v / 100)).padStart(3, '0') : v + ' ft');
-    const rows = pts.map((q) => `<tr><td>${q.name}</td><td>${q.courseMag != null ? String(q.courseMag).padStart(3, '0') + '°' : '—'}</td><td>${q.distNm != null ? q.distNm.toFixed(1) : '—'}</td><td>${fmtAlt(q.chartAltFt)}</td><td>${q.faf ? 'FAF' : q.step ? 'Step (DME 4.0)' : q.runway ? 'MAPt / THR' : q.vector ? 'Vector join (trainer 2000 ft)' : ''}</td></tr>`).join('');
+    const fmtAlt = (q) => q.chartAltFt == null ? '—' : formatAltRestriction(q.chartAltFt, q.chartAltRule);
+    const rows = pts.map((q) => `<tr><td>${q.name}</td><td>${q.courseMag != null ? String(q.courseMag).padStart(3, '0') + '°' : '—'}</td><td>${q.distNm != null ? q.distNm.toFixed(1) : '—'}</td><td>${fmtAlt(q)}</td><td>${q.faf ? 'FAF' : q.step ? 'Step (DME 4.0)' : q.runway ? 'MAPt / THR' : q.vector ? 'Vector join (trainer ≥ 2000 ft)' : ''}</td></tr>`).join('');
     const wx = p.weather;
     const cross = `${Math.abs(wx.crosswindKt)} kt ${wx.crosswindKt >= 0 ? 'R' : 'L'}`;
     const liveWx = wx.source === 'live';
@@ -865,12 +888,11 @@
     return `
       <div class="plate-head">
         <div><p class="plate-sub">${p.transitionName} · AIRAC 13/2026 · effective 24 DEC 2026</p></div>
-        <div class="plate-head-actions"><a class="plate-pdf" href="${p.officialPdf}" target="_blank" rel="noopener">LVNL PDF ↗</a><button type="button" class="plate-live-btn" data-live-pdf="${p.officialPdf}">View PDF</button></div>
+        <div class="plate-head-actions"><a class="plate-pdf" href="${p.officialPdf}" target="_blank" rel="noopener" title="Open local approach chart PDF">Open PDF ↗</a><button type="button" class="plate-live-btn" data-live-pdf="${p.officialPdf}" title="View local approach chart PDF">View PDF</button></div>
       </div>
       <div class="plate-live-slot" id="plateLiveSlot" hidden></div>
-      <div class="plate-warn">TRAINING ONLY · NOT FOR NAVIGATION. Category C obstacle clearance values are for practice only.</div>
       <div class="plate-meta">
-        ${p.isRnp ? `<span>NAV <b>GNSS · ${rnpLabel}</b></span><span>GPS update <b>${p.gpsUpdate ? 'ON' : 'OFF'}</b></span>` : `<span>NAVAID <b>${p.navLabel}</b></span>`}<span>CRS <b>${String(p.crs).padStart(3, '0')}° MAG</b></span><span>FAF <b>${p.faf} @ 2000 ft</b></span>
+        ${p.isRnp ? `<span>NAV <b>GNSS · ${rnpLabel}</b></span><span>GPS update <b>${p.gpsUpdate ? 'ON' : 'OFF'}</b></span>` : `<span>NAVAID <b>${p.navLabel}</b></span>`}<span>CRS <b>${String(p.crs).padStart(3, '0')}° MAG</b></span><span>FAF <b>${p.faf} @ ≥ 2000 ft</b></span>
         <span>${p.isRnp ? 'GNSS/THR' : 'DME'} <b>${p.isRnp ? 'distance to THR' : '0.2 NM at THR'}</b></span><span>OCA/H Cat C <b>${p.ocaFt} ft (${p.ochFt} ft)</b></span>
         <span>Practice ${p.decisionLabel} <b>${p.decisionAltFt} ft</b></span>${baroVnav ? '<span>Baro-VNAV min <b>-20°C</b></span>' : ''}
       </div>
@@ -884,15 +906,16 @@
         </svg></div></section>
       <section class="plate-section"><h3>Vertical profile — final segment</h3>${profile}</section>
       <section class="plate-section"><h3>${p.transitionName} legs — published restrictions</h3>
-        <div class="plate-table-wrap"><table class="plate-table"><thead><tr><th>Fix</th><th>Inbound</th><th>NM</th><th>Chart minimum</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+        <div class="plate-table-wrap"><table class="plate-table"><thead><tr><th>Fix</th><th>Inbound</th><th>NM</th><th>Chart restriction</th><th>Role</th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="plate-grid2">
         <div><h3>Missed approach</h3><p>${p.missed}</p><h3>Simulator guidance</h3><p>${p.isIls ? 'Set MCP altitude 2000 before the IF, arm APP, then capture G/S. Dual CMD/FLARE available. For V/S use MCP speed/altitude then V/S.' : p.isLoc ? 'VOR/LOC only; no G/S, dual or FLARE. VNAV holds 2000 after FAF — use MCP speed/altitude and V/S for the step and MDA.' : (baroVnav ? 'Trainer setup • Select 300 ft for final descent. Once established in VNAV PTH below 1,700 ft, reset the MCP to 2,000 ft for the missed approach. Monitor LNAV, vertical deviation and BARO DA.' : 'Simulator: VNAV holds the platform past FAF. Set MCP speed/altitude and use V/S for final descent to MDA.')}</p></div>
-        <div><h3>Weather (${liveWx ? 'live EHEH observation · Open-Meteo' : 'simulator generated'})</h3><p>${wx.label}</p>${liveMeta}<p>Headwind ${wx.headwindKt} kt · crosswind ${cross} · MAG VAR 3°E</p><h3>Procedure notes</h3><p>${p.isRnp ? 'RNP GNSS; no ILS receiver or ILS DME. Distance shown is GNSS/THR.' + (baroVnav ? ' Baro-VNAV minimum temperature -20°C.' : '') : (p.isLoc ? 'LOC ' : 'ILS ') + p.ident + ' ' + p.freq + ' MHz, DME 0.2 NM at THR, G/P 3°, RDH 50 ft. FAF 2000 ft at 5.9 NM THR / 6.1 DME.'}</p></div>
+        <div><h3>Weather (${liveWx ? 'live EHEH observation · Open-Meteo' : 'simulator generated'})</h3><p>${wx.label}</p>${liveMeta}<p>Headwind ${wx.headwindKt} kt · crosswind ${cross} · MAG VAR 3°E</p><h3>Procedure notes</h3><p>${p.isRnp ? 'RNP GNSS; no ILS receiver or ILS DME. Distance shown is GNSS/THR.' + (baroVnav ? ' Baro-VNAV minimum temperature -20°C.' : '') : (p.isLoc ? 'LOC ' : 'ILS ') + p.ident + ' ' + p.freq + ' MHz, DME 0.2 NM at THR, G/P 3°, RDH 50 ft. FAF ≥ 2000 ft at 5.9 NM THR / 6.1 DME.'}</p></div>
       </section>`;
   }
 
   global.EHEHApproaches = {
     VAR_DEG, RUNWAYS, VARIANTS, transitionsFor, variantList, normalizeVariant,
+    normalizeAltRule, formatAltValue, formatAltRestriction,
     decisionAlt, exerciseWeather, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderRoutePreview, renderPlate, FT_PER_NM
   };
 })(window);

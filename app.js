@@ -1,7 +1,6 @@
 /* ==========================================================================
    737 MAX 8 — Approach & Landing Trainer
    Vanilla JS. No build step, no external dependencies.
-   Unofficial familiarization trainer. Not for real-world flight operations.
    ========================================================================== */
 (function () {
   'use strict';
@@ -409,7 +408,7 @@
     altAlert: 'none', modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
     modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
     phase: 'air', onGround: false, touchdown: null, overrun: false, taxi: null,
-    groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
+    groundSpeed: 0, taxiYawRate: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
     reverser: 0, reverserCmd: false,
     atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
     decision: null, landCall: null, faultAt: null, visualAssist: false,
@@ -434,7 +433,7 @@
       modeSig: { at: 'MCP SPD', roll: 'HDG SEL', pitch: 'V/S', ap: 'CMD' },
       modeTimes: { at: -99, roll: -99, pitch: -99, ap: -99 },
       phase: 'air', onGround: false, touchdown: null, overrun: false, taxi: null,
-      groundSpeed: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
+      groundSpeed: 0, taxiYawRate: 0, flareUsed: false, flarePitch: 0, groundPitch: 0, spoilersDeployed: false,
       reverser: 0, reverserCmd: false,
       atDisconnectTimer: 0, shortFinalMode: false, gsAngleDeg: 0, runwayAlongNm: 0, runwayCrossNm: 0,
       decision: null, landCall: null, faultAt: null, visualAssist: false,
@@ -488,7 +487,7 @@
     'completeFlapText', 'statTime', 'statItems', 'statHints', 'statConfig',
     'modalAgain', 'modalFree', 'modeGuided', 'modeFree', 'soundBtn', 'resetBtn', 'cameraBtn', 'mobileTowerPanel', 'mobileTowerCanvas', 'mobileTowerMeta', 'pauseBtn', 'pauseText',
     'shortFinalBtn', 'scenarioStart', 'outsideCanvas', 'flightPanel', 'fpPhase', 'fpMode', 'fpRa', 'fpGs', 'fpRemaining', 'fpStats', 'landingRestart', 'fpToggle',
-    'n1Cmd1', 'n1Cmd2', 'fdBtn', 'mcpAtText', 'eisThrustRef', 'displayZoom', 'displayZoomHint',
+    'n1Cmd1', 'n1Cmd2', 'fdBtn', 'mcpAtText', 'eisTat', 'eisThrustRef', 'displayZoom', 'displayZoomHint',
     'minsReadout', 'minsKnob', 'minsRadioBtn', 'minsBaroBtn', 'rangeReadout', 'rangeKnob', 'ndMapBtn', 'ndAppBtn',
     'pfdOverspeed', 'pfdIasBox', 'pfdMins', 'pfdMinsMarker',
     'ndApp', 'ndAppLocDots', 'ndAppCourse', 'ndAppLocBar', 'ndAppGsDots', 'ndAppGsPtr', 'ndAppIdent', 'ndAppDme',
@@ -1799,6 +1798,18 @@
     return (273.15 + (ACTIVE.weather.tempC ?? 15)) / 288.15;
   }
 
+  // Total air temperature from SAT and TAS. Recovery factor ~0.98 matches a
+  // typical 737 probe; on the ground there is no ram rise so TAT equals OAT.
+  function totalAirTempC() {
+    const satC = Number(ACTIVE && ACTIVE.weather && ACTIVE.weather.tempC != null ? ACTIVE.weather.tempC : 15);
+    if (sim.onGround || sim.phase !== 'air') return satC;
+    const satK = satC + 273.15;
+    const speedOfSoundKt = 38.967 * Math.sqrt(satK);
+    const mach = Math.max(0, sim.tas) / speedOfSoundKt;
+    const tatK = satK * (1 + 0.2 * 0.98 * mach * mach);
+    return tatK - 273.15;
+  }
+
   function baroOffset() {
     return ((state.baro.captStd ? 1013 : state.baro.capt) - targetQnh()) * 30;
   }
@@ -2398,6 +2409,10 @@
       const g2 = ENG_GAUGES[1];
       dom.eng2Bug.style.display = hasRef ? '' : 'none';
       if (hasRef) dom.eng2Bug.setAttribute('d', n1BugPath(g2.cx, g2.cy, g2.r, ref.n1));
+    }
+    if (dom.eisTat) {
+      const tat = Math.round(totalAirTempC());
+      dom.eisTat.textContent = `${tat === 0 ? 0 : tat}°C`;
     }
     dom.egt1.textContent = String(Math.round(egt1));
     dom.egt2.textContent = String(Math.round(egt2));
@@ -3292,6 +3307,7 @@
       });
       if (route) {
         sim.taxi = route;
+        sim.taxiYawRate = 0;
         sim.phase = 'taxi';
         sim.touchdown.taxiing = true;
         return;
@@ -3312,12 +3328,30 @@
     return { x: world.x, y: world.y, alongNm, crossNm };
   }
 
+  function taxiRouteHeading(route, distanceM) {
+    const total = Number(route.lengthM) || 0;
+    const d = clamp(Number(distanceM) || 0, 0, total);
+    const span = 5;
+    const d0 = clamp(d - span, 0, total);
+    const d1 = clamp(d + span, 0, total);
+    const p0 = EHEHTaxi.sampleRoute(route, d0);
+    const p1 = EHEHTaxi.sampleRoute(route, d1);
+    if (!p0 || !p1) return sim.hdg;
+    const w0 = taxiWorldPoint(p0.a, p0.c);
+    const w1 = taxiWorldPoint(p1.a, p1.c);
+    let dEast = w1.x - w0.x;
+    let dNorth = w1.y - w0.y;
+    if (Math.hypot(dEast, dNorth) < 1e-10) return sim.hdg;
+    return mod((Math.atan2(dEast, dNorth) * 180) / Math.PI - VAR_DEG, 360);
+  }
+
   function tickTaxi(s) {
     if (sim.phase !== 'taxi' || !sim.taxi) return;
     tickGroundSystems(s);
     const route = sim.taxi;
-    const target = Number(route.speedKt) || EHEHTaxi.TAXI_SPEED_KT;
-    sim.groundSpeed += clamp(target - sim.groundSpeed, -2 * s, 2 * s);
+    const planned = EHEHTaxi.targetSpeedKt(route, route.distanceM);
+    const target = Math.min(Number(route.speedKt) || EHEHTaxi.TAXI_SPEED_KT, planned);
+    sim.groundSpeed = EHEHTaxi.stepTaxiSpeed(sim.groundSpeed, target, s);
     const step = sim.groundSpeed * 0.514444 * s;
     route.distanceM = Math.min(route.lengthM, (Number(route.distanceM) || 0) + step);
     if (!route.parked && route.distanceM >= route.lengthM - 1e-9) {
@@ -3327,21 +3361,13 @@
     const sample = EHEHTaxi.sampleRoute(route, route.distanceM);
     if (!sample) return;
     const here = taxiWorldPoint(sample.a, sample.c);
-    const ahead = EHEHTaxi.sampleRoute(route, Math.min(route.lengthM, route.distanceM + 1));
-    const behind = EHEHTaxi.sampleRoute(route, Math.max(0, route.distanceM - 1));
-    const wAhead = taxiWorldPoint(ahead.a, ahead.c);
-    const wBehind = taxiWorldPoint(behind.a, behind.c);
-    let dEast = wAhead.x - wBehind.x;
-    let dNorth = wAhead.y - wBehind.y;
-    if (Math.hypot(dEast, dNorth) < 1e-10) {
-      dEast = here.x - wBehind.x;
-      dNorth = here.y - wBehind.y;
-    }
-    const heading = mod((Math.atan2(dEast, dNorth) * 180) / Math.PI - VAR_DEG, 360);
+    const desiredHeading = taxiRouteHeading(route, route.distanceM);
+    const yaw = EHEHTaxi.stepTaxiHeading(sim.hdg, desiredHeading, Number(sim.taxiYawRate) || 0, s);
+    sim.hdg = yaw.hdg; sim.taxiYawRate = yaw.yawRate;
+    sim.track = sim.hdg;
     sim.x = here.x; sim.y = here.y;
     sim.runwayAlongNm = here.alongNm;
     sim.runwayCrossNm = here.crossNm;
-    sim.hdg = heading; sim.track = heading;
     sim.roll = 0; sim.vs = 0;
     sim.groundPitch += (0 - sim.groundPitch) * Math.min(1, 4 * s);
     sim.pitch += (0 - sim.pitch) * Math.min(1, 4 * s);
@@ -3352,7 +3378,7 @@
     sim.onGround = true;
     if (sim.touchdown) sim.touchdown.taxiing = !route.parked;
     if (route.parked) {
-      sim.groundSpeed = 0; sim.gs = 0; sim.ias = 0; sim.tas = 0;
+      sim.groundSpeed = 0; sim.taxiYawRate = 0; sim.gs = 0; sim.ias = 0; sim.tas = 0;
       sim.vs = 0; sim.roll = 0; sim.pitch = 0; sim.groundPitch = 0;
       if (sim.touchdown) {
         sim.touchdown.stopped = true;
@@ -3738,11 +3764,14 @@
     const e = state.efis;
     const max = e.minsMode === 'RADIO' ? 1000 : 14000;
     const v = clamp(roundTo(value, 10), 0, max);
+    const prev = e.minsMode === 'RADIO' ? e.minsRadio : e.minsBaro;
+    const wasActive = e.minsActive;
     if (e.minsMode === 'RADIO') e.minsRadio = v; else e.minsBaro = v;
     e.minsActive = true;
     e.minsAck = false;
     radioCallouts.reanchorMins();
     updateMinsState();
+    if (v !== prev || !wasActive) sound.click();
     handleChange();
   }
 
@@ -4144,9 +4173,9 @@
 
   function renderSideFoot() {
     if (guided.mode === 'free') {
-      dom.sideFoot.innerHTML = `<span class="foot-note">Practice only · no operational use</span><button class="foot-btn" type="button" data-action="guided">Back to guided</button>`;
+      dom.sideFoot.innerHTML = `<button class="foot-btn" type="button" data-action="guided">Back to guided</button>`;
     } else {
-      dom.sideFoot.innerHTML = `<span class="foot-note">Unofficial familiarization trainer. Never for real flight.</span><button class="foot-btn" type="button" data-action="reset" title="Restart the guided scenario">↺ Restart</button>`;
+      dom.sideFoot.innerHTML = `<button class="foot-btn" type="button" data-action="reset" title="Restart the guided scenario">↺ Restart</button>`;
     }
   }
 
@@ -4375,7 +4404,6 @@
       });
       if (newly.length) {
         if (approachAllDone()) sound.chime();
-        newly.forEach((id) => toast(`<b>${APPROACH_MAP[id].title}</b> — ${APPROACH_MAP[id].done}`, 'ok'));
       }
       if (guided.done[guided.focusId]) {
         const next = approachNextId();
@@ -4434,7 +4462,6 @@
     }
     guided.verified[id] = true;
     guided.verifiedSig[id] = LANDING_SIG[id](state);
-    toast(`<b>${item.title}</b> — ${item.done}`, 'ok');
     const next = landingNextId();
     if (next) guided.focusId = next;
     if (landingAllVerified()) scheduleFinish();
@@ -4920,7 +4947,7 @@
     const layout = width < 620 ? 'compact' : 'wide';
     host.dataset.chartLayout = layout;
     approachChartWidth = width;
-    host.innerHTML = `<div class="legs-head"><h3>Route &amp; chart altitude minimums</h3><span class="legs-legend"><b class="legs-start">${p.startMode === 'short' ? 'Short final start 2 NM' : 'Full procedure start'}</b> · North-up route chart · ≥ published chart minimum · — no published restriction · vectors are simulator joins</span></div>` +
+    host.innerHTML = `<div class="legs-head"><h3>Route &amp; chart altitude restrictions</h3><span class="legs-legend"><b class="legs-start">${p.startMode === 'short' ? 'Short final start 2 NM' : 'Full procedure start'}</b> · North-up route chart · ≥ at/above · ≤ at/below · = at · — no published restriction · vectors are simulator joins</span></div>` +
       `<div class="legs-chart-scroll">${EHEHApproaches.renderRoutePreview(p.runway, p.variant, p.transition, { width, layout })}</div>`;
   }
 
@@ -5326,7 +5353,7 @@
       slot.innerHTML = '';
       const frame = document.createElement('iframe');
       frame.className = 'plate-live-frame';
-      frame.title = 'Official LVNL approach chart (live external PDF)';
+      frame.title = 'Local EHEH approach chart PDF';
       frame.src = btn.dataset.livePdf;
       slot.appendChild(frame);
       btn.textContent = 'Hide PDF';

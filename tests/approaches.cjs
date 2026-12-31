@@ -4,9 +4,20 @@
 let chromium;
 try { ({ chromium } = require('playwright')); }
 catch (err) { ({ chromium } = require(require('os').homedir() + '/.npm-global/lib/node_modules/@playwright/mcp/node_modules/playwright')); }
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+const LOCAL_PLATES = [
+  'EHEH-IAC-03-ILS-LOC-X.pdf', 'EHEH-IAC-03-ILS-LOC-Y.pdf', 'EHEH-IAC-03-RNP-Y.pdf',
+  'EHEH-IAC-21-ILS-LOC-X.pdf', 'EHEH-IAC-21-ILS-LOC-Y.pdf', 'EHEH-IAC-21-RNP-Y.pdf'
+];
+for (const name of LOCAL_PLATES) {
+  const file = path.join(__dirname, '..', 'assets', 'plates', name);
+  if (!fs.existsSync(file) || fs.statSync(file).size < 400000 || fs.readFileSync(file).subarray(0, 5).toString() !== '%PDF-') {
+    throw new Error('Missing/invalid local approach PDF: ' + file);
+  }
+}
 
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/snap/bin/chromium', args: ['--no-sandbox'] });
@@ -20,7 +31,6 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   const p = await ctx.newPage();
   p.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   p.on('pageerror', e => errors.push('pageerror: ' + e.message));
-  await p.route('https://eaip.lvnl.nl/**', (r) => r.abort());
   await p.goto(URL, { waitUntil: 'networkidle' });
   await p.waitForTimeout(120);
   const txt = async (s) => ((await p.locator(s).first().textContent()) || '').replace(/\s+/g, ' ').trim();
@@ -33,6 +43,9 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
       routePoints: s.scenario.routePoints, runway: s.scenario.runway, paused: await p.locator('#pauseBtn').getAttribute('aria-pressed')
     };
   };
+
+  // Training/disclaimer UI copy removed.
+  if (await p.locator('.disclaimer-small, .foot-note, #plateContent .plate-warn').count()) fail('Removed training/disclaimer UI copy still present');
 
   // Legacy first-open scenario remains fixed.
   const first = await info();
@@ -119,38 +132,72 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
   if (!/LOC X RWY 03/.test(loc.title) || loc.state.nav.crs !== 32 || loc.state.baro.capt !== previewQnh2) fail('Short final lost procedure/weather');
   if ((await txt('#scenarioStart')) !== 'Short final') fail('Short-final scenario label stale: ' + await txt('#scenarioStart'));
 
-  // Plate dialog: local generated content, official link and Esc focus/pause restore.
+  // Plate dialog: local generated content, self-hosted PDF and Esc focus/pause restore.
   if (!(await p.locator('#plateBtn').isVisible())) fail('Plate button hidden');
   await p.locator('#plateBtn').click();
   if (!(await p.locator('#plateDialog').evaluate(e => e.open))) fail('Plate dialog did not open');
-  if ((await p.locator('#plateContent .plate-warn').count()) !== 1 || !(await p.locator('#plateContent .plate-warn').textContent()).includes('NOT FOR NAVIGATION')) fail('Plate training warning missing/duplicated');
+  if ((await p.locator('#plateContent .plate-warn').count()) !== 0) fail('Plate training disclaimer still present');
   if ((await p.locator('#plateContent h2').count()) !== 0) fail('Plate content repeats title');
   if (!/LOC 109\.75/.test(await txt('#plateContent .plate-meta')) || /NAVAID ILS/.test(await txt('#plateContent .plate-meta'))) fail('LOC plate says ILS instead of LOC');
-  if ((await txt('.plate-pdf')) !== 'LVNL PDF ↗') fail('Direct PDF link label wrong');
+  if ((await txt('.plate-pdf')) !== 'Open PDF ↗') fail('Direct PDF link label wrong');
   if ((await p.locator('#plateContent a[target="_blank"]').count()) !== 1) fail('Plate has extra external links');
   if ((await p.locator('#plateContent svg').count()) < 2) fail('Plate diagrams missing');
   if ((await p.locator('#plateContent .plate-table tbody tr').count()) < 4) fail('Plate transition table missing');
-  if (await p.locator('#plateDialog iframe').count()) fail('Live official iframe loaded before user click');
+  if (await p.locator('#plateDialog iframe').count()) fail('Local PDF iframe loaded before user click');
   const plateText = await txt('#plateContent');
+  if (/TRAINING ONLY|NOT FOR NAVIGATION|practice only/i.test(plateText)) fail('Plate disclaimer text still present: ' + plateText.slice(0, 160));
+  if (/eaip\.lvnl|LVNL PDF/i.test(plateText)) fail('Plate still references external LVNL/eaip URL');
   if (!/IF |FAF |STEP |THR RWY|NM/.test(plateText)) fail('Plate profile labels missing');
   if ((await p.locator('.plate-rwy').count()) !== 1) fail('Plate runway line missing');
   if ((await p.locator('.plate-rwy-label').count()) !== 1) fail('Plate threshold label duplicated or missing');
-  if ((await txt('.plate-live-btn')) !== 'View PDF') fail('Live PDF button label wrong');
+  if ((await txt('.plate-live-btn')) !== 'View PDF') fail('Local PDF button label wrong');
+  const localPdf = 'assets/plates/EHEH-IAC-03-ILS-LOC-X.pdf';
   await p.locator('.plate-live-btn').click();
   const liveSrc = await p.locator('#plateLiveSlot iframe').getAttribute('src');
-  if (!liveSrc || !liveSrc.startsWith('https://eaip.lvnl.nl/')) fail('Live official PDF iframe not user-initiated');
-  if ((await txt('.plate-live-btn')) !== 'Hide PDF') fail('Live PDF toggle label not Hide');
+  if (liveSrc !== localPdf) fail('Local PDF iframe source wrong: ' + liveSrc);
+  if ((await txt('.plate-live-btn')) !== 'Hide PDF') fail('PDF toggle label not Hide');
+  if (/^https?:/i.test(URL)) {
+    const served = await p.request.get(new (require('url').URL)(liveSrc, URL).href);
+    if (!served.ok() || (await served.body()).length < 400000) fail('Served local PDF URL failed: ' + served.status());
+  }
   await p.locator('.plate-live-btn').click();
   if (((await p.locator('#plateLiveSlot').getAttribute('hidden')) === null) || (await p.locator('#plateLiveSlot iframe').count()) !== 0) fail('Hide PDF did not unload iframe');
   await p.locator('.plate-live-btn').click();
   const href = await p.locator('.plate-pdf').getAttribute('href');
-  if (href !== 'https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/documents/Root_WePub/Charts/AD/EHEH/EHEH-IAC-03-ILS-LOC-X.pdf') fail('Wrong official PDF URL: ' + href);
+  if (href !== localPdf) fail('Wrong local PDF URL: ' + href);
   if (!(await p.locator('.plate-pdf').getAttribute('target') === '_blank')) fail('PDF link not new-tab');
+  if (!/Open local approach chart PDF/.test(await p.locator('.plate-pdf').getAttribute('title') || '')) fail('PDF link title missing/incorrect');
   await p.keyboard.press('Escape');
   await p.waitForTimeout(40);
   if (await p.locator('#plateDialog').evaluate(e => e.open)) fail('Esc did not close plate');
-  if ((await p.locator('#plateDialog iframe').count()) !== 0) fail('Closing plate did not unload live iframe');
+  if ((await p.locator('#plateDialog iframe').count()) !== 0) fail('Closing plate did not unload PDF iframe');
   if (!(await p.locator('#plateBtn').evaluate(e => e === document.activeElement))) fail('Plate focus not restored');
+
+  // Altitude restriction formatter supports min/max/at with symbols and metadata.
+  const altRules = await p.evaluate(() => {
+    const A = window.EHEHApproaches;
+    const preview = A.routePreview('21', 'ILSX', 'IPTAS2F');
+    const besti = preview.find((p) => p.name === 'BESTI');
+    const eh594 = preview.find((p) => p.name === 'EH594');
+    return {
+      min: A.formatAltRestriction(7000, 'min'),
+      max: A.formatAltRestriction(3000, 'max'),
+      at: A.formatAltRestriction(2000, 'at'),
+      maxFl: A.formatAltRestriction(7000, 'max'),
+      atFl: A.formatAltRestriction(6000, 'at'),
+      bestiRule: besti.chartAltRule,
+      bestiAlt: besti.alt,
+      eh594Rule: eh594.chartAltRule,
+      eh594Alt: eh594.alt
+    };
+  });
+  if (altRules.min !== '≥ FL070' || altRules.max !== '≤ 3000 ft' || altRules.at !== '= 2000 ft' ||
+      altRules.maxFl !== '≤ FL070' || altRules.atFl !== '= FL060') {
+    fail('Altitude restriction formatter symbols wrong: ' + JSON.stringify(altRules));
+  }
+  if (altRules.bestiRule !== 'min' || altRules.bestiAlt !== '≥ 4000 ft' || altRules.eh594Rule !== null || altRules.eh594Alt !== '') {
+    fail('Altitude restriction route metadata wrong: ' + JSON.stringify(altRules));
+  }
 
   // RNP LNAV/VNAV short final: GNSS only, no ILS/APP, VNAV path.
   await p.locator('#approachBtn').click();
@@ -197,23 +244,36 @@ const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.h
     const groups = [...document.querySelectorAll('#plateContent .plate-map [data-fix]')];
     return {
       alt: Object.fromEntries(groups.map((g) => [g.dataset.fix, g.dataset.alt])),
+      rules: Object.fromEntries(groups.map((g) => [g.dataset.fix, g.dataset.rule])),
       wpCount: document.querySelectorAll('#plateContent .plate-map .plate-wp').length,
       rwyLabels: document.querySelectorAll('#plateContent .plate-rwy-label').length,
-      altTexts: [...document.querySelectorAll('#plateContent .plate-map .plate-alt')].map((t) => (t.textContent || '').trim())
+      altTexts: [...document.querySelectorAll('#plateContent .plate-map .plate-alt')].map((t) => (t.textContent || '').trim()),
+      mapAria: document.querySelector('#plateContent .plate-map')?.getAttribute('aria-label') || '',
+      profileAria: document.querySelector('#plateContent .plate-profile')?.getAttribute('aria-label') || ''
     };
   });
   const expectAlt = {
-    IPTAS: 'FL 070', EH582: 'FL 060', EH594: '', BESTI: '4000 AMSL',
-    GILIV: '2000 AMSL', EH567: '2000 AMSL'
+    IPTAS: '≥ FL070', EH582: '≥ FL060', EH594: '', BESTI: '≥ 4000 ft',
+    GILIV: '≥ 2000 ft', EH567: '≥ 2000 ft'
   };
   for (const [fix, alt] of Object.entries(expectAlt)) {
     if (plateFixes.alt[fix] !== alt) fail(`Plate diagram altitude wrong for ${fix}: ${JSON.stringify(plateFixes.alt[fix])} != ${JSON.stringify(alt)}`);
   }
+  for (const fix of ['IPTAS', 'EH582', 'BESTI', 'GILIV', 'EH567']) {
+    if (plateFixes.rules[fix] !== 'min') fail(`Plate restriction rule missing/wrong for ${fix}: ${plateFixes.rules[fix]}`);
+  }
   if (plateFixes.alt.RWY21 !== '') fail('Plate threshold should have empty data-alt');
   if (plateFixes.wpCount !== 7 || plateFixes.rwyLabels !== 1) fail('Plate label classes/counts wrong: ' + JSON.stringify(plateFixes));
-  if (plateFixes.altTexts.length !== 5) fail('Plate altitude text count wrong: ' + JSON.stringify(plateFixes.altTexts));
+  if (plateFixes.altTexts.length !== 5 || plateFixes.altTexts.some((t) => !/^[≥≤=] /.test(t))) fail('Plate altitude text symbols wrong: ' + JSON.stringify(plateFixes.altTexts));
+  if (!/≥ FL070/.test(plateFixes.mapAria) || !/≥ 2000 ft/.test(plateFixes.mapAria)) fail('Plate map ARIA missing restriction symbols: ' + plateFixes.mapAria);
+  if (!/≥ 2000 ft/.test(plateFixes.profileAria)) fail('Plate profile ARIA missing restriction symbols: ' + plateFixes.profileAria);
+  if (/Chart minimum/.test(await txt('#plateContent .plate-table thead')) || !/Chart restriction/.test(await txt('#plateContent .plate-table thead'))) fail('Plate table header still minimums');
+  const tableAltCells = await p.evaluate(() => [...document.querySelectorAll('#plateContent .plate-table tbody tr')].map((tr) => (tr.children[3]?.textContent || '').trim()));
+  if (tableAltCells.some((c) => c !== '—' && !/^[≥≤=] /.test(c))) fail('Plate leg table altitude cells lack restriction symbols: ' + JSON.stringify(tableAltCells));
+  if (!tableAltCells.includes('≥ FL070') || !tableAltCells.includes('≥ 4000 ft')) fail('Plate leg table formatted restrictions missing: ' + JSON.stringify(tableAltCells));
   const profTxt = await txt('#plateContent .plate-profile');
   if (!/IF /.test(profTxt) || !/FAF /.test(profTxt) || !/THR /.test(profTxt) || !/ft ·/.test(profTxt) || !/NM/.test(profTxt)) fail('Final-segment profile labels incomplete');
+  if (!/≥ 2000 ft/.test(profTxt)) fail('Final-segment profile labels missing restriction symbols: ' + profTxt);
   await p.keyboard.press('Escape');
 
   await p.locator('#resetBtn').click();

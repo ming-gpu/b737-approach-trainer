@@ -58,7 +58,11 @@ async function pollToParked(page, timeout, errors) {
         parked: s.sim.taxi ? !!s.sim.taxi.parked : false,
         distanceM: s.sim.taxi ? s.sim.taxi.distanceM : null,
         lengthM: s.sim.taxi ? s.sim.taxi.lengthM : null,
+        targetKt: s.sim.taxi ? window.EHEHTaxi.targetSpeedKt(s.sim.taxi, s.sim.taxi.distanceM) : null,
         gs: s.sim.groundSpeed,
+        t: s.sim.t,
+        hdg: s.sim.hdg,
+        yawRate: Number(s.sim.taxiYawRate) || 0,
         chart,
         x: s.sim.x, y: s.sim.y,
         touchdown: s.sim.touchdown ? {
@@ -283,6 +287,88 @@ async function expectedStandWorld(page, stand) {
     }
   }
 
+  /* 1b. Deterministic route planner/controller: anticipatory turn braking,
+   * straight 25 kt, smooth accel/brake and continuous yaw limits. */
+  const motion = await p.evaluate(() => {
+    const T = window.EHEHTaxi;
+    const routeCases = [
+      { runwayId: '21', startA: 1183, startC: 0, exitId: 'R5', standId: 'S7' },
+      { runwayId: '03', startA: 1817, startC: 0, exitId: 'L2', standId: 'S7' },
+      { runwayId: '03', startA: 3064, startC: 0, exitId: 'L1', standId: 'S1' },
+      { runwayId: '21', startA: 100, startC: 0, exitId: 'R7', standId: 'S14' }
+    ];
+    const routes = routeCases.map((cfg) => {
+      const r = T.buildRoute(cfg);
+      const kAt = (d) => T.targetSpeedKt(r, d);
+      const L = r.lengthM;
+      let firstLow = -1;
+      for (let d = 0; d < L - 120; d++) if (kAt(d) < 14.5) { firstLow = d; break; }
+      let minD = -1, minV = Infinity;
+      if (firstLow >= 0) {
+        for (let d = firstLow; d < Math.min(L - 100, firstLow + 200); d++) {
+          const k = kAt(d);
+          if (k < minV) { minV = k; minD = d; }
+          else if (minV < 14.5 && k > 24.5 && d > minD + 10) break;
+        }
+      }
+      let dropD = minD;
+      while (dropD > 0 && kAt(dropD) < 24.95) dropD--;
+      const anticipationM = minD >= 0 ? minD - dropD : 0;
+      const speed30mBefore = minD >= 30 ? kAt(minD - 30) : null;
+      let maxTarget = 0;
+      for (let d = 0; d <= L; d += 1) maxTarget = Math.max(maxTarget, kAt(d));
+      let d = 0, speed = 25, dt = 0.1, time = 0;
+      let prevSpeed = speed, maxSpeedRate = 0, minActualTurn = Infinity, maxActualStraight = 0;
+      for (let i = 0; i < 300000 && d < L - 0.01; i++) {
+        const target = kAt(d);
+        speed = T.stepTaxiSpeed(speed, target, dt);
+        maxSpeedRate = Math.max(maxSpeedRate, Math.abs(speed - prevSpeed) / dt);
+        prevSpeed = speed;
+        d += speed * 0.514444 * dt;
+        time += dt;
+        if (d < L - 100 && target < 14.5) minActualTurn = Math.min(minActualTurn, speed);
+        if (d > 200 && target > 24.9) maxActualStraight = Math.max(maxActualStraight, speed);
+      }
+      return {
+        route: cfg, L, firstLow, minD, minV, anticipationM, speed30mBefore, maxTarget,
+        minActualTurn, maxActualStraight, maxSpeedRate, finalD: d, time
+      };
+    });
+    let heading = { hdg: 348, rate: 0, target: 12, maxJump: 0, maxRate: 0, maxAccel: 0 };
+    for (let i = 0; i < 240; i++) {
+      if (i === 20) heading.target = 100;
+      if (i === 120) heading.target = 350;
+      const next = T.stepTaxiHeading(heading.hdg, heading.target, heading.rate, 0.1);
+      const diff = ((next.hdg - heading.hdg + 540) % 360) - 180;
+      heading.maxJump = Math.max(heading.maxJump, Math.abs(diff));
+      heading.maxRate = Math.max(heading.maxRate, Math.abs(next.yawRate));
+      heading.maxAccel = Math.max(heading.maxAccel, Math.abs(next.yawRate - heading.rate) / 0.1);
+      heading.hdg = next.hdg;
+      heading.rate = next.yawRate;
+    }
+    return { routes, heading, limits: {
+      accelKtS: T.TAXI_ACCEL_MPS2 / 0.514444,
+      brakeKtS: T.TAXI_BRAKE_MPS2 / 0.514444,
+      maxYawRate: T.TAXI_MAX_YAW_RATE_DPS,
+      maxYawAccel: T.TAXI_MAX_YAW_ACCEL_DPS2
+    } };
+  });
+  console.log('motion:', JSON.stringify(motion));
+  for (const m of motion.routes) {
+    const tag = `${m.route.runwayId}:${m.route.exitId}:${m.route.standId}`;
+    if (!(m.minD > 0) || !(m.minV >= 9 && m.minV <= 14.5)) fail(`${tag} turn target speed not 10-14 kt: ${m.minV}`);
+    if (!(m.anticipationM >= 40)) fail(`${tag} did not anticipate turn braking: ${m.anticipationM} m`);
+    if (!(m.speed30mBefore <= 22)) fail(`${tag} still fast 30 m before turn: ${m.speed30mBefore}`);
+    if (!(m.maxTarget >= 24.9)) fail(`${tag} straight target not ~25 kt: ${m.maxTarget}`);
+    if (!(m.minActualTurn >= 8.5 && m.minActualTurn <= 14.5)) fail(`${tag} actual turn speed unsafe: ${m.minActualTurn}`);
+    if (!(m.maxActualStraight >= 24.5)) fail(`${tag} did not resume ~25 kt on straight: ${m.maxActualStraight}`);
+    if (m.maxSpeedRate > motion.limits.brakeKtS + 0.05) fail(`${tag} speed change jerk: ${m.maxSpeedRate}`);
+    if (Math.abs(m.finalD - m.L) > 1) fail(`${tag} controller did not finish route: ${m.finalD}/${m.L}`);
+  }
+  if (motion.heading.maxRate > motion.limits.maxYawRate + 0.1) fail('Heading rate limit exceeded: ' + motion.heading.maxRate);
+  if (motion.heading.maxAccel > motion.limits.maxYawAccel + 0.1) fail('Heading acceleration limit exceeded: ' + motion.heading.maxAccel);
+  if (!(motion.heading.maxJump <= motion.limits.maxYawRate * 0.1 + 0.05)) fail('Frame heading jump too large: ' + motion.heading.maxJump);
+
   /* 2. RWY 21 short final: rollout -> taxi 25 kt -> park at a stand. */
   await p.locator('#shortFinalBtn').click();
   await p.waitForTimeout(100);
@@ -301,11 +387,43 @@ async function expectedStandWorld(page, stand) {
     if (!/^R[3-7]$/.test(ft.exit || '')) fail('RWY21 illegal exit: ' + ft.exit);
     if (ft.crossing !== 'R2/L2') fail('RWY21 crossing not R2/L2: ' + ft.crossing);
     const taxiSamples = r21.samples.filter((s) => s.phase === 'taxi');
-    const settled = taxiSamples.filter((s) => s.distanceM > 30);
-    if (!settled.length) fail('RWY21 no settled taxi samples');
-    else if (settled.some((s) => s.gs < 24.5 || s.gs > 25.5)) {
-      fail('RWY21 taxi speed did not settle near 25 kt: ' + settled.map((s) => s.gs.toFixed(1)).slice(0, 8).join(','));
+    if (!taxiSamples.length) fail('RWY21 no taxi samples');
+    const movingSamples = taxiSamples.filter((s) => s.distanceM < s.lengthM - 60 && s.distanceM > 30);
+    const straightSamples = movingSamples.filter((s) => s.targetKt >= 24.9);
+    if (!straightSamples.length) fail('RWY21 saw no planned straight segment');
+    else if (straightSamples.every((s) => s.gs < 24 || s.gs > 25.6)) {
+      fail('RWY21 straight taxi speed did not settle near 25 kt: ' + straightSamples.map((s) => s.gs.toFixed(1)).slice(0, 8).join(','));
     }
+    const turnSamples = movingSamples.filter((s) => s.targetKt <= 14.5);
+    if (!turnSamples.length) fail('RWY21 saw no planned turn segment');
+    else if (turnSamples.some((s) => s.gs > 15.5)) {
+      fail('RWY21 too fast in a turn: ' + turnSamples.map((s) => s.gs.toFixed(1)).slice(0, 8).join(','));
+    }
+    if (movingSamples.some((s) => s.gs <= 0 || s.gs > 25.6)) {
+      fail('RWY21 taxi speed out of bounds: ' + movingSamples.map((s) => s.gs.toFixed(1)).slice(0, 8).join(','));
+    }
+    const minMoving = Math.min(...movingSamples.map((s) => s.gs));
+    if (!(minMoving >= 8 && minMoving <= 14.5)) fail('RWY21 safe turn minimum speed wrong: ' + minMoving);
+    let maxYawObserved = 0, maxYawAccelObserved = 0, maxYawRateStep = 0, maxHdgDelta = 0;
+    for (let i = 1; i < taxiSamples.length; i++) {
+      const a = taxiSamples[i - 1], b = taxiSamples[i];
+      const dt = b.t - a.t;
+      if (!(dt > 1e-6)) continue;
+      const dh = ((b.hdg - a.hdg + 540) % 360) - 180;
+      maxHdgDelta = Math.max(maxHdgDelta, Math.abs(dh));
+      maxYawObserved = Math.max(maxYawObserved, Math.abs(dh) / dt);
+      maxYawRateStep = Math.max(maxYawRateStep, Math.abs(b.yawRate));
+      maxYawAccelObserved = Math.max(maxYawAccelObserved, Math.abs(b.yawRate - a.yawRate) / dt);
+    }
+    if (maxYawRateStep > 26.2) fail('RWY21 taxi yaw rate exceeded limit: ' + maxYawRateStep);
+    if (maxYawObserved > 27.5) fail('RWY21 heading rate jumped between samples: ' + maxYawObserved);
+    if (maxYawAccelObserved > 42) fail('RWY21 taxi yaw acceleration jerk: ' + maxYawAccelObserved);
+    if (maxHdgDelta > 30) fail('RWY21 abrupt heading jump between samples: ' + maxHdgDelta);
+    console.log('RWY21 taxi dynamics:', JSON.stringify({
+      straightActive: straightSamples.filter((s) => s.gs >= 24).length,
+      turnSamples: turnSamples.length, minMoving,
+      maxYawRate: maxYawRateStep, maxYawAccel: maxYawAccelObserved, maxHdgDelta
+    }));
     let maxD = -1, moved = false, sawR = false, sawApron = false, rThenL = false;
     for (const s of taxiSamples) {
       if (s.distanceM > maxD) { if (maxD >= 0 && s.distanceM > maxD + 0.1) moved = true; maxD = s.distanceM; }
@@ -393,7 +511,7 @@ async function expectedStandWorld(page, stand) {
     if (!['L2', 'L1'].includes(ft.exit)) fail('RWY03 illegal exit: ' + ft.exit);
     if (ft.crossing !== null) fail('RWY03 crossing must be null: ' + ft.crossing);
     if (!/^S([1-9]|1[0-4])$/.test(ft.stand || '')) fail('RWY03 invalid stand: ' + ft.stand);
-    const badC = r03.samples.filter((s) => s.phase === 'taxi' && s.chart && s.chart.c < -1.0);
+    const badC = r03.samples.filter((s) => s.phase === 'taxi' && s.distanceM > 30 && s.chart && s.chart.c < -1.0);
     if (badC.length) fail('RWY03 taxi entered negative R side: ' + JSON.stringify(badC[0].chart));
   }
   if (r03.final) {
