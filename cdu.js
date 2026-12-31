@@ -53,75 +53,6 @@
         { name: 'SOPVI' },
         { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
       ]
-    },
-    {
-      id: 'HELE6E',
-      name: 'HELEN 6E',
-      fixes: [
-        { name: 'HELEN' },
-        { name: 'RIMBU' },
-        { name: 'LIKDO' },
-        { name: 'TUPAK' },
-        { name: 'IPTAS', chartAltFt: 7000, chartAltRule: 'min' },
-        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
-      ]
-    },
-    {
-      id: 'LAMS4E',
-      name: 'LAMSO 4E',
-      fixes: [
-        { name: 'LAMSO' },
-        { name: 'HAMZA' },
-        { name: 'LIKDO' },
-        { name: 'TUPAK' },
-        { name: 'IPTAS', chartAltFt: 7000, chartAltRule: 'min' },
-        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
-      ]
-    },
-    {
-      id: 'MOLI4E',
-      name: 'MOLIX 4E',
-      fixes: [
-        { name: 'MOLIX' },
-        { name: 'HAMZA' },
-        { name: 'LIKDO' },
-        { name: 'TUPAK' },
-        { name: 'IPTAS', chartAltFt: 7000, chartAltRule: 'min' },
-        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
-      ]
-    },
-    {
-      id: 'REDF4E',
-      name: 'REDFA 4E',
-      fixes: [
-        { name: 'REDFA' },
-        { name: 'HAMZA' },
-        { name: 'LIKDO' },
-        { name: 'TUPAK' },
-        { name: 'IPTAS', chartAltFt: 7000, chartAltRule: 'min' },
-        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
-      ]
-    },
-    {
-      id: 'TOPP4E',
-      name: 'TOPPA 4E',
-      fixes: [
-        { name: 'TOPPA' },
-        { name: 'HAMZA' },
-        { name: 'LIKDO' },
-        { name: 'TUPAK' },
-        { name: 'IPTAS', chartAltFt: 7000, chartAltRule: 'min' },
-        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
-      ]
-    },
-    {
-      id: 'OSGO2E',
-      name: 'OSGOS 2E',
-      fixes: [
-        { name: 'OSGOS' },
-        { name: 'SOPVI' },
-        { name: 'EHOJI', chartAltFt: 3000, chartAltRule: 'min' }
-      ]
     }
   ];
 
@@ -138,7 +69,6 @@
     '03': [
       { id: 'IPTAS2D', name: 'IPTAS 2D' },
       { id: 'OKLOV2D', name: 'OKLOV 2D' },
-      { id: 'RUMER2D', name: 'RUMER 2D' },
       { id: 'SOPVI2D', name: 'SOPVI 2D' }
     ],
     '21': [

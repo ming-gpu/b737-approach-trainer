@@ -7,7 +7,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const {
-  installArrivalClock, snapshot, advanceToPending, advanceUntil, reply, pickCduStar
+  installArrivalClock, snapshot, advanceToPending, advanceUntil, reply
 } = require('./helpers/arrival-clock.cjs');
 
 function forceStateHook() {
@@ -68,11 +68,12 @@ function forceStateHook() {
   ])));
 
   async function reachClearancePending(page, star) {
+    const starLsk = star === 'DENU2E' ? '2L' : '3L';
     await advanceToPending(page, 'star');
     await page.click('#atcBtn');
     await key(page, 'DEP ARR');
     await lsk(page, '2R');
-    await pickCduStar(page, star);
+    await lsk(page, starLsk);
     await key(page, 'LEGS');
     await key(page, 'EXEC');
     assert.equal((await snap(page)).sim.radio.starActive, true);
@@ -130,32 +131,6 @@ function forceStateHook() {
     assert.match(await screen(hidden), /AWAIT STAR CLEARANCE/);
     assert.equal((await snap(hidden)).sim.radio.starActive, false);
     await hidden.close();
-
-    // Additional STAR catalog: page 2 STAR selection, shared approach entry and full route EXEC.
-    const toppa = await openPage();
-    await startManual(toppa, 'TOPP4E', '21', 'ILSX');
-    assert.match(await toppa.innerText('#approachCurrent'), /DCT TOPPA/);
-    await advanceToPending(toppa, 'star');
-    await toppa.click('#atcBtn');
-    await key(toppa, 'DEP ARR');
-    await lsk(toppa, '2R');
-    let starScreen = await screen(toppa);
-    assert.match(starScreen, /ARR EHEH\s+[\d/]+/);
-    assert.match(starScreen, /DENU2E/);
-    assert.doesNotMatch(starScreen, /TOPP4E/);
-    await key(toppa, 'NEXT');
-    starScreen = await screen(toppa);
-    assert.match(starScreen, /TOPP4E/);
-    await pickCduStar(toppa, 'TOPP4E');
-    await key(toppa, 'LEGS');
-    assert.match(await screen(toppa), /MOD RTE 1 LEGS[\s\S]*TOPPA[\s\S]*HAMZA[\s\S]*LIKDO/);
-    await key(toppa, 'EXEC');
-    const toppaSnap = await snap(toppa);
-    assert.equal(toppaSnap.sim.radio.starActive, true);
-    assert.equal(toppaSnap.sim.radio.executed, false);
-    assert.deepEqual(toppaSnap.scenario.routePoints.map(p => p.name),
-      ['PPOS', 'TOPPA', 'HAMZA', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI']);
-    await toppa.close();
 
     // Route end: EXEC must not create a phantom ACT.
     const ended = await openPage();

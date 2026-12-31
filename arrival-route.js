@@ -35,18 +35,6 @@
     return copy;
   }
 
-  const IPTAS_FROM_RIMBU = [
-    { name: 'LIKDO', course: 74, dist: 26 },
-    { name: 'TUPAK', course: 52, dist: 18 },
-    { name: 'IPTAS', course: 112, dist: 7 }
-  ];
-  const IPTAS_FROM_HAMZA = [
-    { name: 'LIKDO', course: 113, dist: 28 },
-    { name: 'TUPAK', course: 52, dist: 18 },
-    { name: 'IPTAS', course: 112, dist: 7 }
-  ];
-  const EHOJI_FROM_IPTAS = { course: 131, dist: 15 };
-
   const STARS = {
     DENU2E: {
       star: 'DENU2E',
@@ -57,9 +45,11 @@
       fixes: [
         { name: 'DENUT', course: null, dist: null, chartAltFt: 18000, chartAltRule: 'max' },
         { name: 'RIMBU', course: 34, dist: 13 },
-        ...IPTAS_FROM_RIMBU
+        { name: 'LIKDO', course: 74, dist: 26 },
+        { name: 'TUPAK', course: 52, dist: 18 },
+        { name: 'IPTAS', course: 112, dist: 7 }
       ],
-      ehoji: EHOJI_FROM_IPTAS
+      ehoji: { course: 131, dist: 15 }
     },
     LNO4E: {
       star: 'LNO4E',
@@ -74,95 +64,10 @@
         { name: 'SOPVI', course: 350, dist: 4 }
       ],
       ehoji: { course: 302, dist: 23 }
-    },
-    HELE6E: {
-      star: 'HELE6E',
-      starName: 'HELEN 6E',
-      startFix: 'HELEN',
-      entryFix: 'IPTAS',
-      inboundCourse: 357,
-      fixes: [
-        { name: 'HELEN', course: null, dist: null },
-        { name: 'RIMBU', course: 357, dist: 11 },
-        ...IPTAS_FROM_RIMBU
-      ],
-      ehoji: EHOJI_FROM_IPTAS
-    },
-    LAMS4E: {
-      star: 'LAMS4E',
-      starName: 'LAMSO 4E',
-      startFix: 'LAMSO',
-      entryFix: 'IPTAS',
-      inboundCourse: 150,
-      fixes: [
-        { name: 'LAMSO', course: null, dist: null },
-        { name: 'HAMZA', course: 150, dist: 69 },
-        ...IPTAS_FROM_HAMZA
-      ],
-      ehoji: EHOJI_FROM_IPTAS
-    },
-    MOLI4E: {
-      star: 'MOLI4E',
-      starName: 'MOLIX 4E',
-      startFix: 'MOLIX',
-      entryFix: 'IPTAS',
-      inboundCourse: 154,
-      fixes: [
-        { name: 'MOLIX', course: null, dist: null },
-        { name: 'HAMZA', course: 154, dist: 72 },
-        ...IPTAS_FROM_HAMZA
-      ],
-      ehoji: EHOJI_FROM_IPTAS
-    },
-    REDF4E: {
-      star: 'REDF4E',
-      starName: 'REDFA 4E',
-      startFix: 'REDFA',
-      entryFix: 'IPTAS',
-      inboundCourse: 113,
-      fixes: [
-        { name: 'REDFA', course: null, dist: null },
-        { name: 'HAMZA', course: 113, dist: 56 },
-        ...IPTAS_FROM_HAMZA
-      ],
-      ehoji: EHOJI_FROM_IPTAS
-    },
-    TOPP4E: {
-      star: 'TOPP4E',
-      starName: 'TOPPA 4E',
-      startFix: 'TOPPA',
-      entryFix: 'IPTAS',
-      inboundCourse: 172,
-      fixes: [
-        { name: 'TOPPA', course: null, dist: null },
-        { name: 'HAMZA', course: 172, dist: 102 },
-        ...IPTAS_FROM_HAMZA
-      ],
-      ehoji: EHOJI_FROM_IPTAS
-    },
-    OSGO2E: {
-      star: 'OSGO2E',
-      starName: 'OSGOS 2E',
-      startFix: 'OSGOS',
-      entryFix: 'SOPVI',
-      inboundCourse: 350,
-      fixes: [
-        { name: 'OSGOS', course: null, dist: null },
-        { name: 'SOPVI', course: 350, dist: 4 }
-      ],
-      ehoji: { course: 302, dist: 23 }
     }
   };
 
-  function starFor(p, starId) {
-    const wanted = starId != null
-      ? String(starId).toUpperCase()
-      : (p && p.starId != null ? String(p.starId).toUpperCase() : '');
-    if (wanted) {
-      const star = STARS[wanted];
-      if (!star) throw new Error(`ArrivalRoute: unknown STAR "${wanted}"`);
-      return star;
-    }
+  function starFor(p) {
     const trans = String(p && p.transitionId || '');
     const entryName = p && p.routePoints && p.routePoints[0] && p.routePoints[0].name;
     if (/^IPTAS/.test(trans) || entryName === 'IPTAS') return STARS.DENU2E;
@@ -197,7 +102,7 @@
     }
     const launch = opts || {};
     const startNm = Number.isFinite(Number(launch.startNm)) ? Math.max(5, Math.min(40, Number(launch.startNm))) : 18;
-    const star = starFor(p, launch.starId);
+    const star = starFor(p);
     const entry = p.routePoints[0];
     if (entry.name !== star.entryFix) {
       throw new Error(`ArrivalRoute: transition entry ${entry.name} does not match ${star.entryFix}`);

@@ -8,7 +8,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const URL = process.env.URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 
-const CDO_03 = ['IPTAS2D', 'OKLOV2D', 'RUMER2D', 'SOPVI2D'];
+const CDO_03 = ['IPTAS2D', 'OKLOV2D', 'SOPVI2D'];
 const CDO_21 = ['IPTAS2F', 'OKLOV2F', 'RUMER2F', 'SOPVI2F'];
 const Y_03 = ['ITILV-Y', 'MITSA-Y'];
 const Y_21 = ['GEMTI-Y'];

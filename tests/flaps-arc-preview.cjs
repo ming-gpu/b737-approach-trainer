@@ -234,7 +234,7 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   if (!(dep.deployed > dep.flt)) fail('DEPLOYED position not below FLIGHT DETENT: ' + JSON.stringify(dep));
 
   // ---------------------------------------------------------------------
-  // 4. EHOJI entries removed; counts 42 manual / 38 random; missed text kept.
+  // 4. EHOJI entries removed; counts 38 manual / 34 random; missed text kept.
   // ---------------------------------------------------------------------
   const catalog = await p.evaluate(() => {
     const api = window.EHEHApproaches;
@@ -251,8 +251,8 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
     }
     return { all, random, ehoji };
   });
-  if (catalog.all !== 42) fail('Manual combo count not 42: ' + catalog.all);
-  if (catalog.random !== 38) fail('Random combo count not 38: ' + catalog.random);
+  if (catalog.all !== 38) fail('Manual combo count not 38: ' + catalog.all);
+  if (catalog.random !== 34) fail('Random combo count not 34: ' + catalog.random);
   if (catalog.ehoji.length) fail('EHOJI entries remain: ' + catalog.ehoji.join(','));
   const missedSample = await p.evaluate(() => window.EHEHApproaches.buildScenario({ runway: '21', variant: 'ILSX', transition: 'IPTAS2F' }).missed);
   if (!/EHOJI hold/.test(missedSample)) fail('Missed approach EHOJI text lost');
@@ -416,7 +416,7 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
 
   // ---------------------------------------------------------------------
   // 6. Responsive route chart: desktop wide layout, phone in-chart callouts,
-  // resize/orientation update while open, all 42 combinations.
+  // resize/orientation update while open, all 38 combinations.
   // ---------------------------------------------------------------------
   await p.selectOption('#selRunway', '21');
   await p.selectOption('#selVariant', 'ILSY');
@@ -473,7 +473,7 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
     }
     return out;
   });
-  if (combos.length !== 42) fail('Expected 42 combos for responsive chart sweep: ' + combos.length);
+  if (combos.length !== 38) fail('Expected 38 combos for responsive chart sweep: ' + combos.length);
   const setDraftCombo = (combo) => p.evaluate((c) => {
     const rw = document.getElementById('selRunway');
     rw.value = c.runway; rw.dispatchEvent(new Event('change', { bubbles: true }));
@@ -485,12 +485,12 @@ async function waitFor(p, fn, timeout = 8000, interval = 25) {
   for (const [width, height, layout] of [[1440, 900, 'wide'], [320, 700, 'compact'], [360, 780, 'compact'], [390, 844, 'compact'], [430, 932, 'compact']]) {
     await p.setViewportSize({ width, height });
     if (!await waitFor(p, async () => (await p.locator('#approachLegs svg.route-chart').getAttribute('data-layout')) === layout, 3000)) {
-      fail(`Chart not ${layout} for all-42 sweep at ${width}x${height}`);
+      fail(`Chart not ${layout} for all-38 sweep at ${width}x${height}`);
     }
     for (const combo of combos) {
       await setDraftCombo(combo);
       const st = await chartState();
-      const label = `all42 ${layout} ${width}x${height} ${combo.runway}/${combo.variant}/${combo.transition}`;
+      const label = `all38 ${layout} ${width}x${height} ${combo.runway}/${combo.variant}/${combo.transition}`;
       assertChartOk(st, label, layout);
       if (st.fixes.length !== combo.count) fail(`${label}: fix count ${st.fixes.length} != ${combo.count}`);
     }

@@ -21,73 +21,36 @@ const vec = (courseMag, distNm) => {
   return { x: Math.sin(a) * distNm, y: Math.cos(a) * distNm };
 };
 
-const STARS = [
-  {
-    star: 'DENU2E', starName: 'DENUT 2E', inbound: 34,
-    starLegs: [['DENUT', 'RIMBU', 34, 13], ['RIMBU', 'LIKDO', 74, 26], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
+const BRANCHES = {
+  IPTAS2D: {
+    star: 'DENU2E', starName: 'DENUT 2E', runway: '03',
+    inbound: 34, starLegs: [['DENUT', 'RIMBU', 34, 13], ['RIMBU', 'LIKDO', 74, 26], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
     starNames: ['PPOS', 'DENUT', 'RIMBU', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
     connPrefix: ['PPOS', 'DENUT', 'RIMBU', 'LIKDO', 'TUPAK'],
     entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
   },
-  {
-    star: 'LNO4E', starName: 'LNO 4E', inbound: 13,
-    starLegs: [['LNO', 'EDUMA', 13, 32], ['EDUMA', 'OSGOS', 350, 5], ['OSGOS', 'SOPVI', 350, 4]],
+  IPTAS2F: {
+    star: 'DENU2E', starName: 'DENUT 2E', runway: '21',
+    inbound: 34, starLegs: [['DENUT', 'RIMBU', 34, 13], ['RIMBU', 'LIKDO', 74, 26], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
+    starNames: ['PPOS', 'DENUT', 'RIMBU', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
+    connPrefix: ['PPOS', 'DENUT', 'RIMBU', 'LIKDO', 'TUPAK'],
+    entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
+  },
+  SOPVI2D: {
+    star: 'LNO4E', starName: 'LNO 4E', runway: '03',
+    inbound: 13, starLegs: [['LNO', 'EDUMA', 13, 32], ['EDUMA', 'OSGOS', 350, 5], ['OSGOS', 'SOPVI', 350, 4]],
     starNames: ['PPOS', 'LNO', 'EDUMA', 'OSGOS', 'SOPVI', 'EHOJI'],
     connPrefix: ['PPOS', 'LNO', 'EDUMA', 'OSGOS'],
     entry: 'SOPVI', ehoji: [302, 23], entryIndex: 4
   },
-  {
-    star: 'HELE6E', starName: 'HELEN 6E', inbound: 357,
-    starLegs: [['HELEN', 'RIMBU', 357, 11], ['RIMBU', 'LIKDO', 74, 26], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
-    starNames: ['PPOS', 'HELEN', 'RIMBU', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
-    connPrefix: ['PPOS', 'HELEN', 'RIMBU', 'LIKDO', 'TUPAK'],
-    entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
-  },
-  {
-    star: 'LAMS4E', starName: 'LAMSO 4E', inbound: 150,
-    starLegs: [['LAMSO', 'HAMZA', 150, 69], ['HAMZA', 'LIKDO', 113, 28], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
-    starNames: ['PPOS', 'LAMSO', 'HAMZA', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
-    connPrefix: ['PPOS', 'LAMSO', 'HAMZA', 'LIKDO', 'TUPAK'],
-    entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
-  },
-  {
-    star: 'MOLI4E', starName: 'MOLIX 4E', inbound: 154,
-    starLegs: [['MOLIX', 'HAMZA', 154, 72], ['HAMZA', 'LIKDO', 113, 28], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
-    starNames: ['PPOS', 'MOLIX', 'HAMZA', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
-    connPrefix: ['PPOS', 'MOLIX', 'HAMZA', 'LIKDO', 'TUPAK'],
-    entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
-  },
-  {
-    star: 'REDF4E', starName: 'REDFA 4E', inbound: 113,
-    starLegs: [['REDFA', 'HAMZA', 113, 56], ['HAMZA', 'LIKDO', 113, 28], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
-    starNames: ['PPOS', 'REDFA', 'HAMZA', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
-    connPrefix: ['PPOS', 'REDFA', 'HAMZA', 'LIKDO', 'TUPAK'],
-    entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
-  },
-  {
-    star: 'TOPP4E', starName: 'TOPPA 4E', inbound: 172,
-    starLegs: [['TOPPA', 'HAMZA', 172, 102], ['HAMZA', 'LIKDO', 113, 28], ['LIKDO', 'TUPAK', 52, 18], ['TUPAK', 'IPTAS', 112, 7]],
-    starNames: ['PPOS', 'TOPPA', 'HAMZA', 'LIKDO', 'TUPAK', 'IPTAS', 'EHOJI'],
-    connPrefix: ['PPOS', 'TOPPA', 'HAMZA', 'LIKDO', 'TUPAK'],
-    entry: 'IPTAS', ehoji: [131, 15], entryIndex: 5
-  },
-  {
-    star: 'OSGO2E', starName: 'OSGOS 2E', inbound: 350,
-    starLegs: [['OSGOS', 'SOPVI', 350, 4]],
-    starNames: ['PPOS', 'OSGOS', 'SOPVI', 'EHOJI'],
-    connPrefix: ['PPOS', 'OSGOS'],
-    entry: 'SOPVI', ehoji: [302, 23], entryIndex: 2
+  SOPVI2F: {
+    star: 'LNO4E', starName: 'LNO 4E', runway: '21',
+    inbound: 13, starLegs: [['LNO', 'EDUMA', 13, 32], ['EDUMA', 'OSGOS', 350, 5], ['OSGOS', 'SOPVI', 350, 4]],
+    starNames: ['PPOS', 'LNO', 'EDUMA', 'OSGOS', 'SOPVI', 'EHOJI'],
+    connPrefix: ['PPOS', 'LNO', 'EDUMA', 'OSGOS'],
+    entry: 'SOPVI', ehoji: [302, 23], entryIndex: 4
   }
-];
-const BRANCHES = [];
-for (const star of STARS) {
-  for (const runway of ['03', '21']) {
-    BRANCHES.push(Object.assign({}, star, {
-      runway,
-      transition: star.entry + (runway === '03' ? '2D' : '2F')
-    }));
-  }
-}
+};
 
 const REQUIRED_KEYS = ['id', 'name', 'courseMag', 'distNm', 'altFt', 'chartAltFt', 'chartAltRule',
   'alt', 'pos', 'faf', 'step', 'runway', 'vector', 'label'];
@@ -108,8 +71,7 @@ const variants = A.VARIANTS.map((v) => v.id);
 const weathers = ['clear', 'marginal', 'fog', 'gust', 'cold'];
 let cases = 0;
 
-for (const spec of BRANCHES) {
-  const transition = spec.transition;
+for (const [transition, spec] of Object.entries(BRANCHES)) {
   for (const variant of variants) {
     const valid = A.transitionsFor(spec.runway, variant).some((t) => t.id === transition);
     if (!valid) continue;
@@ -117,10 +79,10 @@ for (const spec of BRANCHES) {
       const weather = A.exerciseWeather(spec.runway, variant, preset);
       const p = A.buildScenario({ runway: spec.runway, variant, transition, weather });
       const before = JSON.stringify(p);
-      const out = R.build(p, { starId: spec.star });
+      const out = R.build(p);
       assert.equal(JSON.stringify(p), before, 'build must not mutate input scenario');
       cases++;
-      const tag = `${spec.star}/${spec.runway}/${variant}/${transition}/${preset}`;
+      const tag = `${spec.runway}/${variant}/${transition}/${preset}`;
 
       assert.equal(out.star, spec.star, `${tag} star`);
       assert.equal(out.starName, spec.starName, `${tag} starName`);
@@ -255,23 +217,13 @@ for (const spec of BRANCHES) {
   }
 }
 const customP = A.buildScenario({ runway: '21', variant: 'ILSX', transition: 'IPTAS2F', weather: A.exerciseWeather('21', 'ILSX', 'clear') });
-const customR = R.build(customP, { startNm: 22, starId: 'TOPP4E' });
+const customR = R.build(customP, { startNm: 22 });
 assert.equal(customR.startNm, 22);
-assert.equal(customR.star, 'TOPP4E');
-assert.equal(customR.starName, 'TOPPA 4E');
 assert.equal(customR.connected.custom, undefined);
 assert.equal(customR.inbound[0].name, 'PPOS');
-assert.equal(customR.inbound[1].name, 'TOPPA');
+assert.equal(customR.inbound[1].name, 'DENUT');
 close(legDist(customR.inbound[0].pos, customR.inbound[1].pos), 22, 1e-9, 'custom inbound distance');
 assert.equal(customR.inbound[0].altFt, 12210);
 closePos(customR.starRoute[customR.entryIndex].pos, customP.routePoints[0].pos, 'custom start keeps exact entry position');
-
-// Shared entry fixes: explicit STAR selection must not collapse to the default.
-const sharedP = A.buildScenario({ runway: '21', variant: 'ILSX', transition: 'IPTAS2F', weather: A.exerciseWeather('21', 'ILSX', 'clear') });
-assert.equal(R.build(sharedP).star, 'DENU2E', 'legacy inference still defaults IPTAS to DENU2E');
-assert.equal(R.build(sharedP, { starId: 'HELE6E' }).star, 'HELE6E');
-assert.equal(R.build(sharedP, { starId: 'HELE6E' }).inbound[1].name, 'HELEN');
-assert.throws(() => R.build(sharedP, { starId: 'LNO4E' }), /does not match SOPVI/);
-assert.throws(() => R.build(sharedP, { starId: 'NOPE' }), /unknown STAR/);
-assert.ok(cases >= 64, `expected all valid variants exercised, got ${cases}`);
+assert.ok(cases >= 16, `expected all valid variants exercised, got ${cases}`);
 console.log(`ArrivalRoute geometry: ${cases} scenarios across all valid variants/weathers passed`);

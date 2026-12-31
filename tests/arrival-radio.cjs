@@ -197,15 +197,8 @@ async function startManual(page, star, runway, variant) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
   const flights = [
     ['21', 'ILSX', 'DENU2E'], ['03', 'ILSX', 'LNO4E'], ['21', 'RNP', 'LNO4E'],
-    ['03', 'LOCX', 'DENU2E'], ['21', 'LNAV', 'DENU2E'], ['03', 'RNP', 'LNO4E'],
-    ['21', 'ILSX', 'TOPP4E'], ['03', 'ILSX', 'OSGO2E']
+    ['03', 'LOCX', 'DENU2E'], ['21', 'LNAV', 'DENU2E'], ['03', 'RNP', 'LNO4E']
   ];
-  const fixPrefix = {
-    DENU2E: ['DENUT', 'RIMBU', 'LIKDO', 'TUPAK'],
-    LNO4E: ['LNO', 'EDUMA', 'OSGOS', 'SOPVI'],
-    TOPP4E: ['TOPPA', 'HAMZA', 'LIKDO', 'TUPAK'],
-    OSGO2E: ['OSGOS', 'SOPVI', 'EH586', 'EH587']
-  };
   try {
     const page = await browser.newPage();
     await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
@@ -214,9 +207,9 @@ async function startManual(page, star, runway, variant) {
       contentType: 'text/javascript',
       body: app.replace('  init();', () => `  init(); window.replay = ${replay.toString()};`)
     }));
-    for (let i = 0; i <= flights.length; i++) {
+    for (let i = 0; i < 7; i++) {
       await page.goto(url);
-      const skipApproach = i === flights.length;
+      const skipApproach = i === 6;
       const [runway, variant, star] = flights[i % flights.length];
       await startManual(page, star, runway, variant);
       const result = await page.evaluate(({ skip, full }) => window.replay(skip, full), { skip: skipApproach, full: i === 0 });
@@ -233,11 +226,8 @@ async function startManual(page, star, runway, variant) {
       assert.deepEqual(stages, expectedStages, JSON.stringify(result.log));
       const [starCall, handoff, expect, clearance, tower, landing] = result.log;
       assert.ok(starCall.t >= 25 && starCall.dist <= 14 && Math.abs(starCall.alt - 12000) < 140);
-      // OSGOS 2E starts only 22 NM before SOPVI, so its ATC sequence is compressed.
-      const shortEntry = star === 'OSGO2E';
-      assert.ok(handoff.toEntry <= 36 && expect.toEntry > (shortEntry ? 12 : 25) && expect.t - handoff.t >= 10);
-      assert.ok(clearance.toEntry <= (shortEntry ? 13 : 12) && clearance.toEntry > (shortEntry ? 8 : 10) &&
-        clearance.t - expect.t > (shortEntry ? 20 : 180));
+      assert.ok(handoff.toEntry <= 36 && expect.toEntry > 25 && expect.t - handoff.t >= 10);
+      assert.ok(clearance.toEntry <= 12 && clearance.toEntry > 10 && clearance.t - expect.t > 180);
       assert.ok(tower.final <= 8 && landing.final <= 5 && result.cleared);
       if (i === 0) {
         const [, , , , , , vacate, taxi, parked] = result.log;
@@ -282,7 +272,8 @@ async function startManual(page, star, runway, variant) {
         });
         assert.deepEqual(restarted, { phase: 'air', shortFinal: false, t: 0, stage: 'inbound', logLen: 0 });
       }
-      assert.deepEqual(result.fixes.slice(0, 4), fixPrefix[star]);
+      assert.deepEqual(result.fixes.slice(0, 4), star === 'DENU2E'
+        ? ['DENUT', 'RIMBU', 'LIKDO', 'TUPAK'] : ['LNO', 'EDUMA', 'OSGOS', 'SOPVI']);
       assert.ok(result.log.every(m => m.replies.length === 1 && m.replies[0].correct === true));
     }
     // Default random setup: ATC reveals the hidden STAR, expected approach and clearance later.

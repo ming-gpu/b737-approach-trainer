@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const {
-  installArrivalClock, snapshot, advanceUntil, advanceToPending, reply, pickCduStar
+  installArrivalClock, snapshot, advanceUntil, advanceToPending, reply
 } = require('./helpers/arrival-clock.cjs');
 const root = path.resolve(__dirname, '..');
 const base = process.env.URL || pathToFileURL(path.join(root, 'index.html')).href;
@@ -44,7 +44,7 @@ async function flyToExpectation(p, s) {
   await p.locator('#atcBtn').click();
   await key('DEP ARR');
   await lsk('2R');
-  await pickCduStar(p, s.scenario.arrivalConfig.starId);
+  await lsk(s.scenario.arrivalConfig.starId === 'DENU2E' ? '2L' : '3L');
   await key('LEGS');
   await key('EXEC');
   const afterStar = await snapshot(p);

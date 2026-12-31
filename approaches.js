@@ -54,10 +54,6 @@
         ['OKLOV', null, null, null, null], ['EH589', 215, 8.5, 7000, 'min'], ['DERUV', 223, 4.7, 6000, 'min'], ['SOMEM', 223, 9.3, null, null],
         ['EH588', 250, 7.6, 4000, 'min'], ['MITSA', 250, 3.4, null, null], ['ERSUL', 301, 5, 2000, 'min']
       ] },
-      { id: 'RUMER2D', name: 'RUMER 2D', qnh: 'SOMEM', points: [
-        ['RUMER', null, null, null, null], ['EH590', 193, 1.7, 7000, 'min'], ['DERUV', 193, 8.9, 6000, 'min'], ['SOMEM', 223, 9.3, null, null],
-        ['EH588', 250, 7.6, 4000, 'min'], ['MITSA', 250, 3.4, null, null], ['ERSUL', 301, 5, 2000, 'min']
-      ] },
       { id: 'SOPVI2D', name: 'SOPVI 2D', qnh: 'SOMEM', points: [
         ['SOPVI', null, null, null, null], ['EH586', 295, 5.1, 7000, 'min'], ['EH587', 295, 3.6, 6000, 'min'], ['SOMEM', 295, 2.9, null, null],
         ['EH588', 250, 7.6, 4000, 'min'], ['MITSA', 250, 3.4, null, null], ['ERSUL', 301, 5, 2000, 'min']

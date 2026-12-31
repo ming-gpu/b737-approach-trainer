@@ -7,14 +7,8 @@
   'use strict';
 
   const STARS = [
-    { id: 'DENU2E', name: 'DENUT 2E', entry: 'IPTAS', startFix: 'DENUT' },
-    { id: 'LNO4E', name: 'LNO 4E', entry: 'SOPVI', startFix: 'LNO' },
-    { id: 'HELE6E', name: 'HELEN 6E', entry: 'IPTAS', startFix: 'HELEN' },
-    { id: 'LAMS4E', name: 'LAMSO 4E', entry: 'IPTAS', startFix: 'LAMSO' },
-    { id: 'MOLI4E', name: 'MOLIX 4E', entry: 'IPTAS', startFix: 'MOLIX' },
-    { id: 'REDF4E', name: 'REDFA 4E', entry: 'IPTAS', startFix: 'REDFA' },
-    { id: 'TOPP4E', name: 'TOPPA 4E', entry: 'IPTAS', startFix: 'TOPPA' },
-    { id: 'OSGO2E', name: 'OSGOS 2E', entry: 'SOPVI', startFix: 'OSGOS' }
+    { id: 'DENU2E', name: 'DENUT 2E', entry: 'IPTAS' },
+    { id: 'LNO4E', name: 'LNO 4E', entry: 'SOPVI' }
   ];
 
   const RUNWAY_ORDER = ['21', '03'];
@@ -74,7 +68,6 @@
             starId: star.id,
             starName: star.name,
             entry: star.entry,
-            startFix: star.startFix,
             runwayId,
             variantId: v.id,
             variantLabel: v.label,
@@ -224,7 +217,6 @@
       starId: option.starId,
       starName: option.starName,
       entryFix: option.entry,
-      startFix: option.startFix,
       runwayId: option.runwayId,
       variantId: option.variantId,
       variantLabel: option.variantLabel,

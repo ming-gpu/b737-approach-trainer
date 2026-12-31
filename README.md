@@ -17,8 +17,8 @@ python3 -m http.server 4173
 
 Opening the simulator starts paused behind **Prepare the arrival**. Nothing flies until **Start arrival**.
 
-- **Random arrival** generates weather, a random published STAR starting point 16–24 NM before its first fix, and a hidden approach selected from the weather: low IFR forces ILS X, marginal conditions choose ILS X or LOC X, and good weather can assign RNP LNAV/VNAV, RNP LNAV, LOC X or ILS X. Runway selection favours the headwind. The cockpit shows the direct entry fix; ATC issues the STAR clearance, runway and expected approach.
-- **Choose arrival** lets you pick any of the eight published STARs (DENUT 2E, LNO 4E, HELEN 6E, LAMSO 4E, MOLIX 4E, REDFA 4E, TOPPA 4E, OSGOS 2E), runway 21 or 03, and the compatible approach procedure. The entry fix is 18 NM ahead.
+- **Random arrival** generates weather, a random STAR starting point 16–24 NM before DENUT or LNO, and a hidden approach selected from the weather: low IFR forces ILS X, marginal conditions choose ILS X or LOC X, and good weather can assign RNP LNAV/VNAV, RNP LNAV, LOC X or ILS X. Runway selection favours the headwind. The cockpit shows the direct entry fix; ATC issues the STAR clearance, runway and expected approach.
+- **Choose arrival** lets you pick a STAR (DENUT 2E via IPTAS or LNO 4E via SOPVI), runway 21 or 03, and the compatible approach procedure. The entry fix is 18 NM ahead.
 - **Weather** is either generated random EHEH conditions or a live EHEH METAR from the VATSIM textual feed. Live fetch failures keep Start disabled until you retry or switch back to random weather. Network is never needed for normal play. The classic `?legacy=1` chooser still uses Open-Meteo for its live option.
 - **Reset** and **Restart flight** repeat the same assignment and weather, preserving pause. Click **Flight** or open **ATC / CDU → Flight options → New arrival…** for fresh weather and a new setup. Cancel to return to the same flight and any pending call.
 
@@ -26,7 +26,7 @@ Opening the simulator starts paused behind **Prepare the arrival**. Nothing flie
 
 ATC times calls by distance, acknowledged readbacks and aircraft state: Amsterdam Control STAR clearance, Eindhoven Arrival 124.530 handoff and check-in, descent and expected approach, CDO approach clearance with QNH, Tower 131.005 handoff and landing clearance. After landing, Tower hands you to Ground 121.930; Ground issues taxi to a stand and welcomes you on stand. Each incoming call plays a chime. Click the suggested reply in the notification or **ATC / CDU**. Flight continues while the panel is open. Pause freezes flight and disables replies until you resume.
 
-Use **ATC / CDU** to open the radio log and the FMC. On **DEP ARR**, select **EHEH ARR** (`2R`). The STAR list has two pages; tap **NEXT** to reach the last three STARs. Load the assigned STAR, check **LEGS** and press **EXEC** before its first fix. Manage descent separately on the MCP. When Arrival tells you which approach to expect, preload it and its transition. Read back the CDO clearance and execute the modification while more than 1.5 NM from IPTAS or SOPVI. If you miss the turn onto the approach, continue on the STAR to EHOJI. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md) for the full walkthrough.
+Use **ATC / CDU** to open the radio log and the FMC. On **DEP ARR**, select **EHEH ARR** (`2R`). Load the assigned STAR, check **LEGS** and press **EXEC** before DENUT or LNO. Manage descent separately on the MCP. When Arrival tells you which approach to expect, preload it and its transition. Read back the CDO clearance and execute the modification while more than 1.5 NM from IPTAS or SOPVI. If you miss the turn onto the approach, continue on the STAR to EHOJI. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md) for the full walkthrough.
 
 On final, read back Tower's landing clearance. The decision review flags an unacknowledged clearance even if touchdown goes well. After landing, read back Tower's handoff, then wait for Ground's taxi clearance at the exit. Taxi resumes after your readback. Answer the final call at the stand to complete the flight. **Restart arrival** repeats the assignment.
 
@@ -194,4 +194,4 @@ node tests/ground-chart.cjs
 node tests/procedures.cjs
 ```
 
-The deterministic approach replay runs locally and checks 6,000 weather samples and 84 flights across the 42 route and guidance combinations. The other tests default to the relative `index.html` file URL via `pathToFileURL`; set `URL=...` to override.
+The deterministic approach replay runs locally and checks 6,000 weather samples and 76 flights across the 38 route and guidance combinations. The other tests default to the relative `index.html` file URL via `pathToFileURL`; set `URL=...` to override.

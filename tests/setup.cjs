@@ -33,7 +33,7 @@ const { chromium } = require('playwright');
     assert.doesNotMatch(await p.locator('.topbar, .approach-bar').allInnerTexts().then(t => t.join(' ')), /ILS X|IPTAS|EH594|EHO|10\.1/);
     const randomText = await p.innerText('#setupDialog');
     assert.match(randomText, /Random arrival/);
-    assert.doesNotMatch(randomText, /DENUT|LNO|HELEN|LAMSO|MOLIX|REDFA|TOPPA|OSGOS|ILS X|LOC X|RNP Y/);
+    assert.doesNotMatch(randomText, /DENUT|LNO|ILS X|LOC X|RNP Y/);
     await p.keyboard.press('Escape');
     assert.equal(await p.locator('#setupDialog').evaluate(d => d.open), true, 'initial setup closed without a flight');
     const wx1 = await p.innerText('#setupWeather');
@@ -49,7 +49,7 @@ const { chromium } = require('playwright');
     assert.equal(cfg.hidden, true);
     assert.ok(cfg.startNm >= 16 && cfg.startNm <= 24);
     assert.equal(launched.scenario.weather.source, 'random');
-    assert.ok(['DENU2E', 'LNO4E', 'HELE6E', 'LAMS4E', 'MOLI4E', 'REDF4E', 'TOPP4E', 'OSGO2E'].includes(cfg.starId));
+    assert.ok(['DENU2E', 'LNO4E'].includes(cfg.starId));
     assert.ok(['ILSX', 'LOCX', 'RNP', 'LNAV'].includes(cfg.variantId));
     assert.ok(launched.sim.t > 0.2 && launched.sim.radio.stage === 'inbound' && launched.sim.radio.log.length === 0);
     assert.doesNotMatch(await p.textContent('#approachCurrent'), /ILS|LOC|RNP/);
@@ -110,14 +110,7 @@ const { chromium } = require('playwright');
     q.on('pageerror', e => errors.push(e.message));
     await q.goto(url);
     await q.click('#setupModeManual');
-    assert.deepEqual(await q.locator('#setupStar option').allTextContents(), [
-      'DENUT 2E — via IPTAS', 'LNO 4E — via SOPVI', 'HELEN 6E — via IPTAS',
-      'LAMSO 4E — via IPTAS', 'MOLIX 4E — via IPTAS', 'REDFA 4E — via IPTAS',
-      'TOPPA 4E — via IPTAS', 'OSGOS 2E — via SOPVI'
-    ]);
-    await q.selectOption('#setupStar', 'TOPP4E');
-    assert.match(await q.textContent('#setupArrivalMeta'), /Entry IPTAS.*IPTAS 2F.*Runway 21/);
-    assert.match(await q.innerText('#setupWeather'), /Start at FL120, 18 NM before TOPPA/);
+    assert.deepEqual(await q.locator('#setupStar option').allTextContents(), ['DENUT 2E — via IPTAS', 'LNO 4E — via SOPVI']);
     await q.selectOption('#setupStar', 'LNO4E');
     await q.selectOption('#setupRunway', '03');
     await q.selectOption('#setupApproach', 'RNP');
@@ -152,7 +145,7 @@ const { chromium } = require('playwright');
     await m.waitForFunction(() => /994/.test(document.getElementById('setupWeather').innerText));
     assert.match(await m.innerText('#setupWeather'), /227°\/14 kt MAG[\s\S]*Ceiling 4500 ft AGL[\s\S]*10\.0 km[\s\S]*7°C/);
     assert.doesNotMatch(await m.innerText('#setupWeather'), /headwind|crosswind|tailwind/);
-    assert.doesNotMatch(await m.innerText('#setupDialog'), /DENUT|LNO|HELEN|LAMSO|MOLIX|REDFA|TOPPA|OSGOS|ILS X|LOC X|RNP Y/);
+    assert.doesNotMatch(await m.innerText('#setupDialog'), /DENUT|LNO|ILS X|LOC X|RNP Y/);
     assert.equal(await m.locator('#setupStart').isDisabled(), false);
     await m.click('#setupStart');
     await m.waitForTimeout(200);

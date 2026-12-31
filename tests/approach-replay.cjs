@@ -97,7 +97,7 @@ function replay(runway, variant, transition, short) {
       const variants = ['ILSX', 'LOCX', 'ILSY', 'LOCY', 'RNP', 'LNAV'];
       return ['03', '21'].flatMap(r => variants.flatMap(v => transitionsFor(r, v).map(t => [r, v, t.id])));
     }, 224);
-    assert.equal(new Set(cases.map(c => c.join('/'))).size, 42);
+    assert.equal(new Set(cases.map(c => c.join('/'))).size, 38);
     const weatherIssues = await p.evaluate(() => {
       const issues = new Set();
       for (const runway of ['03', '21']) {
