@@ -266,18 +266,21 @@ const RESPONSE_2 = {
   if (!/LIVE/.test(badge) || !/QNH 1004/.test(badge) || !/177°\/15G25/.test(badge) || !/ceil ~820/.test(badge)) fail('Weather badge live label wrong: ' + badge);
   const liveTat = await p.evaluate(() => {
     const s = window.__trainerSnapshot();
-    const sat = s.scenario.weather.tempC;
+    const surface = s.scenario.weather.tempC;
+    const sat = s.sim.onGround || s.sim.phase !== 'air'
+      ? surface
+      : surface - 0.0019812 * Math.max(0, (s.sim.alt ?? 74) - 74);
     const satK = sat + 273.15;
     const a = 38.967 * Math.sqrt(satK);
     const mach = Math.max(0, s.sim.tas) / a;
     const expected = Math.round(satK * (1 + 0.2 * 0.98 * mach * mach) - 273.15);
-    return { text: document.getElementById('eisTat').textContent.trim(), expected, sat };
+    return { text: document.getElementById('eisTat').textContent.trim(), expected, sat, surface };
   });
   const liveTatVal = parseFloat(liveTat.text);
-  if (liveTat.sat !== 8 || liveTat.text !== `${liveTat.expected}°C` && Math.abs(liveTatVal - liveTat.expected) > 1) {
+  if (liveTat.surface !== 8 || liveTat.text !== `${liveTat.expected}°C` && Math.abs(liveTatVal - liveTat.expected) > 1) {
     fail('Live weather TAT did not follow live OAT/TAS: ' + JSON.stringify(liveTat));
   }
-  if (!(liveTatVal >= 10 && liveTatVal <= 17)) fail('Live weather TAT did not reflect cool live OAT: ' + JSON.stringify(liveTat));
+  if (!(liveTatVal >= liveTat.sat && liveTatVal <= liveTat.sat + 8)) fail('Live weather TAT did not reflect cool live SAT ram rise: ' + JSON.stringify(liveTat));
 
   await p.locator('#plateBtn').click();
   const plate = await txt('#plateContent');

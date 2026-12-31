@@ -1,0 +1,34 @@
+#atcBtn { border-color:#417791; color:#99e3ff; }
+#atcBtn.pending { color:#ffcb6d; border-color:#ffb648; }
+#arrivalDialog {
+  margin:auto; padding:0; width:min(940px,97vw); max-width:97vw; max-height:94dvh;
+  background:#101a25; color:#e4edf7; border:1px solid #405669; border-radius:14px;
+  font:14px/1.45 var(--ui); overscroll-behavior:contain;
+}
+#arrivalDialog::backdrop { background:#02070cd9; }
+#arrivalDialog header,.radio-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#arrivalDialog header { padding:12px 18px; border-bottom:1px solid #314356; background:#142332; }
+#arrivalDialog h2 { margin:0; font-size:19px; }
+#arrivalDialog small { color:#81d9ff; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.arrival-grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.18fr); gap:18px; padding:16px; }
+#radioPanel article,#arrivalCDU > article { margin:10px 0; padding:10px 12px; background:#09121d; border-left:2px solid #366d8e; }
+#radioPanel p { margin:5px 0 10px; }
+#radioPanel article p { margin-bottom:0; }
+#radioPanel button,#arrivalClose,#radioPanel input,#arrivalCDU > [data-radio] {
+  background:#203649; border:1px solid #446078; color:white; border-radius:6px; cursor:pointer;
+  font:600 13px var(--ui); padding:10px;
+}
+#radioPanel button:hover,#arrivalClose:hover { border-color:#ffa940; }
+#radioPanel [data-radio="start"],#radioPanel [data-radio="ready"] { background:#28634d; }
+#radioPanel input { width:92px; margin:5px; background:#070e17; }
+#radioCorrection { color:#ffcb6d; }
+.radio-note { font-size:12px; color:#aabed2; }
+@media(max-width:760px) {
+  .arrival-grid { grid-template-columns:minmax(0,1fr); padding:10px; }
+  #arrivalDialog header { position:sticky; top:0; z-index:3; }
+}
+@media(max-width:1050px), (max-height:520px) {
+  #atcBtn span { display:none; }
+  .approach-bar:has(#atcBtn) .random-full { display:none; }
+  .approach-bar:has(#atcBtn) .random-short { display:inline; }
+}

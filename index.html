@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="assets/fonts.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="approaches.css">
+  <link rel="stylesheet" href="arrival.css">
+  <link rel="stylesheet" href="cdu.css">
+  <link rel="stylesheet" href="flight-controls.css">
 </head>
 <body>
 <div id="app">
@@ -24,7 +27,7 @@
       <span class="scenario-tag"><i></i> SCENARIO</span>
       <span class="scenario-main" id="scenarioTitle">EHEH · ILS X RWY 21</span>
       <span class="scenario-meta" id="scenarioQnh">QNH 1008 hPa</span>
-      <span class="scenario-meta">VREF 146 kt</span>
+      <span id="scenarioVref" class="scenario-meta">VREF 146 kt</span>
       <span class="scenario-meta hide-md" id="scenarioStart">Fog · IPTAS 2F · EH594</span>
     </div>
 
@@ -63,6 +66,7 @@
       <span class="ab-caret" aria-hidden="true">▾</span>
     </button>
     <span id="approachEntry" class="approach-entry" aria-live="polite"></span>
+    <button id="atcBtn" class="plate-btn" type="button" aria-haspopup="dialog">ATC<span> / CDU</span></button>
     <button id="randomApproachBtn" class="random-btn" type="button" aria-label="Load a random approach procedure" title="Load a random published approach, paused at its first fix"><span class="random-full">Random approach</span><span class="random-short">Random</span></button>
     <button id="plateBtn" class="plate-btn" type="button" aria-haspopup="dialog">Plate</button>
     <span id="weatherBadge" class="weather-badge" aria-live="polite"></span>
@@ -543,7 +547,7 @@
                 <text x="6" y="12" fill="#4bd8ff" font-size="7.4" font-weight="700">TAT</text>
                 <text id="eisTat" x="25" y="12" fill="#f4f8fb" font-size="9" font-weight="700">-2°C</text>
                 <text id="eisThrustRef" x="120" y="12" fill="#46ff86" font-size="10.5" font-weight="700" text-anchor="middle">CRZ</text>
-                <text x="234" y="12" text-anchor="end" fill="#4bd8ff" font-size="7.4" font-weight="700">GW <tspan fill="#f4f8fb" font-size="9">65.8 t</tspan></text>
+                <text x="234" y="12" text-anchor="end" fill="#4bd8ff" font-size="7.4" font-weight="700">GW <tspan id="eisGrossWeight" fill="#f4f8fb" font-size="9">65.8 t</tspan></text>
                 <line x1="4" y1="17" x2="236" y2="17" stroke="#22303c"/>
 
                 <!-- Engine column headers -->
@@ -1023,6 +1027,14 @@
 </div>
 
   <!-- Approach chooser -->
+  <dialog id="arrivalDialog" aria-labelledby="arrivalTitle">
+    <header><div><small>EHEH · ARRIVAL</small><h2 id="arrivalTitle">Ryanair 4821</h2></div>
+      <button id="arrivalClose" aria-label="Close ATC and CDU">×</button></header>
+    <div class="arrival-grid">
+      <section id="radioPanel" aria-label="Radio communications"></section>
+      <section id="arrivalCDU" aria-label="Flight management computer"></section>
+    </div>
+  </dialog>
   <dialog id="approachDialog" class="trainer-dialog approach-dialog" aria-labelledby="approachDialogTitle">
     <form id="approachForm" class="dialog-card">
       <div class="dialog-head"><div><p class="eyebrow">EHEH · OFFLINE APPROACH TRAINER</p><h2 id="approachDialogTitle">Choose an approach</h2></div>
@@ -1075,6 +1087,9 @@
 <script src="eheh-weather.js"></script>
 <script src="missed.js"></script>
 <script src="tower-view.js"></script>
+<script src="performance.js"></script>
+<script src="cdu.js"></script>
+<script src="arrival.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

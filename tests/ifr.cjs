@@ -44,8 +44,14 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   p.on('pageerror', e => errors.push('pageerror: ' + e.message));
   await p.goto(URL, { waitUntil: 'networkidle' });
   await p.waitForTimeout(100);
+  const LAPSE_C_PER_FT = 0.0019812;
+  const satForSnap = (snap) => {
+    const surface = snap.scenario.weather.tempC ?? 15;
+    if (snap.sim.onGround || snap.sim.phase !== 'air') return surface;
+    return surface - LAPSE_C_PER_FT * Math.max(0, (snap.sim.alt ?? 74) - 74);
+  };
   const expectedTat = (snap) => {
-    const sat = snap.scenario.weather.tempC ?? 15;
+    const sat = satForSnap(snap);
     if (snap.sim.onGround || snap.sim.phase !== 'air') return sat;
     const satK = sat + 273.15;
     const a = 38.967 * Math.sqrt(satK);
@@ -62,7 +68,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   if (initialTat.text !== `${initialTatC === 0 ? 0 : initialTatC}°C`) {
     fail('Initial EIS TAT does not match SAT/TAS: ' + initialTat.text + ' expected ' + initialTatC);
   }
-  const initialRise = initialTatC - (initialTat.snap.scenario.weather.tempC ?? 15);
+  const initialRise = initialTatC - satForSnap(initialTat.snap);
   if (!(initialRise >= 5 && initialRise <= 8)) fail('Initial TAT ram rise implausible at cruise speed: ' + initialRise);
 
   /* MINS knob audible feedback while the sim is running: keyboard, wheel and
@@ -190,7 +196,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   }));
   const finalTatC = Math.round(expectedTat(finalTat.snap));
   if (finalTat.text !== `${finalTatC === 0 ? 0 : finalTatC}°C`) fail('Short-final EIS TAT mismatch: ' + finalTat.text + ' expected ' + finalTatC);
-  const finalRise = finalTatC - (finalTat.snap.scenario.weather.tempC ?? 15);
+  const finalRise = finalTatC - satForSnap(finalTat.snap);
   if (!(finalRise >= 2 && finalRise <= 4)) fail('Short-final TAT ram rise at ~150 kt not ~3C: ' + finalRise);
 
   /* MINS RADIO/BARO separate storage, reset and BARO tape marker. */

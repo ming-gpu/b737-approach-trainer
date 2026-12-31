@@ -115,7 +115,10 @@ catch { ({ chromium } = require(require('node:os').homedir() + '/.npm-global/lib
     assert.match(fog.sim.decision.detail, /obscured/);
     await shot('fog');
     await click('goAroundBtn');
-    assert.match((await snap()).sim.decision.summary, /GA OK · late/);
+    assert.match((await snap()).sim.decision.summary, /GA late .*decision ok/);
+    assert.equal((await snap()).sim.decision.acceptable, false);
+    assert.equal((await snap()).sim.decision.decisionOk, true);
+    assert.equal((await snap()).sim.decision.timingOk, false);
     await flyHold('EH558', 1);
     await click('landingRestart');
     assert.ok(!(await snap()).sim.missed && !(await snap()).sim.decision);
