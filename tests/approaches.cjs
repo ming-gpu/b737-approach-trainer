@@ -298,7 +298,8 @@ for (const name of LOCAL_PLATES) {
 
   // Nonprecision decision point is nonblocking: record crossing, keep sim time advancing, no dialog.
   let decision = null;
-  for (let i = 0; i < 120; i++) {
+  const decisionDeadline = Date.now() + 30000;
+  while (Date.now() < decisionDeadline) {
     const s = await snap();
     if (s.sim.decision) { decision = s.sim.decision; break; }
     await p.waitForTimeout(50);

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Interactive 737 MAX 8 approach and landing checklist trainer with a playable cockpit, set on the Eindhoven ILS X RWY 21 approach.">
-  <title>737 MAX 8 — Approach &amp; Landing Trainer</title>
+  <meta name="description" content="Fly a 737 MAX 8 into Eindhoven with simulated ATC, a working CDU, IFR procedures, checklists and taxi to the stand.">
+  <title>737 MAX 8 — Eindhoven Arrival Trainer</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1622'/%3E%3Cpath d='M16 4c-1.6 0-2.6 1.4-2.6 3.3v5.2L4 19v3l9.4-2.8v5.6L9 27.4V30l7-1.7 7 1.7v-2.6l-4.4-2.6v-5.6L28 22v-3l-9.4-6.5V7.3C18.6 5.4 17.6 4 16 4z' fill='%23ffb648'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/fonts.css">
   <link rel="stylesheet" href="styles.css">
@@ -19,19 +19,19 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-text">
-        <div class="brand-title">Approach Trainer</div>
+        <div class="brand-title">Arrival Trainer</div>
       </div>
     </div>
 
     <div class="scenario-bar" aria-label="Current scenario">
-      <span class="scenario-tag"><i></i> SCENARIO</span>
-      <span class="scenario-main" id="scenarioTitle">EHEH · ILS X RWY 21</span>
-      <span class="scenario-meta" id="scenarioQnh">QNH 1008 hPa</span>
-      <span id="scenarioVref" class="scenario-meta">VREF 146 kt</span>
-      <span class="scenario-meta hide-md" id="scenarioStart">Fog · IPTAS 2F · EH594</span>
+      <span class="scenario-tag"><i></i> <span id="scenarioTag">SCENARIO</span></span>
+      <span class="scenario-main" id="scenarioTitle">EHEH · Arrival setup</span>
+      <span class="scenario-meta" id="scenarioQnh">QNH —</span>
+      <span id="scenarioVref" class="scenario-meta">VREF —</span>
+      <span class="scenario-meta hide-md" id="scenarioStart">Choose arrival and weather</span>
     </div>
 
-    <div class="top-dme" id="hudDme" aria-label="DME distance to EHO"><span id="hudDmeLabel">DME</span> <span class="dme-eho" id="hudDmeUnit">EHO</span> <b id="hudDmeValue">10.1</b></div>
+    <div class="top-dme" id="hudDme" aria-label="Arrival setup"><span id="hudDmeLabel">DME</span> <span class="dme-eho" id="hudDmeUnit">—</span> <b id="hudDmeValue">—</b></div>
 
     <div class="top-actions">
       <div class="mode-switch" role="tablist" aria-label="Practice mode">
@@ -59,14 +59,14 @@
   </header>
 
   <!-- Approach / plate selector row: always visible, including compact/mobile -->
-  <div class="approach-bar" aria-label="Approach selection">
-    <button id="approachBtn" class="approach-pick" type="button" aria-haspopup="dialog">
-      <span id="approachModeLabel" class="ab-tag">APPROACH</span>
-      <b id="approachCurrent">EHEH · ILS X RWY 21</b>
+  <div class="approach-bar" aria-label="Flight setup and arrival selection">
+    <button id="approachBtn" class="approach-pick" type="button" aria-haspopup="dialog" title="Flight setup" aria-label="Flight setup">
+      <span id="approachModeLabel" class="ab-tag">FLIGHT</span>
+      <b id="approachCurrent">Flight setup</b>
       <span class="ab-caret" aria-hidden="true">▾</span>
     </button>
     <span id="approachEntry" class="approach-entry" aria-live="polite"></span>
-    <button id="atcBtn" class="plate-btn" type="button" title="Start a continuous ATC arrival">Start ATC</button>
+    <button id="atcBtn" class="plate-btn" type="button" title="Open flight setup">Flight setup</button>
     <button id="arrivalRate" type="button" title="Simulation speed" hidden>1×</button>
     <button id="randomApproachBtn" class="random-btn" type="button" aria-label="Load a random approach procedure" title="Load a random published approach, paused at its first fix"><span class="random-full">Random approach</span><span class="random-short">Random</span></button>
     <button id="plateBtn" class="plate-btn" type="button" aria-haspopup="dialog">Plate</button>
@@ -152,7 +152,7 @@
             <div class="panel-title">EFIS <span>BARO · CRS</span></div>
             <div class="efis-baro">
               <div class="baro-readout"><span class="seg-display" id="baroCapt">STD</span></div>
-              <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Altimeter setting (CAPT and F/O linked), QNH 1008 preselected, click to switch to QNH" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1008" title="Drag, scroll or use arrow keys to preselect QNH while STD is selected. Click to switch between STD and QNH. F/O altimeter follows CAPT.">
+              <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Altimeter setting (CAPT and F/O linked), QNH 1008 preselected, click to switch to QNH" aria-valuemin="850" aria-valuemax="1085" aria-valuenow="1008" title="Drag, scroll or use arrow keys to preselect QNH while STD is selected. Click to switch between STD and QNH. F/O altimeter follows CAPT.">
                 <span class="knob-pointer"></span>
               </div>
               <span class="baro-name">BARO hPa</span>
@@ -950,7 +950,7 @@
 
       <button class="drawer-toggle" id="drawerToggle" type="button" aria-label="Show checklist panel" aria-controls="sidePanel" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>
-        Checklist
+        <span id="drawerLabel">Checklist</span>
       </button>
     </section>
 
@@ -1033,7 +1033,7 @@
     <div class="dialog-card setup-card">
       <div class="dialog-head"><div><p class="eyebrow">EHEH · ARRIVAL</p><h2 id="setupTitle">Prepare the arrival</h2></div>
         <button type="button" class="dialog-close" id="setupClose" aria-label="Close arrival setup" hidden>×</button></div>
-      <p class="dialog-note">Start at the arrival entry fix. ATC controls the flight through descent, approach, landing, taxi and stand.</p>
+      <p class="dialog-note">Start inbound to Eindhoven at FL120 and 250 kt. ATC issues clearances. You manage the route, descent and approach.</p>
       <div class="setup-mode" role="tablist" aria-label="Arrival setup mode">
         <button id="setupModeRandom" type="button" role="tab" data-setup-mode="random" class="active" aria-selected="true">Random arrival</button>
         <button id="setupModeManual" type="button" role="tab" data-setup-mode="manual" aria-selected="false">Choose arrival</button>
@@ -1047,8 +1047,8 @@
         <p id="setupArrivalMeta" class="setup-meta"></p>
       </section>
       <section id="setupRandom" class="setup-random-panel" aria-label="Random arrival">
-        <strong>Random arrival</strong>
-        <p>Weather, arrival starting point and approach routing are generated now. The assigned approach stays hidden here and is communicated by ATC.</p>
+        <strong>Await ATC assignment</strong>
+        <p>The trainer selects a runway and approach for the weather. Listen for the STAR first, then the expected approach.</p>
       </section>
       <fieldset class="setup-weather-mode">
         <legend>Weather</legend>
@@ -1083,7 +1083,7 @@
           <p id="arrivalRef"></p>
         </details>
         <details><summary>Flight options</summary>
-          <button data-radio="restart">Restart flight</button> <button data-radio="next">New arrival…</button>
+          <button data-radio="restart" title="Restart the same assignment and weather">Restart flight</button> <button data-radio="next" title="Open flight setup with fresh weather and assignment">New arrival…</button>
         </details>
       </section>
       <section id="arrivalCDU" aria-label="Flight management computer"></section>

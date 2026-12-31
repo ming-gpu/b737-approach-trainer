@@ -208,7 +208,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   const radioHeight = await txt(p, '#pfdRa');
   await p.locator('#baroCaptKnob').press('End');
   if (await attr(p, '#pfdMins', 'fill') !== '#50ff46' || await txt(p, '#pfdRa') !== radioHeight) fail('BARO and radio altitude not independent');
-  for (let i = 0; i < 37; i++) await p.keyboard.press('ArrowDown');
+  for (let i = 0; i < 300 && (await txt(p, '#baroCapt')) !== '1008'; i++) await p.keyboard.press('ArrowDown');
   if (await txt(p, '#baroCapt') !== '1008' || await attr(p, '#pfdMins', 'fill') !== '#ffb648') fail('Minimums did not follow QNH');
   await p.locator('#minsKnob').focus();
   await p.keyboard.press('ArrowUp');

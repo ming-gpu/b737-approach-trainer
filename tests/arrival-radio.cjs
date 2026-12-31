@@ -6,9 +6,28 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
-function replay(skipApproach, landFull) {
+function replay(skipApproach, landFull, options) {
+  const opts = options || {};
+  const readbackLanding = opts.readbackLanding !== false;
+  const holdAtTaxi = !!opts.holdAtTaxi;
+  const goAroundOnTower = !!opts.goAroundOnTower;
   const click = selector => document.querySelector(selector).click();
   const log = [];
+  function captureUi() {
+    const text = id => (document.getElementById(id)?.textContent || '').replace(/\s+/g, ' ').trim();
+    return {
+      sideEyebrow: text('sideEyebrow'), sideTitle: text('sideTitle'), sideSub: text('sideSub'),
+      sideText: (document.getElementById('sidePanel')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      focusTitle: (document.querySelector('#focusCard .focus-title')?.textContent || '').trim(),
+      checklistHidden: document.getElementById('checklistList').hidden,
+      checklistText: text('checklistList'),
+      caption: text('captionText'),
+      fpTitle: text('fpPhase'), fpMode: text('fpMode'), fpRemaining: text('fpRemaining'), fpStats: text('fpStats'),
+      fpHidden: document.getElementById('flightPanel').hidden,
+      restartLabel: text('landingRestart'),
+      restartVisible: !document.getElementById('landingRestart').hidden
+    };
+  }
   function readback() {
     if (!document.getElementById('arrivalDialog').open) click('#atcBtn');
     click('[data-radio="readback"]');
@@ -31,20 +50,76 @@ function replay(skipApproach, landFull) {
   const r = sim.radio;
   const fixes = new Set();
   let parked = false, configured = false;
+  let touchdownUi = null, landingCalled = false;
+  let hold = null, missedResult = null;
   for (let i = 0; i < 40000; i++) {
     advance();
+    if (sim.touchdown && !touchdownUi) touchdownUi = captureUi();
     fixes.add(ROUTE_POINTS[sim.activeWp].name);
     if (r.pending) {
-      log.push({
-        stage: r.stage, t: Math.round(sim.t), next: ROUTE_POINTS[sim.activeWp].name,
-        dist: +sim.nextDist.toFixed(2), toEntry: r.toEntry == null ? null : +r.toEntry.toFixed(2),
-        alt: Math.round(indicatedAltFt()), final: +sim.ilsAlong.toFixed(2),
-        exit: sim.taxi ? sim.taxi.exit : null, stand: sim.taxi ? sim.taxi.stand : null,
-        via: sim.taxi ? sim.taxi.via : null, phase: sim.phase,
-        replies: r.suggestions.map(s => ({ text: s.text, correct: s.correct }))
-      });
-      if (r.stage === 'bypass') break;
       const stage = r.stage;
+      const landingIgnored = stage === 'landing' && !readbackLanding;
+      if (!(landingIgnored && landingCalled)) {
+        log.push({
+          stage, t: Math.round(sim.t), next: ROUTE_POINTS[sim.activeWp].name,
+          dist: +sim.nextDist.toFixed(2), toEntry: r.toEntry == null ? null : +r.toEntry.toFixed(2),
+          alt: Math.round(indicatedAltFt()), final: +sim.ilsAlong.toFixed(2),
+          exit: sim.taxi ? sim.taxi.exit : null, stand: sim.taxi ? sim.taxi.stand : null,
+          via: sim.taxi ? sim.taxi.via : null, phase: sim.phase,
+          taxiDistanceM: sim.taxi ? +sim.taxi.distanceM.toFixed(3) : null,
+          taxiVacateM: sim.taxi ? +(sim.taxi.vacateDistanceM || 0).toFixed(3) : null,
+          taxiAtHold: sim.taxi ? sim.taxi.distanceM >= (sim.taxi.vacateDistanceM || 0) - 1e-6 : false,
+          cleared: r.cleared,
+          replies: r.suggestions.map(s => ({ text: s.text, correct: s.correct })),
+          ui: captureUi()
+        });
+      }
+      if (stage === 'bypass') break;
+      if (goAroundOnTower && stage === 'landing') {
+        flyMissed();
+        ArrivalRadio.step(ACTIVE, sim);
+        const report = r.log.at(-1);
+        const immediate = {
+          station: r.station, stage: r.stage, pending: r.pending, missed: sim.missed,
+          report, ui: captureUi(),
+          restartLabel: (document.getElementById('landingRestart')?.textContent || '').trim(),
+          restartVisible: !document.getElementById('landingRestart').hidden
+        };
+        for (let j = 0; j < 70; j++) advance();
+        missedResult = {
+          ...immediate,
+          ackStation: r.station, ackStage: r.stage,
+          ackText: r.log.at(-1)?.text || '', ackPending: r.pending
+        };
+        break;
+      }
+      if (stage === 'landing' && !readbackLanding) {
+        if (!landingCalled) {
+          landingCalled = true;
+          if (landFull) callLand();
+        }
+        continue;
+      }
+      if (stage === 'taxi' && holdAtTaxi) {
+        const before = {
+          distanceM: sim.taxi ? sim.taxi.distanceM : null,
+          vacateDistanceM: sim.taxi ? sim.taxi.vacateDistanceM : null,
+          taxiCleared: r.taxiCleared, pendingStage: r.stage, phase: sim.phase
+        };
+        for (let j = 0; j < 150; j++) advance();
+        hold = {
+          before,
+          after: {
+            distanceM: sim.taxi ? sim.taxi.distanceM : null,
+            vacateDistanceM: sim.taxi ? sim.taxi.vacateDistanceM : null,
+            taxiCleared: r.taxiCleared, pendingStage: r.pending ? r.stage : null,
+            pending: !!r.pending, phase: sim.phase,
+            parked: !!(sim.taxi && sim.taxi.parked),
+            groundSpeed: sim.groundSpeed, ui: captureUi()
+          }
+        };
+        break;
+      }
       readback();
       if (stage === 'star') {
         execute(false);
@@ -52,8 +127,8 @@ function replay(skipApproach, landFull) {
         pressMcpMode('vnav');
       } else if (stage === 'expect') {
         setMcpValue('alt', 7000);
-        if (!skipApproach) execute(true);
       } else if (stage === 'clearance' && !skipApproach) {
+        execute(true);
         setMcpValue('alt', 2000);
         if (ACTIVE.hasLoc) { pressXfer(); setCrs(activeCrs()); }
       } else if (stage === 'landing') {
@@ -93,12 +168,26 @@ function replay(skipApproach, landFull) {
       }
     }
   }
+  const finalUi = captureUi();
   return {
     log, fixes: [...fixes], cleared: r.cleared, stage: r.stage,
     parked, phase: sim.phase, stand: sim.taxi ? sim.taxi.stand : null,
     parkedFlag: sim.touchdown ? !!sim.touchdown.parked : false,
-    route: ROUTE_POINTS.map(q => q.name)
+    route: ROUTE_POINTS.map(q => q.name),
+    touchdownUi, finalUi, hold, missedResult,
+    landingViolation: !!r.landingViolation,
+    radioPending: r.pending ? { stage: r.stage, text: r.pending } : null,
+    radioStation: r.station,
+    decision: sim.decision ? { issues: sim.decision.issues, review: sim.decision.review, acceptable: sim.decision.acceptable } : null
   };
+}
+
+async function startManual(page, star, runway, variant) {
+  await page.click('#setupModeManual');
+  await page.selectOption('#setupStar', star);
+  await page.selectOption('#setupRunway', runway);
+  await page.selectOption('#setupApproach', variant);
+  await page.click('#setupStart');
 }
 
 (async () => {
@@ -122,11 +211,7 @@ function replay(skipApproach, landFull) {
       await page.goto(url);
       const skipApproach = i === 6;
       const [runway, variant, star] = flights[i % flights.length];
-      await page.click('#setupModeManual');
-      await page.selectOption('#setupStar', star);
-      await page.selectOption('#setupRunway', runway);
-      await page.selectOption('#setupApproach', variant);
-      await page.click('#setupStart');
+      await startManual(page, star, runway, variant);
       const result = await page.evaluate(({ skip, full }) => window.replay(skip, full), { skip: skipApproach, full: i === 0 });
       const stages = result.log.map(m => m.stage);
       console.log(i, result.log.map(m => `${m.stage}@${m.t}s`).join(' / '));
@@ -148,12 +233,44 @@ function replay(skipApproach, landFull) {
         const [, , , , , , vacate, taxi, parked] = result.log;
         assert.match(vacate.replies.find(s => s.correct).text, new RegExp(`Vacate via ${vacate.exit}, contact Ground 121\\.930`));
         assert.match(taxi.replies.find(s => s.correct).text, new RegExp(`Taxi to stand ${taxi.stand} via`));
+        assert.equal(taxi.taxiAtHold, true);
+        assert.ok(taxi.taxiDistanceM >= taxi.taxiVacateM - 1e-6);
         assert.equal(parked.phase, 'stopped');
         assert.equal(result.stage, 'complete');
         assert.equal(result.parked, true);
         assert.equal(result.parkedFlag, true);
         assert.equal(result.stand, taxi.stand);
         assert.equal(result.phase, 'stopped');
+        assert.equal(result.touchdownUi.checklistHidden, true);
+        assert.doesNotMatch(result.touchdownUi.sideText, /Landing checklist|Approach checklist|Verify each item/);
+        assert.equal(result.touchdownUi.restartLabel, 'Restart arrival');
+        assert.equal(result.touchdownUi.restartVisible, true);
+        assert.match(vacate.ui.sideTitle, new RegExp(`Vacate via ${vacate.exit}`));
+        assert.equal(vacate.ui.checklistHidden, true);
+        assert.match(taxi.ui.sideTitle, new RegExp(`Hold at ${taxi.exit}`));
+        assert.match(taxi.ui.sideSub, /Ground|taxi|Hold/);
+        assert.equal(taxi.ui.checklistHidden, true);
+        assert.equal(parked.ui.checklistHidden, true);
+        assert.match(parked.ui.sideSub, /Ground|Stand|read back/i);
+        assert.equal(result.finalUi.checklistHidden, true);
+        assert.equal(result.finalUi.sideEyebrow, 'FLIGHT COMPLETE');
+        assert.equal(result.finalUi.sideTitle, `Parked · ${taxi.stand}`);
+        assert.match(result.finalUi.sideSub, /Welcome to Eindhoven/);
+        assert.equal(result.finalUi.caption, `Parked ${taxi.stand}`);
+        assert.equal(result.finalUi.restartLabel, 'Restart arrival');
+        for (const m of [vacate, taxi, parked]) {
+          assert.equal(m.ui.checklistHidden, true);
+          assert.doesNotMatch(m.ui.sideText, /Landing checklist|Approach checklist|Verify each item/);
+        }
+        await page.locator('#landingRestart').click();
+        const restarted = await page.evaluate(() => {
+          const s = window.__trainerSnapshot();
+          return {
+            phase: s.sim.phase, shortFinal: s.sim.shortFinalMode, t: s.sim.t,
+            stage: s.sim.radio && s.sim.radio.stage, logLen: s.sim.radio ? s.sim.radio.log.length : -1
+          };
+        });
+        assert.deepEqual(restarted, { phase: 'air', shortFinal: false, t: 0, stage: 'inbound', logLen: 0 });
       }
       assert.deepEqual(result.fixes.slice(0, 4), star === 'DENU2E'
         ? ['DENUT', 'RIMBU', 'LIKDO', 'TUPAK'] : ['LNO', 'EDUMA', 'OSGOS', 'SOPVI']);
@@ -175,6 +292,60 @@ function replay(skipApproach, landFull) {
     assert.match(starText, new RegExp(`^${randomCfg.starName} arrival, runway ${randomCfg.runwayId}, descend flight level 100`));
     assert.match(expectText, new RegExp(`Descend flight level 70, expect ${randomCfg.transitionName} for ${randomCfg.variantLabel} RWY ${randomCfg.runwayId}`));
     assert.match(clearText, new RegExp(`Cleared ${randomCfg.transitionName} approach, ${randomCfg.variantLabel} RWY ${randomCfg.runwayId}, QNH`));
-    console.log('Six arrivals, STAR bypass and hidden random assignment passed through ATC, touchdown, gate hold, Ground taxi and parking radio');
+
+    // Taxi clearance is only issued after vacating; taxi remains held until its readback.
+    await page.goto(url);
+    await startManual(page, 'DENU2E', '21', 'ILSX');
+    const holdResult = await page.evaluate(() => window.replay(false, true, { holdAtTaxi: true }));
+    assert.ok(holdResult.hold, 'taxi hold scenario did not reach Ground taxi call');
+    assert.equal(holdResult.hold.before.pendingStage, 'taxi');
+    assert.equal(holdResult.hold.after.pendingStage, 'taxi');
+    assert.equal(holdResult.hold.after.pending, true);
+    assert.equal(holdResult.hold.after.taxiCleared, false);
+    assert.equal(holdResult.hold.after.phase, 'taxi');
+    assert.equal(holdResult.hold.after.parked, false);
+    assert.ok(holdResult.hold.after.distanceM >= holdResult.hold.after.vacateDistanceM - 1e-6);
+    assert.ok(Math.abs(holdResult.hold.after.distanceM - holdResult.hold.before.distanceM) < 0.05);
+    assert.match(holdResult.hold.after.ui.fpTitle, /^HOLD · /);
+    assert.match(holdResult.hold.after.ui.sideTitle, /^Hold at /);
+
+    // Landing without acknowledging clearance records a violation but never fakes clearance or dead-ends ground flow.
+    await page.goto(url);
+    await startManual(page, 'DENU2E', '21', 'ILSX');
+    const noClear = await page.evaluate(() => window.replay(false, true, { readbackLanding: false }));
+    assert.equal(noClear.cleared, false);
+    assert.equal(noClear.landingViolation, true);
+    assert.equal(noClear.stage, 'complete');
+    assert.equal(noClear.parked, true);
+    assert.equal(noClear.radioPending, null);
+    assert.match(noClear.decision.review, /landing clearance not acknowledged/);
+    assert.equal(noClear.decision.acceptable, false);
+    assert.deepEqual(noClear.log.map(m => m.stage), ['star', 'handoff', 'expect', 'clearance', 'tower', 'landing', 'vacate', 'taxi', 'parked']);
+    assert.ok(noClear.log.filter(m => ['vacate', 'taxi', 'parked'].includes(m.stage)).every(m => m.cleared === false));
+    assert.match(noClear.touchdownUi.sideSub, /landing clearance not acknowledged/i);
+    assert.equal(noClear.touchdownUi.checklistHidden, true);
+    assert.doesNotMatch(noClear.touchdownUi.sideText, /Landing checklist|Approach checklist|Verify each item/);
+
+    // Go-around reports and receives acknowledgment on the current station, with missed guidance replacing checklist prompts.
+    await page.goto(url);
+    await startManual(page, 'DENU2E', '21', 'ILSX');
+    const ga = await page.evaluate(() => window.replay(false, false, { goAroundOnTower: true }));
+    assert.ok(ga.missedResult, 'go-around scenario did not run');
+    assert.equal(ga.missedResult.missed, true);
+    assert.equal(ga.missedResult.station, 'Eindhoven Tower · 131.005');
+    assert.equal(ga.missedResult.stage, 'missed');
+    assert.equal(ga.missedResult.pending, null);
+    assert.match(ga.missedResult.report.text, /Going around, Ryanair 4821/);
+    assert.equal(ga.missedResult.ackStation, 'Eindhoven Tower · 131.005');
+    assert.equal(ga.missedResult.ackStage, 'missed_ack');
+    assert.match(ga.missedResult.ackText, /roger, fly the published missed approach/);
+    assert.ok(ga.missedResult.ackPending && /published missed approach/.test(ga.missedResult.ackPending));
+    assert.equal(ga.missedResult.ui.checklistHidden, true);
+    assert.doesNotMatch(ga.missedResult.ui.sideText, /Landing checklist|Approach checklist|Verify each item/);
+    assert.match(ga.missedResult.ui.fpTitle, /INITIAL MISSED|TO EHOJI|HOLD/);
+    assert.equal(ga.missedResult.restartLabel, 'Restart arrival');
+    assert.equal(ga.missedResult.restartVisible, true);
+
+    console.log('Arrivals, ground radio gating, no-clearance review, current-station go-around and arrival restart passed');
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

@@ -158,6 +158,35 @@
     };
   }
 
+  function starIssued(state) {
+    const f = state.flight || {};
+    return !!(f.starIssued || f.starActive || f.executed);
+  }
+
+  function approachExpected(state) {
+    return !!(state.flight && state.flight.expected);
+  }
+
+  function approachCleared(state) {
+    return !!(state.flight && state.flight.approachCleared);
+  }
+
+  function clearancePending(state) {
+    const f = state.flight || {};
+    return f.stage === 'clearance' && !!f.pending && !f.approachCleared;
+  }
+
+  function arrivalBlockedReason(state) {
+    const f = state.flight || {};
+    if (f.routeEnd) return 'ARRIVAL ENDED';
+    if (f.bypass) return 'CONTINUE TO EHOJI';
+    if (f.missed || f.stage === 'missed' || f.stage === 'missed_ack' || f.stage === 'missed_done') {
+      return 'MISSED APPROACH';
+    }
+    if (f.onGround || (f.phase && f.phase !== 'air') || f.stage === 'complete') return 'ON GROUND';
+    return '';
+  }
+
   function sameVariant(a, b) {
     if (!a || !b) return false;
     if (up(a) === up(b)) return true;
@@ -180,7 +209,7 @@
   function starList(state) {
     const list = STARS.map((s) => ({ id: s.id, name: s.name }));
     const expected = state.expectedStar;
-    if (expected && !list.some((s) => s.id === expected)) {
+    if (expected && starIssued(state) && !list.some((s) => s.id === expected)) {
       list.unshift({ id: expected, name: expected });
     }
     return list;
@@ -211,7 +240,7 @@
     }
     if (!list.length) list = FALLBACK_VARIANTS.map((v) => Object.assign({}, v));
     const info = assignmentInfo(state.assignment);
-    if (info.variant && !list.some((v) => sameVariant(v.id, info.variant))) {
+    if (approachExpected(state) && info.variant && !list.some((v) => sameVariant(v.id, info.variant))) {
       list.push({
         id: info.variant,
         short: info.short || info.variant,
@@ -252,7 +281,7 @@
   }
 
   function transitionsFor(state, variantId) {
-    if (!variantId) return [];
+    if (!variantId || !starIssued(state)) return [];
     const info = assignmentInfo(state.assignment);
     const runway = String(info.runway || '21');
     const runwayKey = runway.padStart(2, '0');
@@ -281,7 +310,7 @@
       seen.push(t.id);
       return true;
     });
-    if (sameVariant(info.variant, variantId) && info.transition) {
+    if (approachExpected(state) && sameVariant(info.variant, variantId) && info.transition) {
       const wanted = up(info.transition);
       if (!list.some((t) => t.id === wanted)) {
         list.unshift({ id: wanted, name: info.transitionName || wanted });
@@ -297,9 +326,10 @@
   }
 
   function procedureLegs(state, variantId, transitionId) {
-    if (!variantId || !transitionId) return [];
+    if (!variantId || !transitionId || !starIssued(state)) return [];
     const info = assignmentInfo(state.assignment);
-    if (state.assignment && sameVariant(info.variant, variantId) && up(info.transition) === up(transitionId) && info.routePoints.length) {
+    if (approachExpected(state) && state.assignment && sameVariant(info.variant, variantId) &&
+        up(info.transition) === up(transitionId) && info.routePoints.length) {
       return info.routePoints.map(cloneLeg);
     }
     const api = proceduresApi();
@@ -315,9 +345,8 @@
         if (built && Array.isArray(built.routePoints) && built.routePoints.length) {
           return built.routePoints.map(cloneLeg);
         }
-      } catch (err) { /* fall back below */ }
+      } catch (err) { /* no route for an unavailable combination */ }
     }
-    if (info.routePoints.length) return info.routePoints.map(cloneLeg);
     return [];
   }
 
@@ -366,8 +395,8 @@
     const info = assignmentInfo(state.assignment);
     const built = joinRoute(state.activeStar, state.activeVariant, state.activeTransition, state);
     if (built.length) return built;
-    if (info.routePoints.length) return info.routePoints.map(cloneLeg);
-    return joinRoute(state.expectedStar, info.variant, info.transition, state);
+    if (approachExpected(state) && info.routePoints.length) return info.routePoints.map(cloneLeg);
+    return [];
   }
 
   function pendingRoute(state) {
@@ -553,6 +582,8 @@
     if (f.starActive || f.executed) {
       if (state.expectedStar) state.activeStar = state.expectedStar;
       else if (!state.activeStar && state.selStar) state.activeStar = state.selStar;
+    } else {
+      state.activeStar = null;
     }
     if (f.executed) {
       const info = assignmentInfo(state.assignment);
@@ -561,6 +592,9 @@
         state.activeTransition = info.transition;
       }
       if (state.expectedStar) state.activeStar = state.expectedStar;
+    } else {
+      state.activeVariant = null;
+      state.activeTransition = null;
     }
 
     if (!state.userDirty) {
@@ -579,7 +613,17 @@
       vref: f.vref,
       routePoints: Array.isArray(f.routePoints) ? f.routePoints.map(pointName) : null,
       starActive: !!f.starActive,
-      executed: !!f.executed
+      executed: !!f.executed,
+      starIssued: !!f.starIssued,
+      expected: !!f.expected,
+      approachCleared: !!f.approachCleared,
+      pending: !!f.pending,
+      stage: f.stage || '',
+      routeEnd: !!f.routeEnd,
+      bypass: !!f.bypass,
+      missed: !!f.missed,
+      phase: f.phase || '',
+      onGround: !!f.onGround
     });
     const changed = sig !== state.flightSig;
     state.flightSig = sig;
@@ -673,34 +717,34 @@
   }
 
   function executeSelection(state) {
+    syncFlight(state);
     const selectedStar = state.selStar ? up(state.selStar) : '';
     const variant = state.selVariant ? up(state.selVariant) : '';
     const transition = state.selTransition ? up(state.selTransition) : '';
     const hasApproachChoice = !!(variant || transition);
     const info = assignmentInfo(state.assignment);
 
-    if (!selectedStar) {
-      setScratchError(state, 'ROUTE MISMATCH');
-      return;
-    }
-    if (state.expectedStar && selectedStar !== state.expectedStar) {
-      setScratchError(state, 'ROUTE MISMATCH');
-      return;
-    }
+    const blocked = function (message) {
+      setScratchError(state, message);
+      return false;
+    };
+
+    const ended = arrivalBlockedReason(state);
+    if (ended) return blocked(ended);
+    if (!selectedStar) return blocked('SELECT STAR');
+    if (!starIssued(state)) return blocked('AWAIT STAR CLEARANCE');
+    if (state.expectedStar && selectedStar !== state.expectedStar) return blocked('ROUTE MISMATCH');
 
     let procedure = null;
     if (hasApproachChoice) {
-      if (!variant || !transition) {
-        setScratchError(state, 'ROUTE MISMATCH');
-        return;
-      }
-      if (!state.assignment) {
-        setScratchError(state, 'ROUTE MISMATCH');
-        return;
-      }
+      if (!approachExpected(state)) return blocked('AWAIT APPROACH EXPECT');
+      if (!variant || !transition) return blocked('SELECT TRANSITION');
+      if (!state.assignment) return blocked('ROUTE MISMATCH');
       if (!sameVariant(variant, info.variant) || transition !== up(info.transition)) {
-        setScratchError(state, 'ROUTE MISMATCH');
-        return;
+        return blocked('ROUTE MISMATCH');
+      }
+      if (!approachCleared(state)) {
+        return blocked(clearancePending(state) ? 'ACK APCH CLEARANCE' : 'AWAIT APCH CLEARANCE');
       }
       procedure = state.assignment;
     }
@@ -709,6 +753,17 @@
     const alreadyActive = !!(state.activeStar || state.activeVariant);
     if (!pending && alreadyActive && !state.userDirty) return;
 
+    const previous = {
+      preExecuteLiveSig: state.preExecuteLiveSig,
+      internalRoute: state.internalRoute,
+      activeStar: state.activeStar,
+      activeVariant: state.activeVariant,
+      activeTransition: state.activeTransition,
+      selStar: state.selStar,
+      selVariant: state.selVariant,
+      selTransition: state.selTransition,
+      userDirty: state.userDirty
+    };
     state.preExecuteLiveSig = routeSig(liveRoute(state) || []);
     state.internalRoute = joinRoute(selectedStar, variant || null, transition || null, state);
     state.activeStar = selectedStar;
@@ -720,16 +775,23 @@
     state.userDirty = false;
     clearScratch(state);
 
+    let accepted = true;
     if (state.onExecute) {
       try {
-        state.onExecute({ star: selectedStar, procedure: procedure });
+        if (state.onExecute({ star: selectedStar, procedure: procedure }) === false) accepted = false;
       } catch (err) {
+        accepted = false;
         if (global.console && typeof global.console.error === 'function') {
           global.console.error('ArrivalCDU onExecute error:', err);
         }
       }
     }
+    if (!accepted) {
+      Object.assign(state, previous);
+      return blocked(arrivalBlockedReason(state) || 'ARRIVAL ENDED');
+    }
     syncFlight(state);
+    return true;
   }
 
   function commitWeight(state) {
@@ -878,6 +940,8 @@
     let pageLabel = '';
     const info = assignmentInfo(state.assignment);
     const pending = isPending(state);
+    const runwayText = starIssued(state) ? (info.runway || '---') : '---';
+    const approachKnown = approachExpected(state);
     const currentStar = state.selStar || state.activeStar || '';
     const currentVariant = state.selVariant || state.activeVariant || '';
     const currentTransition = state.selTransition || state.activeTransition || '';
@@ -905,7 +969,7 @@
       });
       put(3, 'right', '3R', 'STATUS', pending ? 'MOD' : (state.activeStar || state.activeVariant ? 'ACT' : 'READY'), { tone: pending ? 'amber' : '' });
       put(4, 'left', '4L', 'TRANS', currentTransition || '---', { tone: currentTransition ? '' : 'dim' });
-      put(4, 'right', '4R', 'RWY', info.runway || '---');
+      put(4, 'right', '4R', 'RWY', runwayText);
       put(5, 'left', '5L', 'ROUTE', activeRoute(state).length + ' LEGS');
       put(5, 'right', '5R', 'NEXT WP', pointName(activeRoute(state)[0]) || '---', { tone: 'dim' });
       put(6, 'left', '6L', 'LEGS', 'LEGS>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
@@ -1051,7 +1115,7 @@
       put(3, 'left', '3L', 'TRANS', currentTransition || '---', {
         marker: currentTransition ? markerFor(state.selTransition, state.activeTransition, approachPending(state), currentTransition) : ''
       });
-      put(3, 'right', '3R', 'RWY', info.runway || '---');
+      put(3, 'right', '3R', 'RWY', runwayText);
       put(4, 'left', '4L', 'FROM', route.length ? pointName(route[0]).slice(0, 12) : '---');
       put(4, 'right', '4R', 'TO', route.length ? pointName(route[route.length - 1]).slice(0, 12) : '---');
       put(5, 'left', '5L', 'NEXT', route.length > 1 ? pointName(route[1]).slice(0, 12) : '---', { tone: 'dim' });
@@ -1065,12 +1129,13 @@
       title = 'PROG';
       const f = state.flight || {};
       const route = liveRoute(state) || activeRoute(state);
-      const rnp = info.routePoints.length && state.assignment && state.assignment.isRnp ? '0.30 NM' : '---';
+      const rnp = approachKnown && state.assignment && state.assignment.isRnp ? '0.30 NM' : '---';
+      const anpWarn = approachKnown && state.assignment && state.assignment.isRnp && isNum(f.anp) && Number(f.anp) > 0.3;
       put(1, 'left', '1L', 'ACT WP', formatWp(state));
       put(1, 'right', '1R', 'DIST', formatDist(f.dist));
       put(2, 'left', '2L', 'ALT', formatAlt(f.alt));
       put(2, 'right', '2R', 'IAS', formatIas(f.ias));
-      put(3, 'left', '3L', 'ANP', formatAnp(f.anp), { tone: state.assignment && state.assignment.isRnp && isNum(f.anp) && Number(f.anp) > 0.3 ? 'amber' : '' });
+      put(3, 'left', '3L', 'ANP', approachKnown ? formatAnp(f.anp) : '---', { tone: anpWarn ? 'amber' : '' });
       put(3, 'right', '3R', 'RNP', rnp);
       put(4, 'left', '4L', 'STAR', currentStar || '---');
       put(4, 'right', '4R', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
@@ -1141,11 +1206,12 @@
         action: function () { commitFlaps(state); }
       });
       put(2, 'left', '2L', 'VREF', vref + ' KT');
-      put(2, 'right', '2R', 'VREF+5', (vref + 5) + ' KT');
+      const target = state.flight.target;
+      put(2, 'right', '2R', 'TARGET', isNum(target) ? target + ' KT' : '---');
       put(3, 'left', '3L', 'VREF 30', v30 + ' KT');
       put(3, 'right', '3R', 'VREF 40', v40 + ' KT');
       put(4, 'left', '4L', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
-      put(4, 'right', '4R', 'RWY', info.runway || '---');
+      put(4, 'right', '4R', 'RWY', runwayText);
       put(5, 'left', '5L', 'TRANS', currentTransition || '---');
       put(5, 'right', '5R', 'STAR', currentStar || '---');
       put(6, 'left', '6L', 'RETURN', '<INIT', { tone: 'prompt', action: function () { openPage(state, 'init-ref'); } });
@@ -1153,17 +1219,18 @@
     } else if (state.page === 'nav-status') {
       title = 'NAV STATUS';
       const f = state.flight || {};
-      const anp = isNum(f.anp) ? Number(f.anp) : null;
-      const warn = !!(state.assignment && state.assignment.isRnp && anp != null && anp > 0.3);
-      const navLabel = state.assignment && state.assignment.hasLoc
+      const known = approachExpected(state);
+      const anp = known && isNum(f.anp) ? Number(f.anp) : null;
+      const warn = !!(known && state.assignment && state.assignment.isRnp && anp != null && anp > 0.3);
+      const navLabel = known && state.assignment && state.assignment.hasLoc
         ? String(state.assignment.ident || 'LOC') + ' ' + String(state.assignment.freq || '')
-        : (state.assignment && state.assignment.isRnp ? 'GNSS' : '---');
-      put(1, 'left', '1L', 'ANP', formatAnp(f.anp), { tone: warn ? 'amber' : '' });
-      put(1, 'right', '1R', 'RNP', state.assignment && state.assignment.isRnp ? '0.30 NM' : '---');
-      put(2, 'left', '2L', 'GPS', state.assignment && state.assignment.isRnp ? 'UPDATE ON' : '---');
+        : (known && state.assignment && state.assignment.isRnp ? 'GNSS' : '---');
+      put(1, 'left', '1L', 'ANP', known ? formatAnp(f.anp) : '---', { tone: warn ? 'amber' : '' });
+      put(1, 'right', '1R', 'RNP', known && state.assignment && state.assignment.isRnp ? '0.30 NM' : '---');
+      put(2, 'left', '2L', 'GPS', known && state.assignment && state.assignment.isRnp ? 'UPDATE ON' : '---');
       put(2, 'right', '2R', 'IRS', 'ALIGNED');
       put(3, 'left', '3L', 'NAV', navLabel.slice(0, 12));
-      put(3, 'right', '3R', 'SENSOR', state.assignment && state.assignment.isRnp ? 'GNSS' : (state.assignment && state.assignment.hasLoc ? 'ILS/LOC' : '---'));
+      put(3, 'right', '3R', 'SENSOR', known && state.assignment && state.assignment.isRnp ? 'GNSS' : (known && state.assignment && state.assignment.hasLoc ? 'ILS/LOC' : '---'));
       put(4, 'left', '4L', 'STATUS', warn ? 'ANP > RNP' : (anp == null ? 'STANDBY' : 'NORMAL'), { tone: warn ? 'amber' : '' });
       put(4, 'right', '4R', 'AIRCRAFT', '737 MAX 8');
       put(5, 'left', '5L', 'STAR', currentStar || '---');

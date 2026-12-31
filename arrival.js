@@ -10,7 +10,7 @@ window.ArrivalRadio = (() => {
     tower: 'Eindhoven Tower · 131.005',
     ground: 'Eindhoven Ground · 121.930'
   };
-  let api, cdu, route, assignment, activeConfig, lastRadio, displayedSecond, speed = 1;
+  let api, cdu, route, assignment, lastRadio, lastPaused, lastCduSig, displayedSecond, speed = 1;
   let setupWasRunning = false, setupCanCancel = false;
   const setup = {
     mode: 'random', wxMode: 'random', baseWeather: null, randomConfig: null, manualWeather: null,
@@ -29,7 +29,6 @@ window.ArrivalRadio = (() => {
   }
   function startConfig(config) {
     if (!config) return;
-    activeConfig = config;
     const p = config.scenario;
     const launch = ArrivalRoute.build(p, { startNm: config.startNm });
     const plan = { weightKg: 65752, flaps: 30, vref: 146, autobrake: '3' };
@@ -51,6 +50,7 @@ window.ArrivalRadio = (() => {
     cdu?.destroy();
     cdu = null;
     lastRadio = null;
+    lastPaused = null;
     speed = 1;
     rate.textContent = '1×';
     rate.hidden = !p.arrivalConfig;
@@ -66,8 +66,9 @@ window.ArrivalRadio = (() => {
     return {
       stage: 'inbound', station: station.control,
       star: route.star, starName: route.starName, startNm: cfg.startNm,
-      executed: false, starActive: false, cleared: false, expected: false,
-      approachCleared: false, taxiCleared: false, groundCleared: false,
+      starIssued: false, executed: false, starActive: false, cleared: false, expected: false,
+      approachCleared: false, taxiCleared: false, landingViolation: false,
+      routeEnd: false, bypass: false,
       log: [], pending: null, suggestions: [], correctReply: null,
       callText: '', changed: 0,
       entryIndex: route.entryIndex, toEntry: null, chimes: 0
@@ -87,6 +88,7 @@ window.ArrivalRadio = (() => {
   function transmit(sim, stage, from, text, correct) {
     const r = sim.radio;
     r.stage = stage;
+    if (stage === 'star') r.starIssued = true;
     r.changed = sim.t;
     r.station = from;
     r.callText = text;
@@ -120,10 +122,7 @@ window.ArrivalRadio = (() => {
     if (!r || !r.pending || api.paused()) return;
     const stage = r.stage;
     r.log.push({ time: sim.t, station: 'Ryanair 4821', text });
-    r.pending = null;
-    r.correctReply = null;
-    r.suggestions = [];
-    r.callText = '';
+    clearPending(r);
     r.changed = sim.t;
     if (stage === 'handoff') r.station = station.arrival;
     else if (stage === 'tower') r.station = station.tower;
@@ -139,18 +138,26 @@ window.ArrivalRadio = (() => {
   function viaText(taxi) {
     return taxi.crossing ? `${taxi.exit} and ${taxi.crossing}` : taxi.exit;
   }
+  function clearPending(r) {
+    r.pending = null; r.correctReply = null; r.suggestions = []; r.callText = '';
+  }
+  function vacatedRunway(sim) {
+    const taxi = sim.taxi;
+    if (!taxi) return false;
+    return (Number(taxi.distanceM) || 0) >= (Number(taxi.vacateDistanceM) || 0) - 1e-6;
+  }
   function step(p, sim) {
     const r = sim.radio;
     if (!r) return;
     const elapsed = sim.t - r.changed;
     if (sim.missed) {
       if (!['missed', 'missed_ack', 'missed_done'].includes(r.stage)) {
-        r.pending = null; r.suggestions = []; r.callText = '';
-        r.stage = 'missed'; r.station = station.arrival; r.changed = sim.t; r.reported = true;
+        clearPending(r);
+        r.stage = 'missed'; r.changed = sim.t; r.reported = true;
         logPilot(sim, 'Going around, Ryanair 4821.');
         paint(); api.refresh();
       } else if (r.stage === 'missed' && elapsed >= 6 && !r.pending) {
-        transmit(sim, 'missed_ack', station.arrival,
+        transmit(sim, 'missed_ack', r.station,
           'Ryanair 4821, roger, fly the published missed approach.',
           'Flying the published missed approach, Ryanair 4821.');
       }
@@ -160,23 +167,29 @@ window.ArrivalRadio = (() => {
       stepAir(p, sim, r, elapsed);
       return;
     }
-    if (sim.phase === 'rollout' || sim.phase === 'unsafe' || sim.phase === 'overrun') return;
-    if (r.pending || elapsed < 3) return;
+    if (sim.touchdown && !r.cleared && !r.landingViolation) {
+      r.landingViolation = true;
+      clearPending(r);
+      paint();
+      api.refresh();
+    }
     const taxi = sim.taxi;
-    if (sim.phase === 'taxi' && taxi && r.stage === 'landing') {
+    if (!taxi || r.pending || elapsed < 3) return;
+    if (sim.phase === 'taxi' && !['vacate', 'ground_handoff', 'taxi'].includes(r.stage)) {
       transmit(sim, 'vacate', station.tower,
         `Ryanair 4821, vacate via ${taxi.exit}, contact Ground 121.930.`,
         `Vacate via ${taxi.exit}, contact Ground 121.930, Ryanair 4821.`);
       return;
     }
-    if (r.stage === 'ground_handoff' && elapsed >= 4 && taxi) {
+    if (r.stage === 'ground_handoff') {
+      if (!vacatedRunway(sim) || elapsed < 4) return;
       const via = viaText(taxi);
       transmit(sim, 'taxi', station.ground,
         `Ryanair 4821, taxi to stand ${taxi.stand} via ${via}.`,
         `Taxi to stand ${taxi.stand} via ${via}, Ryanair 4821.`);
       return;
     }
-    if (r.stage === 'taxi' && taxi && taxi.parked) {
+    if (r.stage === 'taxi' && taxi.parked) {
       transmit(sim, 'parked', station.ground,
         `Ryanair 4821, stand ${taxi.stand}, welcome to Eindhoven.`,
         `Stand ${taxi.stand}, thank you, Ryanair 4821.`);
@@ -185,9 +198,15 @@ window.ArrivalRadio = (() => {
   function stepAir(p, sim, r, elapsed) {
     const distance = ArrivalRoute.remaining(route.connected, sim, route.entryIndex);
     r.toEntry = distance;
-    if (!r.starActive && sim.nextDist < 0.25 && !r.routeEnd) {
+    if (r.routeEnd) return;
+    const lastLeg = !r.starActive || (r.bypass && sim.activeWp === route.starRoute.length - 1);
+    if (lastLeg && sim.nextDist < 0.25) {
       r.routeEnd = true;
+      clearPending(r);
       api.endLeg();
+      paint();
+      api.refresh();
+      return;
     }
     if ((!r.approachCleared || !r.executed) && r.starActive && distance < 1.5 && !r.bypass) {
       r.bypass = true;
@@ -230,6 +249,7 @@ window.ArrivalRadio = (() => {
       case 'checkin':
         if (distance <= 34) {
           r.expected = true;
+          api.revealApproach();
           transmit(sim, 'expect', station.arrival,
             `Ryanair 4821, descend flight level 70, expect ${p.transitionName} approach for ${p.title}.`,
             `Descend flight level 70, expect ${p.transitionName} for ${p.title}, Ryanair 4821.`);
@@ -284,21 +304,45 @@ window.ArrivalRadio = (() => {
     el('atcNoticeReplies').innerHTML = r.suggestions.map((s, i) =>
       `<button type="button" data-atc-reply="${i}"${api.paused() ? ' disabled' : ''}>${esc(s.text)}</button>`).join('');
   }
+  function atisText(p, runwayKnown) {
+    const w = p.weather || {};
+    const qnh = w.qnh != null ? w.qnh : p.qnh;
+    const parts = ['Information Alpha.'];
+    if (runwayKnown) parts.push(`Runway ${p.runwayId} dry.`);
+    if (qnh != null) parts.push(`QNH ${qnh} hPa.`);
+    if (w.windDir != null && w.windSpd != null) {
+      const gust = w.gustKt > w.windSpd ? `G${w.gustKt}` : '';
+      parts.push(`Wind ${String(w.windDir).padStart(3, '0')}°/${w.windSpd}${gust} kt MAG.`);
+    }
+    if (w.ceilingFt != null) {
+      if (w.ceilingFt >= 30000) parts.push('No ceiling reported.');
+      else parts.push(`Ceiling ${w.ceilingEstimated ? '~' : ''}${w.ceilingFt} ft AGL${w.ceilingEstimated ? ' estimated' : ''}.`);
+    }
+    const visKm = w.visKm != null ? w.visKm : (w.visibilityM != null ? (w.visibilityM / 1000).toFixed(1) : null);
+    if (visKm != null) parts.push(`Visibility ${visKm} km.`);
+    if (w.tempC != null) parts.push(`Temperature ${w.tempC}°C.`);
+    if (parts.length === 1 && w.label) parts.push(String(w.label));
+    return parts.join(' ');
+  }
+
   function paint() {
     const { p, sim } = api.current();
     const r = sim.radio;
     if (!r) return;
     lastRadio = r;
+    lastPaused = api.paused();
     button.textContent = r.pending ? 'ATC ●' : 'ATC / CDU';
     button.classList.toggle('pending', !!r.pending);
     button.title = r.pending ? (r.callText || 'Incoming ATC call') : 'Radio log and flight management computer';
     renderNotice();
     if (!dialog.open) return;
     el('arrivalStation').textContent = r.station;
-    el('arrivalWeather').textContent = `Information Alpha. Runway ${p.runwayId} dry. ${p.weather.label}.`;
+    const runwayKnown = !p.arrivalConfig.hidden || r.starIssued;
+    el('arrivalWeather').textContent = atisText(p, runwayKnown);
     el('arrivalPlate').hidden = !r.expected;
     el('arrivalPlate').href = p.officialPdf;
-    el('arrivalRef').textContent = `Flaps ${p.plan.flaps} · VREF ${p.plan.vref} kt · Target ${ArrivalPerformance.target(p.plan.weightKg,p.plan.flaps,p)} kt`;
+    const target = runwayKnown ? ` · Target ${ArrivalPerformance.target(p.plan.weightKg,p.plan.flaps,p)} kt` : '';
+    el('arrivalRef').textContent = `Flaps ${p.plan.flaps} · VREF ${p.plan.vref} kt${target}`;
     el('arrivalBrake').innerHTML = ['1','2','3','MAX'].map(v => `<button data-brake="${v}" aria-pressed="${v===p.plan.autobrake}">${v}</button>`).join('');
     const log = el('transmissions');
     log.innerHTML = r.log.filter(m => m.text).map(m => `<article><small>${esc(m.station)} · ${Math.floor(m.time/60)}:${String(Math.floor(m.time%60)).padStart(2,'0')}</small><p>${esc(m.text)}</p></article>`).join('') || '<p>Monitoring Amsterdam Control</p>';
@@ -309,11 +353,20 @@ window.ArrivalRadio = (() => {
     el('radioActions').innerHTML = actions;
     updatePosition();
   }
+  function cduStateSig(sim) {
+    const r = sim.radio || {};
+    return [r.stage, !!r.starIssued, !!r.expected, !!r.approachCleared, !!r.starActive,
+      !!r.executed, !!r.bypass, !!r.routeEnd, !!r.pending, !!sim.missed, sim.phase, !!sim.onGround].join('|');
+  }
   function updatePosition() {
     const { sim } = api.current();
     const f = api.progress();
     displayedSecond = Math.floor(sim.t);
-    el('arrivalPosition').textContent = `${f.wp || '—'} · ${f.dist?.toFixed(1) ?? '—'} NM · ${Math.round(f.alt)} ft · ${Math.round(f.ias)} kt`;
+    lastCduSig = cduStateSig(sim);
+    el('arrivalPosition').textContent = sim.onGround
+      ? `${api.groundStatus().title} · GS ${Math.round(sim.gs)} kt`
+      : sim.radio.routeEnd ? 'End of route · restart or choose a new arrival'
+      : `${f.wp || '—'} · ${f.dist?.toFixed(1) ?? '—'} NM · ${Math.round(f.alt)} ft · ${Math.round(f.ias)} kt`;
     el('arrivalPause').textContent = api.paused() ? 'Resume' : 'Pause';
     const paused = api.paused();
     dialog.querySelectorAll('[data-radio="readback"]').forEach(b => { b.disabled = paused; });
@@ -327,8 +380,8 @@ window.ArrivalRadio = (() => {
   }
   function update(p, sim) {
     if (!sim.radio) return;
-    if (lastRadio !== sim.radio) paint();
-    if (dialog.open && displayedSecond !== Math.floor(sim.t)) updatePosition();
+    if (lastRadio !== sim.radio || lastPaused !== api.paused()) paint();
+    if (dialog.open && (displayedSecond !== Math.floor(sim.t) || lastCduSig !== cduStateSig(sim))) updatePosition();
   }
   function open() {
     const { sim } = api.current();
@@ -337,18 +390,31 @@ window.ArrivalRadio = (() => {
     dialog.showModal();
     if (!cdu) cdu = ArrivalCDU.mount(el('arrivalCDU'), {
       assignment, star: route.star,
-      getFlight: () => ({
-        ...api.progress(), routePoints: api.current().p.routePoints,
-        starActive: api.current().sim.radio.starActive,
-        executed: api.current().sim.radio.executed
-      }),
+      getFlight: () => {
+        const { sim, p } = api.current();
+        const r = sim.radio;
+        return {
+          ...api.progress(), routePoints: p.routePoints,
+          starActive: !!r.starActive, executed: !!r.executed,
+          starIssued: !!r.starIssued, expected: !!r.expected,
+          approachCleared: !!r.approachCleared, pending: !!r.pending,
+          stage: r.stage, routeEnd: !!r.routeEnd, bypass: !!r.bypass,
+          missed: !!sim.missed, phase: sim.phase, onGround: !!sim.onGround
+        };
+      },
       onExecute({ procedure }) {
-        const r = api.current().sim.radio;
-        if (r.bypass || r.routeEnd || r.stage === 'complete' || r.stage === 'missed' || r.stage === 'missed_done') return;
+        const { sim } = api.current();
+        const r = sim.radio;
+        if (!r || r.bypass || r.routeEnd || r.stage === 'complete' ||
+            r.stage === 'missed' || r.stage === 'missed_ack' || r.stage === 'missed_done' ||
+            sim.missed || sim.onGround || sim.phase !== 'air') return false;
+        if (!r.starIssued) return false;
+        if (procedure && (!r.expected || !r.approachCleared)) return false;
         r.starActive = true;
         r.executed = !!procedure;
         api.route(points(r));
         paint();
+        return true;
       },
       onReference(ref) { api.reference(ref); paint(); }
     });
@@ -408,10 +474,11 @@ window.ArrivalRadio = (() => {
       ? (setup.liveLoading ? 'Fetching live METAR…' : '↻ Refresh live METAR')
       : (randomMode ? '↻ New random arrival' : '↻ New weather');
     el('setupRefresh').disabled = setup.liveLoading;
-    const err = el('setupError');
-    err.hidden = !setup.error;
-    err.textContent = setup.error || '';
     const wx = currentSetupWeather();
+    const cold = !randomMode && setup.manual.variantId === 'RNP' && wx?.tempC < -20;
+    const err = el('setupError');
+    err.hidden = !setup.error && !cold;
+    err.textContent = setup.error || (cold ? 'Below −20°C, Baro-VNAV is unavailable. Select LNAV or another approach.' : '');
     const target = el('setupWeather');
     if (setup.liveLoading) {
       target.innerHTML = '<span class="weather-loading">Fetching live EHEH METAR…</span>';
@@ -419,17 +486,18 @@ window.ArrivalRadio = (() => {
       const liveWx = wx.source === 'live';
       const estimated = liveWx && wx.ceilingEstimated !== false;
       target.innerHTML =
-        `QNH <b>${wx.qnh} hPa</b> · wind <b>${String(wx.windDir).padStart(3,'0')}°/${wx.windSpd} kt MAG</b> · headwind <b>${wx.headwindKt ?? '—'} kt</b> · crosswind <b>${Math.abs(wx.crosswindKt ?? 0)} kt ${(wx.crosswindKt ?? 0) >= 0 ? 'R' : 'L'}</b><br>` +
-        `Ceiling <b>${estimated ? '~' : ''}${wx.ceilingFt >= 30000 ? 'no ceiling reported' : `${wx.ceilingFt} ft AGL${estimated ? ' (estimated)' : ''}`}</b> · visibility <b>${wx.visKm} km</b> · OAT <b>${wx.tempC}°C</b>` +
+        `QNH <b>${wx.qnh} hPa</b> · wind <b>${String(wx.windDir).padStart(3,'0')}°/${wx.windSpd} kt MAG</b>` +
+        (randomMode ? '' : ` · ${wx.headwindKt < 0 ? 'tailwind' : 'headwind'} <b>${Math.abs(wx.headwindKt)} kt</b> · crosswind <b>${Math.abs(wx.crosswindKt)} kt ${wx.crosswindKt >= 0 ? 'R' : 'L'}</b>`) +
+        `<br>Ceiling <b>${estimated ? '~' : ''}${wx.ceilingFt >= 30000 ? 'no ceiling reported' : `${wx.ceilingFt} ft AGL${estimated ? ' (estimated)' : ''}`}</b> · visibility <b>${wx.visKm} km</b> · OAT <b>${wx.tempC}°C</b>` +
         (wx.gustKt > wx.windSpd ? ` · gusts <b>${wx.gustKt} kt</b>` : '') +
         `<p class="setup-meta">${randomMode
           ? `Random arrival start between 16 and 24 NM before the first fix. STAR and approach are assigned by ATC.`
-          : `Entry ${esc(setupOption().entry)} · Transition ${esc(setupOption().transitionName)}`}</p>` +
+          : `Start at FL120, 18 NM before ${setup.manual.starId === 'DENU2E' ? 'DENUT' : 'LNO'}.`}</p>` +
         (liveWx ? `<span class="weather-live-meta">Live EHEH METAR · ${esc(wx.sourceName || 'VATSIM')} · wind converted to magnetic${estimated ? ' · ceiling estimated' : ''}</span>` : '');
     } else {
       target.innerHTML = '<span class="weather-error">No weather selected.</span>';
     }
-    el('setupStart').disabled = setup.liveLoading || !wx;
+    el('setupStart').disabled = setup.liveLoading || !wx || cold;
   }
   async function refreshSetupWeather() {
     const req = ++setup.req;
@@ -491,8 +559,18 @@ window.ArrivalRadio = (() => {
     el('setupClose').hidden = !hasFlight;
     el('setupCancel').hidden = !hasFlight;
     el('atcNotice').hidden = true;
+    if (hasFlight) {
+      // A new arrival always starts from freshly generated or fetched weather,
+      // never from the setup preview used for the previous flight.
+      setup.req++;
+      setup.liveLoading = false;
+      setup.baseWeather = null;
+      setup.randomConfig = null;
+      setup.manualWeather = null;
+      setup.error = '';
+    }
     renderManualOptions();
-    if (!setup.baseWeather) refreshSetupWeather();
+    if (hasFlight || !setup.baseWeather) refreshSetupWeather();
     else if (setup.mode === 'random') { if (!setup.randomConfig) buildRandomFromBase(); }
     else buildManualWeather();
     renderSetup();
@@ -504,7 +582,9 @@ window.ArrivalRadio = (() => {
     setup.req++;
     setup.liveLoading = false;
     setupDialog.close();
-    if (setupWasRunning) { api.setPaused(false); setupWasRunning = false; }
+    const resume = setupWasRunning;
+    setupWasRunning = false;
+    if (resume) api.setPaused(false);
     const current = api.current();
     if (current.sim.radio) paint();
   }
@@ -588,9 +668,12 @@ window.ArrivalRadio = (() => {
       const kind = target.dataset.radio;
       if (kind === 'readback') acknowledge();
       else if (kind === 'next') { if (dialog.open) dialog.close(); openSetup(); }
-      else if (kind === 'restart') { if (activeConfig) startConfig(activeConfig); }
+      else if (kind === 'restart') {
+        dialog.close();
+        api.restart();
+      }
     };
     bindSetup();
   }
-  return { bind, reset, points, step, update, open, openSetup, rate: () => speed };
+  return { bind, reset, points, step, update, open, openSetup, viaText, vacatedRunway, rate: () => speed };
 })();

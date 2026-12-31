@@ -13,6 +13,13 @@ const { chromium } = require('playwright');
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     p.setDefaultTimeout(12000);
     p.on('pageerror', e => errors.push(e.message));
+    await p.addInitScript(() => {
+      let state = 0x51f15e;
+      Math.random = () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 4294967296;
+      };
+    });
     await p.goto(url);
     await p.waitForTimeout(180);
     assert.equal(await p.locator('#setupDialog').evaluate(d => d.open), true);
@@ -20,15 +27,21 @@ const { chromium } = require('playwright');
     await p.waitForTimeout(250);
     assert.equal((await p.evaluate(() => window.__trainerSnapshot())).sim.t, idle.sim.t, 'flight ran behind setup');
     assert.equal(await p.getAttribute('#pauseBtn', 'aria-pressed'), 'true');
+    assert.equal((await p.innerText('#approachModeLabel')).trim(), 'FLIGHT');
+    assert.match(await p.getAttribute('#approachBtn', 'aria-label'), /Flight setup/i);
+    assert.match(await p.innerText('#approachBtn'), /Flight setup/);
+    assert.doesNotMatch(await p.locator('.topbar, .approach-bar').allInnerTexts().then(t => t.join(' ')), /ILS X|IPTAS|EH594|EHO|10\.1/);
     const randomText = await p.innerText('#setupDialog');
     assert.match(randomText, /Random arrival/);
     assert.doesNotMatch(randomText, /DENUT|LNO|ILS X|LOC X|RNP Y/);
+    await p.keyboard.press('Escape');
+    assert.equal(await p.locator('#setupDialog').evaluate(d => d.open), true, 'initial setup closed without a flight');
     const wx1 = await p.innerText('#setupWeather');
     await p.click('#setupRefresh');
     const wx2 = await p.innerText('#setupWeather');
     assert.notEqual(wx1, wx2, 'new random arrival did not reroll weather');
     await p.click('#setupStart');
-    await p.waitForTimeout(350);
+    await p.waitForFunction(() => window.__trainerSnapshot().sim.t > 0.2);
     assert.equal(await p.locator('#setupDialog').evaluate(d => d.open), false);
     const launched = await p.evaluate(() => window.__trainerSnapshot());
     const cfg = launched.scenario.arrivalConfig;
@@ -71,6 +84,27 @@ const { chromium } = require('playwright');
     assert.equal(reset.sim.radio.stage, 'inbound');
     assert.equal(reset.sim.radio.log.length, 0);
 
+    // Reopening from an active flight is the obvious flight menu and generates
+    // a fresh random assignment and weather instead of reusing the last preview.
+    assert.match(await p.getAttribute('#approachBtn', 'aria-label'), /Flight setup — new arrival/);
+    const oldAssignment = JSON.stringify({
+      config: reset.scenario.arrivalConfig,
+      weather: reset.scenario.weather,
+      start: reset.scenario.start
+    });
+    await p.click('#approachBtn');
+    await p.waitForFunction(() => document.getElementById('setupDialog').open);
+    assert.equal(await p.locator('#setupCancel').isVisible(), true);
+    assert.notEqual(await p.innerText('#setupWeather'), wx2, 'new arrival reused the previous weather preview');
+    await p.click('#setupStart');
+    await p.waitForTimeout(150);
+    const fresh = await p.evaluate(() => window.__trainerSnapshot());
+    assert.notEqual(JSON.stringify({
+      config: fresh.scenario.arrivalConfig,
+      weather: fresh.scenario.weather,
+      start: fresh.scenario.start
+    }), oldAssignment, 'new arrival reused the previous random assignment/weather');
+
     // Manual arrival and approach selection.
     const q = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     q.on('pageerror', e => errors.push(e.message));
@@ -97,14 +131,20 @@ const { chromium } = require('playwright');
     // A real EHEH METAR drives runway and approach selection; no approach is revealed.
     const m = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     m.on('pageerror', e => errors.push(e.message));
+    let metarFetches = 0;
+    const metars = [
+      'METAR EHEH 311225Z AUTO 23014KT 190V260 9999 FEW020 SCT030 BKN045 07/03 Q0994 BLU NOSIG',
+      'METAR EHEH 311255Z AUTO 32012KT 9999 SCT030 BKN045 10/05 Q0995 BLU NOSIG'
+    ];
     await m.route('https://metar.vatsim.net/EHEH', r => r.fulfill({
       status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' },
-      body: 'METAR EHEH 311225Z AUTO 23014KT 190V260 9999 FEW020 SCT030 BKN045 07/03 Q0994 BLU NOSIG'
+      body: metars[Math.min(metarFetches++, metars.length - 1)]
     }));
     await m.goto(url);
     await m.locator('input[name="setupWx"][value="live"]').click();
     await m.waitForFunction(() => /994/.test(document.getElementById('setupWeather').innerText));
-    assert.match(await m.innerText('#setupWeather'), /227°\/14 kt MAG[\s\S]*headwind 14 kt[\s\S]*Ceiling 4500 ft AGL[\s\S]*10\.0 km[\s\S]*7°C/);
+    assert.match(await m.innerText('#setupWeather'), /227°\/14 kt MAG[\s\S]*Ceiling 4500 ft AGL[\s\S]*10\.0 km[\s\S]*7°C/);
+    assert.doesNotMatch(await m.innerText('#setupWeather'), /headwind|crosswind|tailwind/);
     assert.doesNotMatch(await m.innerText('#setupDialog'), /DENUT|LNO|ILS X|LOC X|RNP Y/);
     assert.equal(await m.locator('#setupStart').isDisabled(), false);
     await m.click('#setupStart');
@@ -117,6 +157,168 @@ const { chromium } = require('playwright');
     assert.equal(live.scenario.weather.windDir, 227);
     assert.equal(live.scenario.arrivalConfig.runwayId, '21', 'wind should select runway 21');
     assert.ok(['RNP', 'LNAV', 'LOCX', 'ILSX'].includes(live.scenario.arrivalConfig.variantId));
+
+    // New arrival with live weather selected performs a fresh METAR fetch.
+    await m.click('#approachBtn');
+    await m.waitForFunction(() => /995/.test(document.getElementById('setupWeather').innerText));
+    assert.equal(metarFetches, 2, 'new arrival did not fetch fresh live weather');
+    await m.click('#setupStart');
+    await m.waitForTimeout(150);
+    const liveFresh = await m.evaluate(() => window.__trainerSnapshot());
+    assert.equal(liveFresh.scenario.weather.qnh, 995);
+    assert.notEqual(liveFresh.scenario.weather.qnh, live.scenario.weather.qnh);
+
+    // Reset/restart share one path, keep assignment/weather and preserve pause/audio.
+    // Cancel/Escape and paused incoming readbacks also keep the flight state exact.
+    const r = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    r.setDefaultTimeout(15000);
+    r.on('pageerror', err => errors.push(err.message));
+    await r.addInitScript(() => {
+      const analysers = [];
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (dest, ...args) {
+        if (dest === this.context.destination) {
+          const analyser = this.context.createAnalyser();
+          analysers.push(analyser);
+          connect.call(this, analyser);
+        }
+        return connect.call(this, dest, ...args);
+      };
+      window.__audioLevel = () => {
+        const data = new Float32Array(2048);
+        let peak = 0, sum = 0;
+        for (const analyser of analysers) {
+          analyser.getFloatTimeDomainData(data);
+          for (const value of data) {
+            sum += value * value;
+            peak = Math.max(peak, Math.abs(value));
+          }
+        }
+        return { rms: Math.sqrt(sum / (data.length * Math.max(1, analysers.length))), peak };
+      };
+    });
+    const rSnap = () => r.evaluate(() => window.__trainerSnapshot());
+    const audioLevel = () => r.evaluate(() => window.__audioLevel());
+    const audioLoud = () => r.waitForFunction(() => window.__audioLevel().rms > 0.001, null, { timeout: 12000 });
+    const audioQuiet = () => r.waitForFunction(() => window.__audioLevel().peak < 0.0001, null, { timeout: 12000 });
+    // Measure Web Audio on an HTTP origin. file:// uses HTML audio instead.
+    if (!process.env.URL) {
+      await r.route('http://trainer.test/**', route => route.fulfill({
+        path: path.join(__dirname, '..', new URL(route.request().url()).pathname)
+      }));
+    }
+    await r.goto(process.env.URL ? url : 'http://trainer.test/index.html?setup=1');
+    await r.click('#setupModeManual');
+    await r.selectOption('#setupStar', 'DENU2E');
+    await r.selectOption('#setupRunway', '21');
+    await r.selectOption('#setupApproach', 'ILSX');
+    await r.click('#setupStart');
+    await r.waitForFunction(() => window.__trainerSnapshot().sim.t > 0.12);
+    await r.keyboard.press('Shift');
+    await audioLoud();
+    const assigned0 = await rSnap();
+    const assignedJson = JSON.stringify({
+      config: assigned0.scenario.arrivalConfig,
+      weather: assigned0.scenario.weather,
+      start: assigned0.scenario.start
+    });
+    await r.click('#pauseBtn');
+    await audioQuiet();
+    await r.click('#resetBtn');
+    await r.waitForTimeout(100);
+    const resetPaused = await rSnap();
+    assert.equal(await r.getAttribute('#pauseBtn', 'aria-pressed'), 'true', 'reset dropped pause');
+    assert.equal(resetPaused.sim.t, 0);
+    assert.equal(JSON.stringify({
+      config: resetPaused.scenario.arrivalConfig,
+      weather: resetPaused.scenario.weather,
+      start: resetPaused.scenario.start
+    }), assignedJson, 'reset changed arrival assignment/weather');
+    assert.ok((await audioLevel()).peak < 0.0001, 'reset while paused resumed audio');
+    await r.click('#pauseBtn');
+    await audioLoud();
+    await r.waitForFunction(() => window.__trainerSnapshot().sim.t > 0.1);
+
+    // Paused incoming readback updates immediately in the ATC notice.
+    for (let i = 0; i < 3; i++) await r.click('#arrivalRate');
+    await r.waitForFunction(() => window.__trainerSnapshot().sim.radio.pending);
+    assert.equal(await r.locator('#atcNotice').isVisible(), true);
+    assert.equal(await r.locator('#atcNoticeReplies button').isDisabled(), false);
+    await r.click('#pauseBtn');
+    const pausedCall = await r.evaluate(() => ({
+      disabled: document.querySelector('#atcNoticeReplies button').disabled,
+      hint: document.getElementById('atcNoticeHint').textContent
+    }));
+    assert.equal(pausedCall.disabled, true, 'paused incoming readback still clickable');
+    assert.match(pausedCall.hint, /Paused · resume to reply/);
+    await audioQuiet();
+
+    // Escape in setup restores the paused flight and pending call exactly.
+    const beforeEscape = await rSnap();
+    await r.click('#approachBtn');
+    await r.waitForFunction(() => document.getElementById('setupDialog').open);
+    assert.equal(await r.locator('#setupCancel').isVisible(), true);
+    await r.keyboard.press('r');
+    assert.equal(await r.locator('#toastStack .toast').count(), 0, 'cockpit hotkey fired in setup dialog');
+    await r.keyboard.press('Escape');
+    await r.waitForFunction(() => !document.getElementById('setupDialog').open);
+    const afterEscape = await rSnap();
+    assert.deepEqual(afterEscape.sim.radio, beforeEscape.sim.radio, 'Escape changed pending call');
+    assert.equal(afterEscape.sim.t, beforeEscape.sim.t);
+    assert.equal(afterEscape.sim.x, beforeEscape.sim.x);
+    assert.deepEqual(afterEscape.state, beforeEscape.state);
+    assert.equal(await r.getAttribute('#pauseBtn', 'aria-pressed'), 'true');
+    assert.ok((await audioLevel()).peak < 0.0001, 'setup Escape resumed audio while paused');
+    assert.equal(await r.locator('#atcNotice').isVisible(), true);
+    assert.equal(await r.locator('#atcNoticeReplies button').isDisabled(), true);
+    assert.match(await r.innerText('#atcNoticeHint'), /Paused · resume to reply/);
+
+    // Cancel while running resumes the same flight and keeps the pending call.
+    await r.click('#pauseBtn');
+    await audioLoud();
+    const beforeCancel = await rSnap();
+    await r.click('#approachBtn');
+    await r.waitForFunction(() => document.getElementById('setupDialog').open);
+    assert.equal(await r.getAttribute('#pauseBtn', 'aria-pressed'), 'true');
+    await r.click('#setupCancel');
+    await r.waitForFunction(() => !document.getElementById('setupDialog').open);
+    const afterCancel = await rSnap();
+    assert.equal(afterCancel.sim.radio.pending, beforeCancel.sim.radio.pending);
+    assert.equal(afterCancel.sim.radio.stage, beforeCancel.sim.radio.stage);
+    assert.deepEqual(afterCancel.sim.radio.log, beforeCancel.sim.radio.log);
+    assert.equal(await r.getAttribute('#pauseBtn', 'aria-pressed'), 'false');
+    await audioLoud();
+    await r.waitForTimeout(100);
+    assert.ok((await rSnap()).sim.t > beforeCancel.sim.t, 'Cancel did not resume flight');
+    assert.equal(await r.locator('#atcNotice').isVisible(), true);
+    assert.equal(await r.locator('#atcNoticeReplies button').isDisabled(), false);
+    assert.match(await r.innerText('#atcNoticeHint'), /Suggested reply/);
+
+    // Arrival dialog keeps cockpit hotkeys out, updates paused readback immediately,
+    // and Restart flight follows the same preserve-pause/audio reset path.
+    await r.click('#atcBtn');
+    await r.waitForFunction(() => document.getElementById('arrivalDialog').open);
+    await r.keyboard.press('r');
+    assert.equal(await r.locator('#toastStack .toast').count(), 0, 'cockpit hotkey fired in ATC dialog');
+    await r.click('#arrivalPause');
+    assert.equal(await r.getAttribute('#pauseBtn', 'aria-pressed'), 'true');
+    assert.equal(await r.locator('#radioActions [data-radio="readback"]').isDisabled(), true);
+    await audioQuiet();
+    await r.locator('#radioPanel details:has([data-radio="restart"]) summary').click();
+    await r.click('[data-radio="restart"]');
+    await r.waitForFunction(() => !document.getElementById('arrivalDialog').open);
+    const restarted = await rSnap();
+    assert.equal(await r.getAttribute('#pauseBtn', 'aria-pressed'), 'true', 'restart dropped pause');
+    assert.equal(restarted.sim.t, 0);
+    assert.equal(restarted.sim.radio.log.length, 0);
+    assert.equal(JSON.stringify({
+      config: restarted.scenario.arrivalConfig,
+      weather: restarted.scenario.weather,
+      start: restarted.scenario.start
+    }), assignedJson, 'restart changed arrival assignment/weather');
+    await r.waitForTimeout(100);
+    assert.equal((await rSnap()).sim.t, 0);
+    assert.ok((await audioLevel()).peak < 0.0001, 'restart while paused resumed audio');
 
     // Offline/failed METAR must not start an unverified live flight.
     const e = await browser.newPage({ viewport: { width: 390, height: 844 } });

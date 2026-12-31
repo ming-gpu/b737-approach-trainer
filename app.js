@@ -27,6 +27,10 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function isDialogOpen() {
+    return !!document.querySelector('dialog[open]');
+  }
+
   /* ------------------------------------------------------------------------
      Scenario constants
      ------------------------------------------------------------------------ */
@@ -44,6 +48,8 @@
   let ROUTE_POINTS = [];
   let RUNWAY = null, MISSED;
   let EHO_REF = null;
+  const hiddenAssignment = () => !!(ACTIVE && ACTIVE.arrivalConfig && ACTIVE.arrivalConfig.hidden);
+  const approachHidden = () => hiddenAssignment() && !(sim.radio && sim.radio.expected);
   const targetQnh = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.qnh : TARGET_QNH);
   const activeCrs = () => (ACTIVE ? ACTIVE.crs : 212);
   const activeFreq = () => (ACTIVE ? ACTIVE.freq : '109.75');
@@ -159,8 +165,9 @@
   const START_POSITIONS = ['GRD', 'OFF', 'CONT', 'FLT'];
   const SB_POSITIONS = ['OFF', 'ARMED', 'FLT', 'UP'];
   const XPDR_POSITIONS = ['STBY', 'ALT', 'TA', 'TA/RA'];
-  const QNH_MIN = 980;
-  const QNH_MAX = 1045;
+  // Match the pressures accepted by the METAR and live weather parsers.
+  const QNH_MIN = 850;
+  const QNH_MAX = 1085;
   const GROUND_IDLE_N1 = 24;
   const REVERSE_STOW_KT = 60;
   const REVERSE_FULL_N1 = 76;
@@ -217,7 +224,8 @@
     start: (s) => s.start.eng1 + '|' + s.start.eng2,
     speedbrake: (s) => s.speedbrake,
     gear: (s) => s.gear.handle + '|' + s.gear.position,
-    flaps: (s) => s.flaps + '|' + (flapSettled(s) ? 'settled' : 'moving')
+    flaps: (s) => s.flaps + '|' + (flapSettled(s) ? 'settled' : 'moving') + '|' +
+      (ACTIVE && ACTIVE.plan ? ACTIVE.plan.flaps : 'any')
   };
 
   /* ------------------------------------------------------------------------
@@ -321,12 +329,23 @@
   ];
 
   const APPROACH_IDS = APPROACH_ITEMS.map((it) => it.id);
+  const PROCEDURAL_APPROACH_IDS = ['baro', 'nav', 'autobrake', 'lights', 'transponder'];
+  const APPROACH_ITEMS_BASE = APPROACH_ITEMS.map((it) => ({ ...it }));
+  const LANDING_ITEMS_BASE = LANDING_ITEMS.map((it) => ({ ...it }));
   const APPROACH_MAP = Object.fromEntries(APPROACH_ITEMS.map((it) => [it.id, it]));
   const LANDING_MAP = Object.fromEntries(LANDING_ITEMS.map((it) => [it.id, it]));
-  const normalItems = [APPROACH_MAP.autobrake, APPROACH_MAP.flaps, LANDING_MAP.flaps].map(item => ({ ...item }));
+
+  function currentApproachIds() {
+    return ACTIVE && ACTIVE.procedural ? PROCEDURAL_APPROACH_IDS : APPROACH_IDS;
+  }
+  function restoreChecklistItems() {
+    APPROACH_ITEMS_BASE.forEach((base, i) => Object.assign(APPROACH_ITEMS[i], base));
+    LANDING_ITEMS_BASE.forEach((base, i) => Object.assign(LANDING_ITEMS[i], base));
+  }
 
   function refreshApproachText() {
     if (!ACTIVE) return;
+    restoreChecklistItems();
     const q = targetQnh();
     const fix = ACTIVE.legacyQnhSwitch || 'the start fix';
     const a = APPROACH_MAP.baro, n = APPROACH_MAP.nav;
@@ -344,26 +363,44 @@
       }
       a.done = `Altimeters set to QNH ${q}.`;
     }
-    for (const [i, item] of [APPROACH_MAP.autobrake, APPROACH_MAP.flaps, LANDING_MAP.flaps].entries()) {
-      Object.assign(item, normalItems[i]);
-    }
     if (ACTIVE.procedural) {
-      const { flaps, autobrake } = ACTIVE.plan;
+      const plan = ACTIVE.plan || { flaps: 30, autobrake: '3' };
+      const { flaps, autobrake } = plan;
       a.focusExpect = `QNH ${q} hPa · CAPT and linked F/O`;
-      a.instruction = `Preselect ${q} hPa on BARO while STD is selected, then push the knob at ${fix} to switch to QNH. The F/O altimeter follows the Captain.`;
-      a.hint = `Rotate or drag the BARO knob to preselect ${q} under STD, then push it to switch to QNH. CAPT and linked F/O must both read ${q} hPa.`;
+      a.instruction = `Preselect ${q} hPa in STD. At ${fix}, push BARO to set QNH on both altimeters.`;
+      a.hint = `Turn BARO until ${q} appears below STD on the PFD. The F/O altimeter follows the Captain.`;
       Object.assign(APPROACH_MAP.autobrake, {
         expect: autobrake, focusExpect: `Autobrake ${autobrake} · armed`,
-        instruction: `Select autobrake ${autobrake} as briefed on APPROACH REF.`,
-        hint: 'Check the selector and confirm AUTO BRAKE DISARM is dark.',
+        instruction: `Select autobrake ${autobrake} and check that AUTO BRAKE DISARM is dark.`,
+        hint: 'Review or change the planned setting in ATC / CDU under Charts & landing plan.',
         done: `Autobrake ${autobrake} selected and armed.`
       });
-      for (const item of [APPROACH_MAP.flaps, LANDING_MAP.flaps]) {
-        item.expect = String(flaps);
-        item.focusExpect = `Flaps ${flaps} · landing`;
-        item.instruction = `Check speed, select flaps ${flaps} as briefed and verify the indication after transit.`;
-        item.hint = `Compare the lever and flap indicator with APPROACH REF: ${flaps}.`;
-      }
+      Object.assign(APPROACH_MAP.lights, {
+        instruction: 'Check both landing lights are ON.',
+        hint: 'The left and right switches are on the forward overhead panel.'
+      });
+      Object.assign(APPROACH_MAP.transponder, {
+        instruction: 'Check that TA/RA remains selected.',
+        hint: 'Below 1,000 ft RA the display changes to TA ONLY automatically. Leave the selector in TA/RA.'
+      });
+      Object.assign(LANDING_MAP.start, {
+        instruction: 'Set both engine start switches to CONT.',
+        hint: 'Check both selectors on the forward overhead panel.'
+      });
+      Object.assign(LANDING_MAP.speedbrake, {
+        instruction: 'Check the speed brake lever is in ARMED.',
+        hint: 'ARMED is the first detent below DOWN. FLIGHT DETENT extends the spoilers.'
+      });
+      Object.assign(LANDING_MAP.gear, {
+        instruction: 'Check the gear lever is DOWN and all three green lights are on.',
+        hint: 'Wait for the NOSE, LEFT and RIGHT lights to turn green.'
+      });
+      Object.assign(LANDING_MAP.flaps, {
+        expect: `Verify ${flaps}`,
+        focusExpect: `Flaps ${flaps} · landing`,
+        instruction: `Check speed, select flaps ${flaps} and wait for the indication to settle.`,
+        hint: `Compare the lever and flap indicator with APPROACH REF: ${flaps}.`
+      });
     }
     if (n) {
       if (ACTIVE.isRnp) {
@@ -373,7 +410,7 @@
         n.title = 'RNP approach verification';
         n.expect = `GNSS · ${rnp} · BARO ${ACTIVE.decisionAltFt}`;
         n.focusExpect = `${ACTIVE.rnp} · BARO ${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft`;
-        n.instruction = `Select BARO on MINS and dial ${ACTIVE.decisionAltFt} ft for this exercise. Tap this checklist row or the GNSS status on NAV. Check the route, GPS update and accuracy against the plate, then verify.`;
+        n.instruction = `Set BARO MINS to ${ACTIVE.decisionAltFt} ft. Open the RNP review from the checklist or GNSS panel and cross-check the plate.`;
         n.hint = `Use LNAV + ${baro ? 'VNAV PTH' : 'V/S'} on final. Check ANP ≤ ${ACTIVE.rnpNm} NM. No NAV transfer is required. Review the missed approach and monitor the FMA.`;
         n.done = `${rnp} · ${ACTIVE.rnp} · BARO ${ACTIVE.decisionAltFt} ft checked.`;
       } else {
@@ -400,9 +437,10 @@
      ------------------------------------------------------------------------ */
   function freshState() {
     const st = ACTIVE.start || { hdg: 64, mcpAlt: 4000, vs: -1200 };
+    const hide = hiddenAssignment();
     return {
       baro: { capt: 1013, fo: 1013, captStd: true, foStd: true, prevCapt: targetQnh(), prevFo: targetQnh() },
-      nav: { verified: false, anpNm: ACTIVE.isRnp ? 0.05 : null, active: '113.60', standby: ACTIVE.hasLoc ? activeFreq() : '109.75', crs: ACTIVE && ACTIVE.isRnp ? activeCrs() : 80 },
+      nav: { verified: false, anpNm: hide ? null : (ACTIVE.isRnp ? 0.05 : null), active: '113.60', standby: hide ? '109.75' : (ACTIVE.hasLoc ? activeFreq() : '109.75'), crs: hide ? 80 : (ACTIVE && ACTIVE.isRnp ? activeCrs() : 80) },
       autobrake: 'OFF',
       brakeDisarmed: false,
       gear: { handle: 'up', position: 'up', transit: null, timer: 0 },
@@ -615,7 +653,7 @@
     'navActive', 'navStandby', 'navXfer', 'navCrsReadout', 'navCrsKnob',
     'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbUpLabel', 'sbHandle', 'sbStatus',
     'flapReadout', 'flapHandle', 'flapDetents', 'flapNeedle', 'flapGaugeValue',
-    'toastStack', 'captionText', 'drawerToggle', 'drawerClose', 'drawerScrim', 'sidePanel',
+    'toastStack', 'captionText', 'drawerToggle', 'drawerLabel', 'drawerClose', 'drawerScrim', 'sidePanel',
     'phaseSteps', 'sideEyebrow', 'sideTitle', 'progressCount', 'progressLabel', 'sideSub',
     'briefChips', 'progressFill', 'sideBody', 'focusCard', 'freeCard', 'checklistList',
     'sideNote', 'sideFoot', 'hudDme', 'hudDmeLabel', 'hudDmeUnit', 'hudDmeValue', 'completeModal', 'modalClose', 'completeTitle',
@@ -1961,7 +1999,7 @@
   }
 
   function ilsSignalValid() {
-    return !!(ACTIVE && ACTIVE.hasLoc && state.nav.active === activeFreq());
+    return !!(ACTIVE && ACTIVE.hasLoc && !approachHidden() && state.nav.active === activeFreq());
   }
 
   function ilsApproachConfigured() {
@@ -2006,6 +2044,13 @@
 
   const FLAP_MAX_SPEED = { 0: 340, 1: 250, 2: 250, 5: 250, 10: 210, 15: 200, 25: 190, 30: 175, 40: 166 };
   const NEXT_NORMAL_FLAP = { 0: 1, 1: 5, 2: 5, 5: 15, 10: 15, 15: 25 };
+
+  function revealApproach() {
+    if (!hiddenAssignment() || !ACTIVE.isRnp) return;
+    state.nav.crs = activeCrs();
+    state.nav.anpNm = 0.05;
+    if (state.efis.ndMode === 'APP') state.efis.ndMode = 'MAP';
+  }
 
   function renderPFD() {
     const ias = sim.ias, alt = sim.alt, hdg = sim.hdg;
@@ -2205,18 +2250,19 @@
     dom.pfdVref.textContent = `REF ${vrefFor(flapVal)}`;
     const mach = ArrivalPerformance.machFromTas(sim.tas, ArrivalPerformance.satC(ACTIVE.weather.tempC, sim.alt));
     if (dom.pfdMach) dom.pfdMach.textContent = mach >= 0.4 ? mach.toFixed(2).replace(/^0/, '') : '';
-    const pfdIlsSignal = ilsSignalValid();
-    dom.pfdProc.textContent = sim.missed ? 'MISSED APPROACH' : pfdIlsSignal ? ACTIVE.short : (ACTIVE.isRnp ? ACTIVE.title : ACTIVE.transitionName);
-    dom.pfdProc.style.display = !inboundLabel() && (pfdIlsSignal || ACTIVE.isRnp) ? '' : 'none';
-    dom.pfdCrs.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
+    const hidden = approachHidden();
+    const displayRnp = ACTIVE.isRnp && !hidden;
+    const pfdIlsSignal = ilsSignalValid() && !hidden;
+    dom.pfdProc.textContent = hidden ? '' : (sim.missed ? 'MISSED APPROACH' : pfdIlsSignal ? ACTIVE.short : (displayRnp ? ACTIVE.title : ACTIVE.transitionName));
+    dom.pfdProc.style.display = !hidden && !inboundLabel() && (pfdIlsSignal || displayRnp) ? '' : 'none';
+    dom.pfdCrs.style.display = !hidden && (pfdIlsSignal || displayRnp) ? '' : 'none';
     if (dom.pfdIlsId) {
       dom.pfdIlsId.style.display = pfdIlsSignal ? '' : 'none';
-      if (pfdIlsSignal) dom.pfdIlsId.textContent = `${activeIdent()} ${state.nav.active}`;
+      dom.pfdIlsId.textContent = pfdIlsSignal ? `${activeIdent()} ${state.nav.active}` : '';
     }
     if (dom.pfdDme) {
-      dom.pfdDme.style.display = pfdIlsSignal || ACTIVE.isRnp ? '' : 'none';
-      if (pfdIlsSignal) dom.pfdDme.textContent = `DME ${sim.dme.toFixed(1)}`;
-      else if (ACTIVE.isRnp) dom.pfdDme.textContent = `THR ${Math.hypot(sim.x, sim.y).toFixed(1)}`;
+      dom.pfdDme.style.display = !hidden && (pfdIlsSignal || displayRnp) ? '' : 'none';
+      dom.pfdDme.textContent = pfdIlsSignal ? `DME ${sim.dme.toFixed(1)}` : (displayRnp ? `THR ${Math.hypot(sim.x, sim.y).toFixed(1)}` : '');
     }
 
     // ILS and VNAV deviation scales and diamond pointers. Raw LOC/GS are shown
@@ -2279,7 +2325,9 @@
     const appMode = efis.ndMode === 'APP';
     const range = efis.range;
     const ndScale = ND_RADIUS_PX / range;
-    const signal = ilsSignalValid();
+    const hidden = approachHidden();
+    const displayRnp = ACTIVE.isRnp && !hidden;
+    const signal = ilsSignalValid() && !hidden;
     const refHdg = appMode ? hdg : trk;
     const refRad = ((refHdg + VAR_DEG) * Math.PI) / 180;
     const sinT = Math.sin(refRad), cosT = Math.cos(refRad);
@@ -2308,15 +2356,15 @@
     dom.ndApp.style.display = appMode ? '' : 'none';
     dom.ndRoute.style.display = appMode ? 'none' : '';
 
-    dom.ndCrs.textContent = `${pad(ACTIVE.isRnp ? activeCrs() : n.crs, 3)}°`;
-    if (dom.ndDmeLabel) dom.ndDmeLabel.textContent = ACTIVE.isRnp ? 'THR ' : 'DME ';
+    dom.ndCrs.textContent = `${pad(displayRnp ? activeCrs() : n.crs, 3)}°`;
+    if (dom.ndDmeLabel) dom.ndDmeLabel.textContent = displayRnp ? 'THR ' : 'DME ';
     dom.ndGs.textContent = `GS ${gs}`;
     dom.ndTas.textContent = `TAS ${tas}`;
     dom.ndMode.textContent = appMode ? 'APP' : 'MAP';
-    if (dom.ndRxLabel) dom.ndRxLabel.textContent = signal ? activeIdent() : (ACTIVE.isRnp ? 'GNSS' : (n.active === activeFreq() ? 'ILS' : 'VOR 1'));
-    dom.ndFreq.textContent = signal ? n.active : (ACTIVE.isRnp ? '' : (appMode ? '---' : n.active));
-    dom.ndDme.textContent = signal || ACTIVE.isRnp ? sim.dme.toFixed(1) : '---';
-    dom.ndProc.textContent = signal ? ACTIVE.short : (appMode && !ACTIVE.isRnp ? '---' : ACTIVE.isRnp ? 'RNP Y' : ACTIVE.transitionName);
+    if (dom.ndRxLabel) dom.ndRxLabel.textContent = signal ? activeIdent() : (displayRnp ? 'GNSS' : (hidden ? 'VOR 1' : (n.active === activeFreq() ? 'ILS' : 'VOR 1')));
+    dom.ndFreq.textContent = signal ? n.active : (displayRnp ? '' : (appMode ? '---' : n.active));
+    dom.ndDme.textContent = signal || displayRnp ? sim.dme.toFixed(1) : '---';
+    dom.ndProc.textContent = signal ? ACTIVE.short : (hidden ? '---' : (appMode && !displayRnp ? '---' : displayRnp ? 'RNP Y' : ACTIVE.transitionName));
     if (sim.missed) dom.ndProc.textContent = 'MISSED';
     else if (inboundLabel()) dom.ndProc.textContent = inboundLabel();
     dom.ndHdgTop.innerHTML = appMode
@@ -2333,21 +2381,21 @@
       if (el) el.style.display = appMode ? 'none' : '';
     }
     if (dom.ndRnpLabel) {
-      const showRnp = !appMode && ACTIVE.isRnp;
+      const showRnp = !appMode && displayRnp;
       dom.ndRnpLabel.style.display = showRnp ? '' : 'none';
-      if (showRnp) dom.ndRnpLabel.textContent = `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}`;
+      dom.ndRnpLabel.textContent = showRnp ? `RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : '';
     }
     const accuracy = document.getElementById('ndAnp');
     const path = document.getElementById('ndPathError');
-    const valid = state.nav.anpNm <= ACTIVE.rnpNm;
-    accuracy.textContent = ACTIVE.isRnp ? `ANP ${state.nav.anpNm.toFixed(2)}${valid ? '' : ' UNABLE RNP'}` : '';
-    accuracy.setAttribute('fill', valid ? '#50ff9a' : '#ffbd5e');
-    const final = ACTIVE.isRnp && !sim.missed && ROUTE_POINTS[sim.activeWp]?.runway && sim.phase === 'air';
+    const valid = displayRnp && state.nav.anpNm <= ACTIVE.rnpNm;
+    accuracy.textContent = displayRnp ? `ANP ${state.nav.anpNm.toFixed(2)}${valid ? '' : ' UNABLE RNP'}` : '';
+    accuracy.setAttribute('fill', displayRnp ? (valid ? '#50ff9a' : '#ffbd5e') : '#f2f2f2');
+    const final = displayRnp && !sim.missed && ROUTE_POINTS[sim.activeWp]?.runway && sim.phase === 'air';
     const vertical = Math.round(indicatedAltFt() - sim.ilsPathAlt);
     const baro = ACTIVE.rnp === 'LNAV/VNAV';
     path.textContent = final ? `XTK ${Math.abs(sim.runwayCrossNm).toFixed(2)}${sim.runwayCrossNm < 0 ? 'L' : 'R'}` +
       (baro ? `  VDEV ${vertical > 0 ? '+' : ''}${vertical} FT` : '') : '';
-    path.setAttribute('fill', Math.abs(sim.runwayCrossNm) > 0.15 || (baro && Math.abs(vertical) > 75) ? '#ffbd5e' : '#f2f2f2');
+    path.setAttribute('fill', final && (Math.abs(sim.runwayCrossNm) > 0.15 || (baro && Math.abs(vertical) > 75)) ? '#ffbd5e' : '#f2f2f2');
     if (dom.ndNext) dom.ndNext.style.display = 'none';
 
     if (appMode) {
@@ -2378,7 +2426,7 @@
       if (dom.ndWptAlt) dom.ndWptAlt.textContent = '';
       dom.ndWptDme.textContent = '';
       dom.ndNext.textContent = '---';
-      if (dom.hudDmeValue) dom.hudDmeValue.textContent = sim.dme.toFixed(1);
+      if (dom.hudDmeValue && (LEGACY_START || sim.radio)) dom.hudDmeValue.textContent = hidden ? '---' : sim.dme.toFixed(1);
       return;
     }
 
@@ -2417,7 +2465,7 @@
     };
     // Display the same geometry that LNAV follows. Retain the full
     // racetrack after entry, dropping completed legs of the missed.
-    dom.ndMissed.style.display = sim.phase === 'air' && !inboundLabel() ? '' : 'none';
+    dom.ndMissed.style.display = sim.phase === 'air' && !inboundLabel() && !hidden ? '' : 'none';
     if (!appMode && sim.phase === 'air') {
       const first = sim.missed ? Math.min(sim.missedNav.leg - 1, MISSED.loop) : 0;
       const tracking = sim.missed && state.mcp.modes.rollMode === 'LNAV';
@@ -2441,7 +2489,7 @@
     const activeIdx = next ? ROUTE_POINTS.findIndex((wp) => wp.id === activeId) : -1;
     if (next && !sim.missed) {
       // Show the actual final leg so lateral drift is visible on the map.
-      if (ACTIVE.isRnp && next.wp.runway) {
+      if (displayRnp && next.wp.runway) {
         const start = project(ROUTE_POINTS[sim.activeWp - 1].pos);
         routePts.push(`${start.x.toFixed(1)},${start.y.toFixed(1)}`);
       } else routePts.push(`${ND_CX},${ND_CY}`);
@@ -2489,7 +2537,7 @@
       dom.ndWptDme.textContent = '---';
       dom.ndNext.textContent = '---';
     }
-    if (dom.hudDmeValue) dom.hudDmeValue.textContent = sim.dme.toFixed(1);
+    if (dom.hudDmeValue && (LEGACY_START || sim.radio)) dom.hudDmeValue.textContent = hidden ? '---' : sim.dme.toFixed(1);
   }
 
   function thrustReference() {
@@ -3259,6 +3307,10 @@
 
   function handleTouchdown(trk) {
     if (sim.phase !== 'air') return;
+    if (sim.radio && !sim.decision) {
+      sim.decision = sampleDecision();
+      gradeDecision(sim.landCall ? 'LAND' : 'Continue');
+    }
     sound.stopRadioCallouts();
     const md = state.mcp.modes;
     const surface = RUNWAY.surfaceElevFt(trk.alongNm);
@@ -3312,6 +3364,7 @@
       clearModesAfterTouchdown();
       sound.warn();
       toast(`<b>Unsafe touchdown</b> — ${reason}. ${Math.round(Math.abs(tdVs))} fpm at touchdown.`, 'warn', 5200);
+      renderAll();
       return;
     }
     sim.phase = 'rollout';
@@ -3341,6 +3394,7 @@
     } else {
       toast(`<b>Touchdown</b> — ${Math.round(remainingFt)} ft runway remaining.`, 'ok', 3000);
     }
+    renderAll();
   }
 
   function rolloutDecelFps2() {
@@ -3424,7 +3478,7 @@
       sim.touchdown.success = false;
       sim.touchdown.reason = 'RUNWAY OVERRUN';
       sound.warn();
-      toast(`<b>Runway overrun</b> — ${Math.round(-sim.touchdown.remainingFt)} ft past stop end. Restart final or Reset.`, 'warn', 5000);
+      toast(`<b>Runway overrun</b> — ${Math.round(-sim.touchdown.remainingFt)} ft past stop end. ${sim.radio ? 'Restart arrival' : 'Restart final'} or Reset.`, 'warn', 5000);
     } else if (Math.abs(sim.runwayCrossNm) > RUNWAY.halfWidthNm + 0.0005 && sim.groundSpeed > 0.4) {
       sim.phase = 'unsafe';
       sim.touchdown.success = false;
@@ -3842,7 +3896,7 @@
     dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((dialed - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
 
     const n = state.nav;
-    const isRnp = !!(ACTIVE && ACTIVE.isRnp);
+    const isRnp = !!(ACTIVE && ACTIVE.isRnp) && !approachHidden();
     if (dom.navPanelMode) dom.navPanelMode.textContent = isRnp ? 'GNSS' : 'ILS';
     if (dom.navPanel) dom.navPanel.classList.toggle('rnp', isRnp);
     if (dom.navRnpStatus) dom.navRnpStatus.hidden = !isRnp;
@@ -3998,7 +4052,7 @@
 
   function setNdMode(mode) {
     if (mode !== 'MAP' && mode !== 'APP') return;
-    if (mode === 'APP' && ACTIVE && ACTIVE.isRnp) { sound.invalid(); toast('<b>APP</b> — RNP uses the MAP display; no ILS APP format.', 'warn', 2600); return; }
+    if (mode === 'APP' && ACTIVE && ACTIVE.isRnp && !approachHidden()) { sound.invalid(); toast('<b>APP</b> — RNP uses the MAP display; no ILS APP format.', 'warn', 2600); return; }
     if (state.efis.ndMode === mode) return;
     state.efis.ndMode = mode;
     sound.click();
@@ -4094,10 +4148,33 @@
     }
   }
 
-  function approachAllDone() { return APPROACH_IDS.every((id) => guided.done[id]); }
+  function approachAllDone() { return currentApproachIds().every((id) => guided.done[id]); }
   function landingAllVerified() { return LANDING_IDS.every((id) => guided.verified[id]); }
-  function approachNextId() { return APPROACH_IDS.find((id) => !guided.done[id]) || null; }
+  function approachNextId() { return currentApproachIds().find((id) => !guided.done[id]) || null; }
   function landingNextId() { return LANDING_IDS.find((id) => !guided.verified[id]) || null; }
+
+  function checklistUnavailableReason() {
+    if (sim.missed) return 'Checklist unavailable during a missed approach.';
+    if (sim.onGround || sim.phase !== 'air') return 'Checklist unavailable on the ground.';
+    if (sim.radio && (!sim.radio.executed || !sim.radio.approachCleared)) return 'Activate the cleared approach first.';
+    return '';
+  }
+  function checklistActionsAllowed() { return !checklistUnavailableReason(); }
+  function checklistFixText(id) {
+    if (id === 'baro') return `set both altimeters to QNH ${targetQnh()}`;
+    if (id === 'nav') {
+      return ACTIVE && ACTIVE.isRnp
+        ? `complete RNP verification and set BARO MINS ${ACTIVE.decisionAltFt} ft`
+        : `tune ${activeFreq()} and set CRS ${pad(activeCrs(), 3)}`;
+    }
+    if (id === 'autobrake') return `select autobrake ${ACTIVE && ACTIVE.plan ? ACTIVE.plan.autobrake : '3'}`;
+    if (id === 'lights') return 'switch both landing lights ON';
+    if (id === 'transponder') return 'select transponder TA/RA';
+    if (id === 'flaps' && ACTIVE && ACTIVE.procedural && ACTIVE.plan) {
+      return `set flaps ${ACTIVE.plan.flaps} and wait for flap travel to finish`;
+    }
+    return FIX_TEXT[id] || 'check the indication';
+  }
 
   function resetTimer() {
     guided.elapsedMs = 0;
@@ -4134,12 +4211,13 @@
 
   function scheduleFinish() {
     if (guided.mode !== 'guided' || guided.phase !== 'landing') return;
-    if (paused || guided.finished || !landingAllVerified()) { cancelFinish(); return; }
+    if (paused || guided.finished || !landingAllVerified() || (ACTIVE.procedural && !checklistActionsAllowed())) { cancelFinish(); return; }
     if (guided.finishTimer) return;
     const token = ++guided.finishToken;
     guided.finishTimer = setTimeout(() => {
       guided.finishTimer = null;
       if (token !== guided.finishToken || paused) return;
+      if (ACTIVE.procedural && !checklistActionsAllowed()) { cancelFinish(); return; }
       if (guided.mode !== 'guided' || guided.phase !== 'landing' || !landingAllVerified() || guided.finished) return;
       completeGuided();
     }, 900);
@@ -4175,29 +4253,40 @@
     if (guided.mode !== 'guided') { fc.hidden = true; fc.innerHTML = ''; return; }
     fc.hidden = false;
     fc.className = 'focus-card';
+    const unavailable = checklistUnavailableReason();
+    const unavailableText = unavailable
+      ? `<p class="focus-text focus-unavailable"><b>${unavailable}</b></p>`
+      : '';
 
     if (guided.phase === 'approach') {
+      const ids = currentApproachIds();
+      const total = ids.length;
       if (approachAllDone()) {
         fc.classList.add('done');
-        fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">9 / 9</span> APPROACH COMPLETE</div>
+        fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">${total} / ${total}</span> APPROACH COMPLETE</div>
           <h3 class="focus-title">Configured for the approach</h3>
-          <p class="focus-text">All nine approach items are complete. Continuing to the landing checklist.</p>`;
+          <p class="focus-text">All ${total} approach checks are complete. Continuing to the landing checklist.</p>`;
         return;
       }
       const id = guided.focusId;
       const item = APPROACH_MAP[id];
       if (!item) return;
       const done = !!guided.done[id];
-      const idx = APPROACH_IDS.indexOf(id);
+      const idx = ids.indexOf(id);
       const key = hintKey('approach', id);
       const open = guided.hintOpen.has(key);
       if (done) fc.classList.add('done');
-      fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">${idx + 1} / 9</span> ${done ? 'APPROACH · ITEM COMPLETE' : 'NEXT ITEM · APPROACH'}</div>
+      const review = id === 'nav' && ACTIVE.isRnp && !state.nav.verified;
+      const confirm = ACTIVE.procedural && !done
+        ? `<button type="button" class="btn primary" data-action="confirm"${unavailable ? ' disabled' : ''}>${review ? 'Review RNP' : 'Confirm ' + item.expect}</button>`
+        : '';
+      fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">${idx + 1} / ${total}</span> ${done ? 'APPROACH · ITEM COMPLETE' : 'NEXT ITEM · APPROACH'}</div>
         <h3 class="focus-title">${item.title}</h3>
         <div class="focus-expect"><i></i>${item.focusExpect}</div>
         <p class="focus-text">${item.instruction}</p>
+        ${unavailableText}
         <div class="focus-actions">
-          ${ACTIVE.procedural && !done ? `<button type="button" class="btn primary" data-action="confirm">Confirm ${item.expect}</button>` : ''}
+          ${confirm}
           <button class="btn-hint" type="button" data-action="hint" aria-expanded="${open}">${HINT_ICON}${open ? 'Hide hint' : 'Show hint'}</button>
         </div>
         <div class="focus-hint${open ? ' show' : ''}"><b>Hint:</b> ${item.hint}</div>`;
@@ -4208,17 +4297,23 @@
     if (landingAllVerified()) {
       fc.classList.add('done');
       if (guided.finished) {
-        fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">4 / 4</span> FLOW COMPLETE</div>
-          <h3 class="focus-title">Approach and landing complete</h3>
-          <p class="focus-text">Configuration verified: flaps set, autobrake ${ACTIVE.plan?.autobrake || '3'}, speed brake armed and three green. Practice again, or keep exploring in free play.</p>
-          <div class="focus-actions">
-            <button class="btn primary" type="button" data-action="reset">Practice again</button>
-            <button class="btn ghost" type="button" data-action="free">Free play</button>
-          </div>`;
+        if (ACTIVE.procedural) {
+          fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">4 / 4</span> CHECKLIST COMPLETE</div>
+            <h3 class="focus-title">Checklist complete</h3>
+            <p class="focus-text">Monitor the approach, landing clearance and minimums.</p>`;
+        } else {
+          fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">4 / 4</span> FLOW COMPLETE</div>
+            <h3 class="focus-title">Approach and landing complete</h3>
+            <p class="focus-text">Configuration verified: flaps set, autobrake ${ACTIVE.plan?.autobrake || '3'}, speed brake armed and three green. Practice again, or keep exploring in free play.</p>
+            <div class="focus-actions">
+              <button class="btn primary" type="button" data-action="reset">Practice again</button>
+              <button class="btn ghost" type="button" data-action="free">Free play</button>
+            </div>`;
+        }
       } else {
         fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">4 / 4</span> VERIFIED · LANDING</div>
           <h3 class="focus-title">Landing checklist verified</h3>
-          <p class="focus-text">All four critical items are confirmed. Completing the flow…</p>`;
+          <p class="focus-text">${ACTIVE.procedural ? 'All four landing checks are confirmed. Finishing the checklist…' : 'All four critical items are confirmed. Completing the flow…'}</p>`;
       }
       return;
     }
@@ -4230,14 +4325,19 @@
     const idx = LANDING_IDS.indexOf(id);
     const key = hintKey('landing', id);
     const open = guided.hintOpen.has(key);
+    const confirm = ACTIVE.procedural && !done
+      ? `<button type="button" class="btn primary" data-action="confirm"${unavailable ? ' disabled' : ''}>Confirm ${item.expect.replace(/^Verify\s+/i, '')}</button>`
+      : '';
     fc.classList.add(done ? 'done' : 'landing');
     fc.innerHTML = `<div class="focus-eyebrow"><span class="focus-step-num">${idx + 1} / 4</span> ${done ? 'VERIFIED' : 'VERIFY'} · LANDING</div>
       <h3 class="focus-title">${item.title}</h3>
       <div class="focus-expect"><i></i>${item.focusExpect}</div>
       <p class="focus-text">${item.instruction}</p>
+      ${unavailableText}
       <div class="focus-actions">
+        ${confirm}
         <button class="btn-hint" type="button" data-action="hint" aria-expanded="${open}">${HINT_ICON}${open ? 'Hide hint' : 'Show hint'}</button>
-        <span class="verify-chip">${CHECK_ICON} ${ACTIVE.procedural ? 'Confirm checklist row' : 'Click correct control'}</span>
+        ${ACTIVE.procedural ? '' : `<span class="verify-chip">${CHECK_ICON} Click correct control</span>`}
       </div>
       <div class="focus-hint${open ? ' show' : ''}"><b>Hint:</b> ${item.hint}</div>`;
   }
@@ -4251,8 +4351,9 @@
     }
     list.hidden = false;
     const landing = guided.phase === 'landing';
-    const ids = landing ? LANDING_IDS : APPROACH_IDS;
+    const ids = landing ? LANDING_IDS : currentApproachIds();
     const map = landing ? LANDING_MAP : APPROACH_MAP;
+    const unavailable = checklistUnavailableReason();
     list.innerHTML = ids.map((id) => {
       const item = map[id];
       const done = landing ? !!guided.verified[id] : !!guided.done[id];
@@ -4261,8 +4362,10 @@
       if (landing) cls.push('verify');
       if (done) cls.push('done');
       if (active) cls.push('active');
-      const stateStr = landing && done ? 'VERIFIED' : stateText(id);
-      return `<li><button class="${cls.join(' ')}" type="button" data-item="${id}" aria-current="${active ? 'step' : 'false'}">
+      const stateStr = done
+        ? (landing ? 'VERIFIED' : (ACTIVE.procedural ? 'CONFIRMED' : stateText(id)))
+        : stateText(id);
+      return `<li><button class="${cls.join(' ')}" type="button" data-item="${id}" aria-current="${active ? 'step' : 'false'}"${unavailable ? ' disabled' : ''}>
         <span class="check-box">${CHECK_ICON}</span>
         <span class="check-main"><span class="check-label">${item.label}</span><span class="check-expect">${item.expect}</span></span>
         <span class="check-state">${stateStr}</span>
@@ -4282,9 +4385,9 @@
     const tiles = [
       { name: 'BARO', val: `${s.baro.captStd ? 'STD' : s.baro.capt}`, ok: CHECKS.baro(s) },
       { name: 'NAV', val: ACTIVE.isRnp ? `GNSS RNP ${Number(ACTIVE.rnpNm != null ? ACTIVE.rnpNm : 0.3).toFixed(1)}` : `${s.nav.active}·${pad(s.nav.crs, 3)}°`, ok: CHECKS.nav(s) },
-      { name: 'AUTOBRAKE', val: s.brakeDisarmed ? 'DISARM' : s.autobrake, ok: s.autobrake !== 'OFF' && !s.brakeDisarmed },
+      { name: 'AUTOBRAKE', val: s.brakeDisarmed ? 'DISARM' : s.autobrake, ok: ACTIVE.plan ? CHECKS.autobrake(s) : s.autobrake !== 'OFF' && !s.brakeDisarmed },
       { name: 'GEAR', val: gearVal, ok: gearVal === '3 GREEN' },
-      { name: 'FLAPS', val: flapSettled(s) ? flapsLabel(s.flaps) : `${flapsLabel(flapDisplayValue(s))}·TRANSIT`, ok: (s.flaps === 30 || s.flaps === 40) && flapSettled(s) },
+      { name: 'FLAPS', val: flapSettled(s) ? flapsLabel(s.flaps) : `${flapsLabel(flapDisplayValue(s))}·TRANSIT`, ok: CHECKS.flaps(s) },
       { name: 'SPD BRAKE', val: sbVal, ok: sbVal === 'ARMED' || sbVal === 'UP' },
       { name: 'START', val: `${s.start.eng1}/${s.start.eng2}`, ok: CHECKS.start(s) },
       { name: 'LIGHTS', val: `L ${s.lights.left ? 'ON' : 'OFF'} R ${s.lights.right ? 'ON' : 'OFF'}`, ok: CHECKS.lights(s) },
@@ -4293,10 +4396,11 @@
     const sig = tiles.map((t) => t.name + ':' + t.val + ':' + t.ok).join('|') + '|' + s.gear.transit + '|' + sbVal;
     if (card.dataset.sig === sig && card.innerHTML) return;
     card.dataset.sig = sig;
-    card.innerHTML = `<h3>Cockpit sandbox</h3>
+    const config = `<h4>LIVE AIRCRAFT CONFIG</h4>
+      <div class="config-grid">${tiles.map((t) => `<div class="config-tile"><span>${t.name}</span><b class="${t.ok ? 'ok' : 'warn'}">${t.val}</b></div>`).join('')}</div>`;
+    card.innerHTML = sim.radio ? config : `<h3>Cockpit sandbox</h3>
       <p>Every lever, switch, knob and button is live. No scoring, no prompts — experiment and watch the instruments respond.</p>
-      <h4>LIVE AIRCRAFT CONFIG</h4>
-      <div class="config-grid">${tiles.map((t) => `<div class="config-tile"><span>${t.name}</span><b class="${t.ok ? 'ok' : 'warn'}">${t.val}</b></div>`).join('')}</div>
+      ${config}
       <h4>TRY THIS</h4>
       <ul class="free-try">
         <li><b>Retract the speed brake</b> during autobrake rollout and watch the amber AUTO BRAKE DISARM lamp illuminate.</li>
@@ -4316,10 +4420,121 @@
     return 'RNP LNAV: VNAV does not descend past FAF. Set MCP speed and chart altitude, then push V/S to descend to MDA.';
   }
 
+  // The FMC route, ATC clearance and checklist are separate parts of the flight.
+  // Give the pilot a next action until the cleared approach is active.
+  function arrivalBrief(r) {
+    if (r.routeEnd) return ['End of route', (r.bypass ? 'You reached EHOJI without an active approach.' : 'The STAR was not active at the entry fix.') + ' LNAV guidance has ended. Restart to fly the arrival again.'];
+    if (r.bypass) return ['Continue to EHOJI', 'Maintain FL070. The approach is no longer available. This exercise ends at EHOJI.'];
+    if (r.pending) return ['Radio call', r.callText];
+    if (r.stage === 'inbound') return ['Monitor Amsterdam Control', 'Maintain FL120 and 250 kt. Check Information Alpha in ATC / CDU while you wait for the STAR clearance.'];
+    if (!r.starActive) return [`Load ${r.starName}`, `Set FL100 on the MCP. On DEP ARR, select EHEH ARR (2R) and ${r.star}. Check LEGS and press EXEC before ${ROUTE_POINTS[1].name}.`];
+    if (!r.expected) return ['Fly the STAR', 'Descend to FL100. Check MCP altitude, select a descent mode and verify the FMA. Monitor the active leg and the radio.'];
+    if (!r.approachCleared) return ['Prepare the approach', `Descend to FL070. Expect ${ACTIVE.transitionName} for ${ACTIVE.title}. Review the plate and load the approach and transition on DEP ARR. Leave the modification pending until cleared.`];
+    return ['Activate the approach', `Check ${ACTIVE.transitionName} for ${ACTIVE.title} on LEGS. Press EXEC while more than 1.5 NM from ${ACTIVE.arrivalConfig.entryFix}. Follow the published altitude constraints.`];
+  }
+
+  function renderArrivalBrief(r, free) {
+    const [title, detail] = arrivalBrief(r);
+    dom.sideEyebrow.textContent = 'RYANAIR 4821 · EHEH';
+    dom.sideTitle.textContent = r.expected && !r.bypass ? 'Approach briefing' : 'Arrival';
+    dom.sideSub.textContent = r.station;
+    dom.phaseSteps.hidden = dom.sideNote.hidden = dom.checklistList.hidden = dom.freeCard.hidden = true;
+    dom.progressCount.parentElement.hidden = dom.progressFill.parentElement.hidden = true;
+    dom.briefChips.textContent = inboundLabel();
+    const card = dom.focusCard;
+    card.hidden = false;
+    card.className = 'focus-card';
+    card.innerHTML = `<h3 class="focus-title"></h3><p class="focus-text"></p>
+      ${r.routeEnd ? '<button class="btn primary" type="button" data-action="reset">Restart arrival</button>'
+        : '<button class="btn primary" type="button" data-action="radio">ATC / CDU</button>'}`;
+    const monitor = free && !r.routeEnd && !r.bypass && !r.pending;
+    card.querySelector('h3').textContent = monitor ? 'Radio watch' : title;
+    card.querySelector('p').textContent = monitor ? r.log.at(-1)?.text || 'Monitoring Amsterdam Control.' : detail;
+  }
+
+  function missedGuidanceText() {
+    const nav = sim.missedNav;
+    if (!ACTIVE.procedural) {
+      return sim.vs > 0 && state.gear.handle === 'down' ? 'Climbing · gear UP' :
+        sim.faultAt != null ? 'UNABLE RNP · fly heading' :
+        !CHECKS.baro(state) ? 'Check QNH' : nav.leg === 1 ? MISSED.name + ' 2000' : 'EHOJI 3000';
+    }
+    if (state.flaps > 15) return 'Flaps 15';
+    if (state.gear.handle !== 'up' && sim.vs > 0) return 'Positive climb · gear UP';
+    if (!CHECKS.baro(state)) return 'Check QNH';
+    if (sim.faultAt != null) return 'UNABLE RNP · fly heading';
+    if (state.mcp.modes.rollMode !== 'LNAV') return 'Select LNAV';
+    const wantAlt = nav.leg === 1 ? 2000 : 3000;
+    if (state.mcp.alt !== wantAlt) return `Set MCP ${wantAlt}`;
+    if (indicatedAltFt() < wantAlt - 150 && state.mcp.modes.pitchMode === 'ALT HOLD') return 'Select a climb mode';
+    return MissedApproach.phase(MISSED, nav);
+  }
+
+  function groundStatus() {
+    const { radio: r, taxi, phase, touchdown } = sim;
+    const reason = touchdown?.reason;
+    const parked = phase === 'stopped' && taxi?.parked;
+    const status = (title, detail, caption = title) => ({ title, detail, caption });
+    if (parked) {
+      const done = r.stage === 'complete';
+      return status(`Parked · ${taxi.stand}`, done ? 'Welcome to Eindhoven.' : 'Acknowledge the final call from Ground.',
+        `Parked ${taxi.stand}`);
+    }
+    if (phase === 'taxi' && taxi) {
+      if (r.taxiCleared) return status(`Taxi to stand ${taxi.stand}`, `Follow ${ArrivalRadio.viaText(taxi)} to the stand.`);
+      const holding = ArrivalRadio.vacatedRunway(sim);
+      const instruction = r.stage === 'vacate' ? 'Read back the handoff to Ground.' :
+        r.pending ? 'Read back the taxi clearance from Ground.' : 'Await taxi clearance from Ground.';
+      return status(holding ? `Hold at ${taxi.exit}` : `Vacate via ${taxi.exit}`, instruction);
+    }
+    if (phase === 'rollout') return status('Rollout', !r.cleared ? 'Landing clearance not acknowledged. Review the decision below.' :
+      reason || 'Monitor deceleration and listen for the runway exit.');
+    return status(reason || (phase === 'overrun' ? 'Runway overrun' : 'Stopped on runway'), 'Review the landing and restart the arrival.');
+  }
+
+  function renderFlightStatus() {
+    const r = sim.radio;
+    const status = sim.missed ? { title: MissedApproach.phase(MISSED, sim.missedNav), detail: missedGuidanceText() } : groundStatus();
+    dom.sideEyebrow.textContent = sim.missed ? 'MISSED APPROACH' : r.stage === 'complete' ? 'FLIGHT COMPLETE' : 'AFTER LANDING';
+    dom.sideTitle.textContent = status.title;
+    dom.sideSub.textContent = status.detail === status.title ? 'Monitor the flight path and FMA.' : status.detail;
+    dom.briefChips.textContent = r.station;
+    dom.phaseSteps.hidden = dom.sideNote.hidden = dom.checklistList.hidden = dom.freeCard.hidden = true;
+    dom.progressCount.parentElement.hidden = dom.progressFill.parentElement.hidden = true;
+    dom.checklistList.replaceChildren();
+    dom.phaseSteps.replaceChildren();
+    dom.sideFoot.hidden = true;
+    dom.focusCard.hidden = !sim.missed && !r.pending;
+    dom.focusCard.className = 'focus-card';
+    dom.focusCard.replaceChildren();
+    if (!dom.focusCard.hidden) {
+      const text = document.createElement('p');
+      text.className = 'focus-text';
+      text.textContent = r.callText || ACTIVE.missed;
+      dom.focusCard.append(text);
+    }
+  }
+
   function renderSidebar() {
     const free = guided.mode === 'free';
     const landing = guided.mode === 'guided' && guided.phase === 'landing';
 
+    const briefing = sim.radio && !sim.missed && !sim.touchdown && (!sim.radio.executed || !sim.radio.approachCleared);
+    const label = !sim.radio ? 'Checklist' : sim.missed ? 'Missed' : sim.touchdown ? 'Ground' :
+      briefing ? 'Arrival' : free ? 'Config' : 'Checklist';
+    dom.drawerLabel.textContent = label;
+    dom.drawerToggle.setAttribute('aria-label', `Show ${label.toLowerCase()} panel`);
+    dom.drawerClose.setAttribute('aria-label', `Hide ${label.toLowerCase()} panel`);
+    dom.sidePanel.setAttribute('aria-label', `${label} panel`);
+    if (sim.radio && (sim.touchdown || sim.missed)) {
+      renderFlightStatus();
+      return;
+    }
+    if (briefing) {
+      renderArrivalBrief(sim.radio, free);
+      renderSideFoot();
+      return;
+    }
     dom.phaseSteps.hidden = free;
     dom.progressCount.parentElement.hidden = sim.missed;
     dom.progressFill.parentElement.hidden = sim.missed;
@@ -4335,14 +4550,16 @@
       dom.progressFill.style.width = `${(okCount / 9) * 100}%`;
       dom.briefChips.innerHTML = `<span>${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft · PRACTICE</span><span>QNH ${targetQnh()}</span><span>VREF 146 kt</span>`;
     } else if (!landing) {
-      const doneCount = APPROACH_IDS.filter((id) => guided.done[id]).length;
+      const ids = currentApproachIds();
+      const total = ids.length;
+      const doneCount = ids.filter((id) => guided.done[id]).length;
       dom.phaseSteps.innerHTML = `<div class="step active"><b>1</b>Approach</div><div class="step"><b>2</b>Landing</div>`;
       dom.sideEyebrow.textContent = 'PHASE 1 OF 2';
       dom.sideTitle.textContent = 'Approach checklist';
       dom.sideSub.textContent = (ACTIVE.random && !ACTIVE.baroStd) ? `QNH ${targetQnh()} hPa is already set for this random ${ACTIVE.transitionName} start. Verify the approach checklist; PM sets or confirms each item.` : (ACTIVE.legacyQnhSwitch ? `At ${ACTIVE.legacyQnhSwitch}, the QNH-switch fix, PF calls for the approach checklist. PM reads each item and sets or verifies the control.` : `This transition (${ACTIVE.transitionName}) has no QNH-switch fix: set QNH before starting, then run the approach checklist.`);
-      dom.progressCount.textContent = `${doneCount} / 9`;
+      dom.progressCount.textContent = `${doneCount} / ${total}`;
       dom.progressLabel.textContent = 'complete';
-      dom.progressFill.style.width = `${(doneCount / 9) * 100}%`;
+      dom.progressFill.style.width = `${(doneCount / total) * 100}%`;
       dom.briefChips.innerHTML = `<span>EHEH · ${ACTIVE.transitionName}</span><span>${ACTIVE.isRnp ? 'GNSS' : activeFreq() + ' · ' + activeIdent()}</span><span>QNH ${targetQnh()}</span><span>${ACTIVE.title} · VREF 146 kt</span>`;
     } else {
       const verCount = LANDING_IDS.filter((id) => guided.verified[id]).length;
@@ -4360,9 +4577,8 @@
       const {weightKg,flaps,vref,autobrake} = ACTIVE.plan;
       dom.briefChips.lastElementChild.textContent = `${(weightKg / 1000).toFixed(1)} t · F${flaps} · VREF ${vref} · TGT ${targetSpeedFor(flaps)} kt · AB ${autobrake}`;
     }
-    if (ACTIVE.procedural && !free) dom.sideSub.textContent = landing
-      ? 'Verify each item in sequence using its checklist row.'
-      : 'Check each indication, then confirm the response in sequence. The F/O altimeter follows the Captain.';
+    if (ACTIVE.procedural && !free) dom.sideSub.textContent = checklistUnavailableReason() ||
+      (guided.finished ? 'All approach and landing checks verified.' : 'Confirm each item in order using its row or confirmation button.');
     const flightShown = !!(sim.shortFinalMode || sim.touchdown || sim.phase !== 'air');
     dom.freeCard.hidden = !free || flightShown;
     dom.sideNote.hidden = free;
@@ -4372,21 +4588,11 @@
     renderFocusCard();
     renderChecklist();
     renderSideFoot();
-    if (sim.radio && !sim.radio.expected && !sim.missed && !free) {
-      const r = sim.radio;
-      dom.sideEyebrow.textContent = 'RYANAIR 4821 · EHEH';
-      dom.sideTitle.textContent = 'Arrival';
-      dom.sideSub.textContent = r.station;
-      dom.phaseSteps.hidden = dom.sideNote.hidden = dom.checklistList.hidden = true;
-      dom.progressCount.parentElement.hidden = dom.progressFill.parentElement.hidden = true;
-      dom.briefChips.textContent = inboundLabel() || 'En route';
-      dom.focusCard.innerHTML = `<h3 class="focus-title">${r.pending ? 'Radio call' : 'Monitoring'}</h3>
-        <p class="focus-text">${r.log.at(-1)?.text || 'Maintain FL120. Monitor Amsterdam Control for your arrival clearance.'}</p>
-        <button class="btn primary" type="button" data-action="radio">ATC / CDU</button>`;
-    }
+    if (sim.radio && free && !sim.missed && !sim.touchdown) dom.sideSub.textContent = 'Fly the cleared approach. ATC remains active. Return to Guided for checklists.';
   }
 
   function renderSideFoot() {
+    dom.sideFoot.hidden = !!sim.radio && guided.mode === 'guided';
     if (guided.mode === 'free') {
       dom.sideFoot.innerHTML = `<button class="foot-btn" type="button" data-action="guided">Back to guided</button>`;
     } else {
@@ -4432,9 +4638,14 @@
     const remainingFt = (RUNWAY.ldaNm - trk.alongNm) * Runway.FT_PER_NM;
     const taxi = sim.taxi;
     const parked = !!(taxi && taxi.parked && sim.phase === 'stopped');
+    const radioHold = !!(sim.radio && sim.phase === 'taxi' && taxi && !sim.radio.taxiCleared);
+    const heldAtExit = radioHold && ArrivalRadio.vacatedRunway(sim);
     let title = sim.missed ? MissedApproach.phase(MISSED, sim.missedNav) : 'SHORT FINAL';
     if (sim.phase === 'rollout') title = sim.touchdown && sim.touchdown.success ? 'ROLLOUT' : 'ROLLOUT · NOT SUCCESSFUL';
-    else if (sim.phase === 'taxi' && taxi) title = sim.touchdown && sim.touchdown.reason ? 'ROLLOUT · NOT SUCCESSFUL' : `TAXI TO ${taxi.stand}`;
+    else if (sim.phase === 'taxi' && taxi) {
+      if (radioHold) title = heldAtExit ? `HOLD · ${taxi.exit}` : `VACATE · ${taxi.exit}`;
+      else title = sim.touchdown && sim.touchdown.reason ? 'ROLLOUT · NOT SUCCESSFUL' : `TAXI TO ${taxi.stand}`;
+    }
     else if (sim.phase === 'stopped') {
       if (parked) title = sim.touchdown && sim.touchdown.reason ? 'LANDED · NOT SUCCESSFUL' : `PARKED · ${taxi.stand}`;
       else title = sim.touchdown && sim.touchdown.success ? 'STOPPED ON RUNWAY' : 'LANDED · NOT SUCCESSFUL';
@@ -4448,7 +4659,8 @@
       else if (md.atMode === 'RETARD') mode += ' · RETARD';
       else if (md.flareArmed) mode += ' · FLARE ARM';
     } else if (sim.phase === 'taxi' && taxi) {
-      mode = `TAXI ${Math.round(Number(taxi.speedKt) || EHEHTaxi.TAXI_SPEED_KT)} KT · VIA ${taxi.runwayId === '21' ? taxi.exit + ' + R2/L2' : taxi.exit}`;
+      if (radioHold) mode = heldAtExit ? 'HOLD · AWAITING GROUND TAXI' : `VACATE · ${taxi.exit}`;
+      else mode = `TAXI ${Math.round(Number(taxi.speedKt) || EHEHTaxi.TAXI_SPEED_KT)} KT · VIA ${sim.radio ? ArrivalRadio.viaText(taxi) : (taxi.runwayId === '21' ? taxi.exit + ' + R2/L2' : taxi.exit)}`;
     } else if (parked && taxi) {
       mode = `PARKED · ${taxi.stand}`;
     } else if (sim.phase !== 'unsafe') {
@@ -4474,7 +4686,8 @@
       const next = activeNextWaypoint();
       dom.fpRemaining.textContent = `${next.wp.name} ${next.dist.toFixed(1)} NM`;
     } else if (sim.phase === 'air') dom.fpRemaining.textContent = `RWY ${Math.max(0, -trk.alongNm).toFixed(1)} NM`;
-    else if (sim.phase === 'taxi' && taxi) dom.fpRemaining.textContent = `${taxi.stand} · ${(Math.max(0, (Number(taxi.lengthM) || 0) - (Number(taxi.distanceM) || 0)) / 1852).toFixed(1)} NM`;
+    else if (radioHold) dom.fpRemaining.textContent = heldAtExit ? `HOLD ${taxi.exit}` : `EXIT ${taxi.exit}`;
+    else if (sim.phase === 'taxi' && taxi) dom.fpRemaining.textContent = `${taxi.stand} · ${(Math.max(0, taxi.lengthM - taxi.distanceM) / 1852).toFixed(1)} NM`;
     else if (parked && taxi) dom.fpRemaining.textContent = `${taxi.stand} · PARKED`;
     else if (remainingFt >= 0) dom.fpRemaining.textContent = `RWY ${Math.round(remainingFt).toLocaleString('en-US')} FT`;
     else dom.fpRemaining.textContent = `OVER ${Math.round(-remainingFt).toLocaleString('en-US')} FT`;
@@ -4486,7 +4699,7 @@
       const over = td.remainingFt < 0;
       let reason = td.reason;
       if (!reason) {
-        if (sim.phase === 'taxi' && taxi) reason = `TAXI TO ${taxi.stand}`;
+        if (sim.phase === 'taxi' && taxi) reason = radioHold ? (heldAtExit ? `HOLD ${taxi.exit}` : `VACATE ${taxi.exit}`) : `TAXI TO ${taxi.stand}`;
         else if (parked && taxi) reason = `PARKED ${taxi.stand}`;
         else reason = td.success ? (td.stopped ? 'STOPPED' : 'ROLLING') : (td.stopped ? 'NOT SUCCESSFUL' : 'ROLLOUT');
       }
@@ -4508,6 +4721,7 @@
       dom.fpStats.innerHTML = '';
     }
     dom.landingRestart.hidden = !td && !sim.missed;
+    dom.landingRestart.textContent = sim.radio ? 'Restart arrival' : 'Restart final';
   }
 
   function drawOutside() {
@@ -4537,7 +4751,7 @@
         text = it ? `Approach checklist — ${it.title}` : 'Approach checklist';
       }
     } else if (guided.finished) {
-      text = 'Landing checklist complete — three green, stable and ready';
+      text = 'Landing checklist complete';
     } else if (landingAllVerified()) {
       text = 'Landing checklist verified — completing flow';
     } else {
@@ -4550,34 +4764,24 @@
     dom.landBtn.disabled = !available || !!sim.landCall;
     dom.landBtn.classList.toggle('selected', !!sim.landCall && !sim.missed);
     if (sim.touchdown) {
-      const taxi = sim.taxi;
-      let result;
-      if (sim.touchdown.reason) result = sim.touchdown.reason;
-      else if (sim.phase === 'taxi' && taxi) result = `Taxi to ${taxi.stand}`;
-      else if (sim.phase === 'stopped' && taxi && taxi.parked) result = `Parked ${taxi.stand}`;
-      else result = sim.phase === 'stopped' ? 'Stopped' : 'Rollout';
-      const taxiCaption = !sim.touchdown.reason && (sim.phase === 'taxi' || (sim.phase === 'stopped' && taxi && taxi.parked));
-      text = taxiCaption ? result : (sim.decision ? `${result} · ${sim.decision.summary}` : result);
-    } else if (sim.missed) {
-      const nav = sim.missedNav;
-      if (ACTIVE.procedural) {
-        const md = state.mcp.modes;
-        const todo = [];
-        if (state.gear.handle !== 'up' && sim.vs > 0) todo.push('Gear UP');
-        if (state.flaps > 15) todo.push('Flaps 15');
-        if (!CHECKS.baro(state)) todo.push('Check QNH');
-        if (sim.faultAt != null) todo.push('UNABLE RNP · fly heading');
-        else if (md.rollMode !== 'LNAV') todo.push('Select LNAV');
-        const wantAlt = nav.leg === 1 ? 2000 : 3000;
-        if (state.mcp.alt !== wantAlt) todo.push(`Set MCP ${wantAlt}`);
-        else if (md.vsArmed || md.pitchArmed === 'V/S') todo.push(md.vsArmed ? 'V/S to climb' : 'Select V/S');
-        text = `${sim.decision.summary} · ${todo.length ? todo[0] : MissedApproach.phase(MISSED, nav)}`;
+      if (sim.radio) {
+        const status = groundStatus();
+        const taxi = sim.taxi;
+        const parked = !!(taxi && taxi.parked && sim.phase === 'stopped');
+        text = status.caption;
+        if (sim.phase !== 'taxi' && !parked && sim.decision) text += ` · ${sim.decision.summary}`;
       } else {
-        const prompt = sim.vs > 0 && state.gear.handle === 'down' ? 'Climbing · gear UP' :
-          sim.faultAt != null ? 'UNABLE RNP · fly heading' :
-          !CHECKS.baro(state) ? 'Check QNH' : nav.leg === 1 ? MISSED.name + ' 2000' : 'EHOJI 3000';
-        text = `${sim.decision.summary} · ${prompt}`;
+        const taxi = sim.taxi;
+        let result;
+        if (sim.touchdown.reason) result = sim.touchdown.reason;
+        else if (sim.phase === 'taxi' && taxi) result = `Taxi to ${taxi.stand}`;
+        else if (sim.phase === 'stopped' && taxi && taxi.parked) result = `Parked ${taxi.stand}`;
+        else result = sim.phase === 'stopped' ? 'Stopped' : 'Rollout';
+        const taxiCaption = !sim.touchdown.reason && (sim.phase === 'taxi' || (sim.phase === 'stopped' && taxi && taxi.parked));
+        text = taxiCaption ? result : (sim.decision ? `${result} · ${sim.decision.summary}` : result);
       }
+    } else if (sim.missed) {
+      text = `${sim.decision.summary} · ${missedGuidanceText()}`;
     } else if (sim.decision) {
       text = sim.decision.summary;
       if (sim.decision.issues.length) text += ' · ' + sim.decision.issues[0];
@@ -4589,12 +4793,19 @@
     if (sim.radio && !sim.missed && !sim.touchdown) {
       const r = sim.radio;
       if (r.pending) text = `${r.station} · ${r.log.at(-1).text}`;
-      else if (r.routeEnd) text = 'End of route · STAR not loaded';
+      else if (r.routeEnd) text = r.bypass ? 'End of route · EHOJI' : 'End of route · STAR not loaded';
       else if (r.bypass) text = 'Continue STAR to EHOJI';
-      else if (!r.expected) text = `${r.station} · ${r.log.at(-1)?.text || 'Monitoring'}`;
-      else if (!r.executed) text = `Expect ${ACTIVE.transitionName} · ${ACTIVE.title} · check FMC route`;
+      else if (!r.expected) text = r.stage === 'star' && !r.starActive ? `FL100 · Load ${r.starName} in ATC / CDU` : `${r.station} · ${r.starActive ? 'FL100 · ' + r.starName : 'Monitoring'}`;
+      else if (!r.approachCleared) text = `FL070 · Expect ${ACTIVE.transitionName} · ${ACTIVE.title} · await clearance`;
+      else if (!r.executed) text = `Cleared ${ACTIVE.transitionName} · ${ACTIVE.title} · verify LEGS and EXEC`;
+      else if (available && !sim.landCall && !sim.decision && sim.faultAt == null) {
+        const minimum = `${ACTIVE.decisionLabel} ${ACTIVE.decisionAltFt} ft`;
+        text = r.cleared ? `Cleared to land · ${minimum} · LAND with visual reference or TO/GA`
+          : `Await landing clearance · ${minimum}`;
+      }
     }
     const caption = paused ? `Paused · ${text}` : text;
+    if (sim.radio && (sim.touchdown || sim.missed) && dom.captionText.textContent !== caption) renderFlightStatus();
     if (dom.captionText.textContent !== caption) dom.captionText.textContent = caption;
     syncManualControls();
   }
@@ -4602,7 +4813,8 @@
   function renderAll() {
     ArrivalRadio.update(ACTIVE, sim);
     updateMinsState();
-    dom.scenarioStart.textContent = sim.missed ? 'Missed approach' : sim.shortFinalMode ? 'Short final' : sim.radio ? sim.radio.station : `${ACTIVE.transitionName} · ${ACTIVE.legacy ? 'EH594' : (ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start')}`;
+    dom.scenarioStart.textContent = (!LEGACY_START && !sim.radio) ? 'Choose arrival and weather'
+      : sim.missed ? 'Missed approach' : sim.shortFinalMode ? 'Short final' : sim.radio ? sim.radio.station : `${ACTIVE.transitionName} · ${ACTIVE.legacy ? 'EH594' : (ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start')}`;
     renderApproachChrome();
     renderMCP();
     renderDisplays();
@@ -4619,12 +4831,13 @@
   function handleChange() {
     if (ACTIVE.isRnp && !rnpReady(state)) {
       state.nav.verified = false;
-      if (guided.mode === 'guided' && guided.phase === 'landing') {
+      if (!ACTIVE.procedural && guided.mode === 'guided' && guided.phase === 'landing') {
         cancelFinish();
         guided.phase = 'approach';
         closeModal();
         guided.finished = false;
         guided.verified = {};
+        guided.verifiedSig = {};
         guided.focusId = 'nav';
         startTimer();
       }
@@ -4633,27 +4846,49 @@
       renderAll();
       return;
     }
+    if (ACTIVE.procedural && !checklistActionsAllowed()) {
+      renderAll();
+      return;
+    }
 
     if (ACTIVE.procedural && guided.phase === 'landing' && !sim.onGround) {
-      const invalid = APPROACH_IDS.filter(id => !CHECKS[id](state));
+      const invalid = currentApproachIds().filter((id) => !CHECKS[id](state));
       if (invalid.length) {
         cancelFinish();
         closeModal();
         guided.finished = false;
         guided.phase = 'approach';
-        guided.focusId = invalid[0];
         guided.verified = {};
+        guided.verifiedSig = {};
+        invalid.forEach((id) => {
+          guided.done[id] = false;
+          toast(`<b>${APPROACH_MAP[id].title}</b> approach check reset — verify and confirm it again.`, 'warn');
+        });
+        guided.focusId = invalid[0];
         if (!paused) startTimer();
       }
     }
     if (guided.phase === 'approach') {
       const newly = [];
-      APPROACH_IDS.forEach((id) => {
+      const invalidated = [];
+      currentApproachIds().forEach((id) => {
         const ok = CHECKS[id](state);
-        if (!ACTIVE.procedural && ok && !guided.done[id]) { guided.done[id] = true; newly.push(id); }
-        else if (!ok && guided.done[id]) { guided.done[id] = false; }
+        if (!ACTIVE.procedural) {
+          if (ok && !guided.done[id]) { guided.done[id] = true; newly.push(id); }
+          else if (!ok && guided.done[id]) guided.done[id] = false;
+        } else if (!ok && guided.done[id]) {
+          guided.done[id] = false;
+          invalidated.push(id);
+        }
       });
-      if (newly.length && approachAllDone()) {
+      if (ACTIVE.procedural && invalidated.length) {
+        invalidated.forEach((id) => {
+          toast(`<b>${APPROACH_MAP[id].title}</b> check reset — indication changed; verify and confirm again.`, 'warn');
+        });
+        guided.focusId = invalidated[0];
+        guided.finished = false;
+      }
+      if (!ACTIVE.procedural && newly.length && approachAllDone()) {
         sound.chime();
         runLandingChecklist();
         return;
@@ -4665,7 +4900,8 @@
     } else if (guided.phase === 'landing') {
       const invalidated = [];
       LANDING_IDS.forEach((id) => {
-        if (guided.verified[id] && LANDING_SIG[id](state) !== guided.verifiedSig[id]) {
+        if (!guided.verified[id]) return;
+        if (LANDING_SIG[id](state) !== guided.verifiedSig[id] || !CHECKS[id](state)) {
           guided.verified[id] = false;
           delete guided.verifiedSig[id];
           invalidated.push(id);
@@ -4692,25 +4928,40 @@
   }
 
   function canVerifyIntercept(id) {
-    return !ACTIVE.procedural && guided.mode === 'guided' && guided.phase === 'landing' &&
+    return !ACTIVE.procedural && checklistActionsAllowed() && guided.mode === 'guided' && guided.phase === 'landing' &&
       LANDING_IDS.indexOf(id) !== -1 && !guided.verified[id] && CHECKS[id](state);
   }
 
   function confirmApproach(id) {
-    if (guided.phase !== 'approach' || guided.mode !== 'guided' || guided.done[id]) return;
-    if (id !== approachNextId() || !CHECKS[id](state)) {
-      guided.focusId = approachNextId();
+    if (!ACTIVE.procedural || guided.phase !== 'approach' || guided.mode !== 'guided' || guided.done[id]) return;
+    if (!checklistActionsAllowed()) return;
+    const ids = currentApproachIds();
+    const item = APPROACH_MAP[id];
+    if (!item || ids.indexOf(id) === -1) return;
+    const next = approachNextId();
+    if (id !== next) {
+      guided.focusId = next || guided.focusId;
       sound.invalid();
-    } else {
-      guided.done[id] = true;
-      if (approachAllDone()) {
-        sound.chime();
-        runLandingChecklist();
-        return;
-      }
-      guided.focusId = approachNextId() || id;
-      sound.click();
+      if (next) toast(`Next check: <b>${APPROACH_MAP[next].title}</b>.`, 'warn');
+      renderAll();
+      return;
     }
+    if (id === 'nav' && ACTIVE.isRnp && !state.nav.verified) { reviewRnp(); return; }
+    if (!CHECKS[id](state)) {
+      guided.focusId = id;
+      sound.invalid();
+      toast(`<b>${item.title}</b> is not ready — ${checklistFixText(id)}.`, 'warn');
+      renderAll();
+      return;
+    }
+    guided.done[id] = true;
+    if (approachAllDone()) {
+      sound.chime();
+      runLandingChecklist();
+      return;
+    }
+    guided.focusId = approachNextId() || id;
+    sound.click();
     renderAll();
   }
 
@@ -4718,27 +4969,33 @@
     if (guided.mode !== 'guided' || guided.phase !== 'landing') return false;
     const item = LANDING_MAP[id];
     if (!item) return false;
-    if (ACTIVE.procedural && id !== landingNextId()) {
-      sound.invalid();
-      return false;
-    }
+    if (!checklistActionsAllowed()) return false;
     if (guided.verified[id]) {
+      if (ACTIVE.procedural) return true;
       guided.focusId = id;
       sound.click();
       renderAll();
       return true;
     }
+    const next = landingNextId();
+    if (ACTIVE.procedural && id !== next) {
+      guided.focusId = next || guided.focusId;
+      sound.invalid();
+      if (next) toast(`Next check: <b>${LANDING_MAP[next].title}</b>.`, 'warn');
+      renderAll();
+      return false;
+    }
     if (!CHECKS[id](state)) {
       guided.focusId = id;
       sound.invalid();
-      toast(`<b>${item.title}</b> is not ready — ${FIX_TEXT[id]}.`, 'warn');
+      toast(`<b>${item.title}</b> is not ready — ${checklistFixText(id)}.`, 'warn');
       renderAll();
       return false;
     }
     guided.verified[id] = true;
     guided.verifiedSig[id] = LANDING_SIG[id](state);
-    const next = landingNextId();
-    if (next) guided.focusId = next;
+    const nextAfter = landingNextId();
+    if (nextAfter) guided.focusId = nextAfter;
     if (landingAllVerified()) scheduleFinish();
     renderAll();
     return true;
@@ -4746,6 +5003,7 @@
 
   function runLandingChecklist() {
     if (guided.mode !== 'guided' || guided.phase !== 'approach') return;
+    if (ACTIVE.procedural && !checklistActionsAllowed()) return;
     if (!approachAllDone()) return;
     cancelFinish();
     guided.phase = 'landing';
@@ -4754,7 +5012,6 @@
     guided.focusId = 'start';
     guided.finished = false;
     clearToasts();
-    setDrawer(false);
     sound.toggle();
     if (!ACTIVE.procedural) toast('<b>Landing checklist</b> — verify the four critical items. Click each correct control once.', 'info', 3800);
     renderAll();
@@ -4762,17 +5019,18 @@
 
   function completeGuided() {
     if (guided.finished) return;
+    if (ACTIVE.procedural && !checklistActionsAllowed()) { cancelFinish(); return; }
     guided.finished = true;
     guided.finishTimer = null;
     pauseTimer();
     sound.chime();
     dom.statTime.textContent = fmtTime(guided.elapsedMs);
-    dom.statItems.textContent = '13 / 13';
+    dom.statItems.textContent = ACTIVE.procedural ? '9 / 9' : '13 / 13';
     dom.statHints.textContent = String(guided.hintCount);
     dom.statConfig.textContent = `F${flapsLabel(state.flaps)} · AB${state.autobrake}`;
     dom.completeFlapText.textContent = `Flaps ${flapsLabel(state.flaps)}`;
     dom.completeTitle.textContent = 'Landing checklist complete';
-    setDrawer(false);
+    if (!ACTIVE.procedural) setDrawer(false);
     if (ACTIVE.procedural || onFinal()) { renderAll(); return; }
     dom.completeModal.hidden = false;
     renderAll();
@@ -4828,6 +5086,7 @@
     }
     renderPauseBtn();
     renderCaption();
+    if (ACTIVE && sim) ArrivalRadio.update(ACTIVE, sim);
     sound.click();
   }
 
@@ -4849,7 +5108,8 @@
     closeModal();
     cancelFinish();
     pauseTimer();
-    guided.freeSnapshot = { state: deepCopy(state), sim: deepCopy(sim), paused };
+    // Keep ATC, CDU and the aircraft on one timeline during a continuous arrival.
+    guided.freeSnapshot = sim.radio ? null : { state: deepCopy(state), sim: deepCopy(sim), paused };
     guided.mode = 'free';
     flightPanelOpen = false;
     clearToasts();
@@ -4878,7 +5138,8 @@
     syncModeButtons();
     renderSoundBtn();
     renderPauseBtn();
-    renderAll();
+    if (sim.radio) handleChange();
+    else renderAll();
     if (paused) {
       // Preserve the pause state that belonged to the original guided sim state.
     } else if (guided.finished) {
@@ -5096,14 +5357,15 @@
     resizeCockpit();
   }
 
-  function resetRun(silent = false) {
+  function resetRun(silent = false, options = {}) {
+    const wasPaused = paused;
     if (guided) cancelFinish();
     Object.keys(startTimers).forEach((k) => {
       if (startTimers[k]) clearTimeout(startTimers[k]);
       startTimers[k] = null;
     });
     const randomReady = !!(ACTIVE && ACTIVE.random);
-    paused = randomReady;
+    paused = options.preservePause ? wasPaused : randomReady;
     flightPanelOpen = false;
     closeModal();
     setDrawer(false);
@@ -5139,11 +5401,16 @@
     radioCallouts.resetApproach();
     syncModeButtons();
     renderSoundBtn();
+    sound.setPaused(paused);
     renderPauseBtn();
     if (!randomReady) startTimer();
     renderAll();
     if (randomReady) resizeCockpit();
     if (!silent) sound.toggle();
+  }
+
+  function restartCurrentRun(silent = false) {
+    resetRun(silent, { preservePause: !!ACTIVE.arrivalConfig });
   }
 
   /* ------------------------------------------------------------------------
@@ -5160,30 +5427,38 @@
 
   function renderApproachChrome() {
     if (!ACTIVE) return;
-    document.getElementById('scenarioVref').textContent = `VREF ${ACTIVE.plan?.vref ?? 146} kt`;
+    const arrivalDefault = !LEGACY_START;
+    const setupPending = arrivalDefault && !sim.radio;
+    const hidden = approachHidden();
+    dom.landBtn.title = ACTIVE.procedural || ACTIVE.isIls ? 'Call landing (L)' : 'Call landing and arm visual assist (L)';
+    document.getElementById('scenarioVref').textContent = setupPending ? 'VREF —' : `VREF ${ACTIVE.plan?.vref ?? 146} kt`;
     document.getElementById('eisGrossWeight').textContent = `${(aircraftWeightKg() / 1000).toFixed(1)} t`;
     const cur = document.getElementById('approachCurrent');
     const badge = document.getElementById('weatherBadge');
-    document.getElementById('approachModeLabel').textContent = sim.radio ? (sim.radio.executed ? 'APPROACH' : 'ARRIVAL') : 'APPROACH';
-    const label = inboundLabel() || ACTIVE.title;
-    if (cur) cur.textContent = mobileLayout.matches ? label : `EHEH · ${label}`;
-    if (badge) { badge.textContent = ACTIVE.weather.label; badge.title = ACTIVE.weather.label; }
+    const modeLabel = document.getElementById('approachModeLabel');
+    if (modeLabel) modeLabel.textContent = arrivalDefault ? 'FLIGHT' : (sim.radio ? (sim.radio.executed ? 'APPROACH' : 'ARRIVAL') : 'APPROACH');
+    const label = setupPending ? 'Flight setup' : (inboundLabel() || ACTIVE.title);
+    if (cur) cur.textContent = setupPending ? (mobileLayout.matches ? label : `${label} · new arrival`) : (mobileLayout.matches ? label : `EHEH · ${label}`);
+    if (badge) { badge.textContent = setupPending ? '' : ACTIVE.weather.label; badge.title = setupPending ? '' : ACTIVE.weather.label; }
     const title = document.getElementById('scenarioTitle');
-    if (title) title.textContent = `EHEH · ${label}`;
+    if (title) title.textContent = setupPending ? 'EHEH · Arrival setup' : sim.radio ? 'RYANAIR 4821' : `EHEH · ${label}`;
+    document.getElementById('scenarioTag').textContent = sim.radio ? 'FLIGHT' : 'SCENARIO';
     const qnh = document.getElementById('scenarioQnh');
-    if (qnh) qnh.textContent = `QNH ${targetQnh()} hPa`;
+    if (qnh) qnh.textContent = setupPending ? 'QNH —' : `QNH ${targetQnh()} hPa`;
     if (dom.hudDme) {
-      const isRnp = ACTIVE.isRnp;
-      if (dom.hudDmeLabel) dom.hudDmeLabel.textContent = isRnp ? 'GNSS' : 'DME';
-      if (dom.hudDmeUnit) dom.hudDmeUnit.textContent = isRnp ? 'THR' : activeIdent();
-      dom.hudDme.setAttribute('aria-label', isRnp ? 'GNSS distance to runway threshold' : `DME distance to ${activeIdent()}`);
+      const isRnp = ACTIVE.isRnp && !hidden;
+      if (dom.hudDmeLabel) dom.hudDmeLabel.textContent = setupPending ? 'DME' : (isRnp ? 'GNSS' : 'DME');
+      if (dom.hudDmeUnit) dom.hudDmeUnit.textContent = setupPending ? '—' : hidden ? '---' : (isRnp ? 'THR' : activeIdent());
+      if (setupPending && dom.hudDmeValue) dom.hudDmeValue.textContent = '—';
+      dom.hudDme.setAttribute('aria-label', setupPending ? 'Arrival setup' : hidden ? 'DME distance' : (isRnp ? 'GNSS distance to runway threshold' : `DME distance to ${activeIdent()}`));
     }
     const entry = document.getElementById('approachEntry');
     if (entry) {
       let entryText;
-      if (sim.missed) entryText = 'Missed approach';
+      if (setupPending) entryText = '';
+      else if (sim.missed) entryText = 'Missed approach';
       else if (sim.shortFinalMode) entryText = 'Short final';
-      else if (sim.radio) entryText = sim.radio.executed ? ACTIVE.transitionName : '';
+      else if (sim.radio) entryText = (sim.radio.executed && !hidden) ? ACTIVE.transitionName : '';
       else if (ACTIVE.legacy) entryText = 'IPTAS 2F · EH594';
       else {
         const fixName = ROUTE_POINTS[0] ? ROUTE_POINTS[0].name : 'start';
@@ -5192,6 +5467,12 @@
       }
       entry.textContent = entryText;
       entry.title = entryText;
+    }
+    const approachBtn = document.getElementById('approachBtn');
+    if (approachBtn) {
+      const action = arrivalDefault ? (setupPending ? 'Flight setup' : 'Flight setup — new arrival') : 'Choose an approach';
+      approachBtn.title = action;
+      approachBtn.setAttribute('aria-label', action);
     }
   }
 
@@ -5444,7 +5725,11 @@
   }
 
   function reviewRnp() {
-    if (!ACTIVE.isRnp) return;
+    if (!ACTIVE.isRnp || approachHidden()) return;
+    if (sim.radio && !sim.radio.executed) {
+      toast('Verify RNP after activating the cleared approach.', 'warn');
+      return;
+    }
     const a = ACTIVE;
     const e = state.efis;
     const mins = e.minsActive ? `${e.minsMode} ${selectedMinimum()} ft` : 'MINS unset';
@@ -5484,7 +5769,7 @@
     const optics = Runway.weatherOptics(a.weather, runwayRa(), Math.hypot(sim.x, sim.y) * 1852, { light: true });
     if (sim.faultAt != null) issues.push('UNABLE RNP');
     if (ACTIVE.procedural && !sim.radio?.cleared) issues.push('landing clearance not acknowledged');
-    if (ACTIVE.procedural && !sim.shortFinalMode && !guided.finished) issues.push('checklist incomplete');
+    if (ACTIVE.procedural && guided.mode === 'guided' && !sim.shortFinalMode && !guided.finished) issues.push('checklist incomplete');
     if (!CHECKS.baro(state)) issues.push('check QNH');
     if (optics.trans < 0.04 || runwayRa() > a.weather.ceilingFt + 20) issues.push('threshold obscured');
     if (!CHECKS.gear(state)) issues.push('gear unsafe');
@@ -5502,7 +5787,9 @@
         md.pitchMode !== (a.rnp === 'LNAV/VNAV' ? 'VNAV PTH' : 'V/S'))) issues.push('check modes');
     if (a.rnp === 'LNAV/VNAV' && Math.abs(indicatedAltFt() - sim.ilsPathAlt) > 75) issues.push('vertical deviation');
     const ref = vrefFor(state.flaps);
-    if (sim.ias < ref || sim.ias > ref + 15 || sim.vs < -1000) issues.push('unstable energy');
+    // Keep the normal gate, allowing a wind-corrected landing target above VREF + 15.
+    const speedLimit = ACTIVE.plan && landingFlapsSet() ? Math.max(ref + 15, targetSpeedFor(state.flaps) + 5) : ref + 15;
+    if (sim.ias < ref || sim.ias > speedLimit || sim.vs < -1000) issues.push('unstable energy');
     return issues;
   }
 
@@ -5686,9 +5973,13 @@
     [appDlg, plateDlg, rnpDlg].forEach(setupDialog);
     dom.navRnpStatus.addEventListener('click', reviewRnp);
     document.getElementById('verifyRnp').addEventListener('click', () => {
-      if (!ACTIVE.isRnp || !rnpReady(state)) return;
+      if (!ACTIVE.isRnp || approachHidden() || !rnpReady(state)) return;
       state.nav.verified = true;
       closeTrainerDialog(rnpDlg);
+      if (ACTIVE.procedural && guided.mode === 'guided' && guided.phase === 'approach' && approachNextId() === 'nav' && checklistActionsAllowed()) {
+        confirmApproach('nav');
+        return;
+      }
       handleChange();
     });
     const scheduleApproachChartSync = () => {
@@ -5796,17 +6087,17 @@
     dom.landBtn.addEventListener('click', callLand);
     dom.goAroundBtn.addEventListener('click', flyMissed);
     document.addEventListener('keydown', e => {
-      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented ||
-          e.target.matches('input, select, textarea, [contenteditable]') || document.querySelector('dialog[open]')) return;
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || isDialogOpen() ||
+          e.target.matches('input, select, textarea, [contenteditable]')) return;
       if (e.key.toLowerCase() === 'g') flyMissed();
       if (e.key.toLowerCase() === 'l') callLand();
       if (e.key.toLowerCase() === 'r') toggleReverse();
     });
     document.addEventListener('keydown', e => {
-      if (!manualControlsVisible() || paused || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!manualControlsVisible() || paused || isDialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
       const action = MANUAL_KEY_ACTION[e.code];
       if (!action) return;
-      if (e.target.matches('input, select, textarea, [contenteditable]') || document.querySelector('dialog[open]')) return;
+      if (e.target.matches('input, select, textarea, [contenteditable]')) return;
       if (e.code.startsWith('Arrow') && e.target.closest && e.target.closest('button, [role="slider"]')) return;
       manualInput.keys.add(action);
       e.preventDefault();
@@ -6140,6 +6431,11 @@
      MCP buttons, NAV receiver actions
      ------------------------------------------------------------------------ */
   function pressMcpMode(key) {
+    if (approachHidden() && (key === 'app' || key === 'vorloc')) {
+      sound.invalid();
+      toast('Wait for the expected approach from ATC.', 'warn', 2800);
+      return;
+    }
     const m = state.mcp, md = m.modes;
     const ilsTuned = ilsApproachConfigured();
     // Once LOC and G/S are captured, keep APP/LOC tracking locked until NAV retune,
@@ -6431,8 +6727,8 @@
     n.standby = tmp;
     refreshNavInterceptModes();
     sound.toggle();
-    if (ACTIVE.hasLoc && n.active === activeFreq()) sound.identStation();
-    if (ACTIVE.isRnp) {
+    if (!approachHidden() && ACTIVE.hasLoc && n.active === activeFreq()) sound.identStation();
+    if (ACTIVE.isRnp && !approachHidden()) {
       toast(`<b>NAV transfer</b> — monitor radios swapped: active ${n.active}, standby ${n.standby}. RNP guidance remains FMC GNSS.`, 'info', 2800);
     } else {
       toast(`<b>NAV transfer</b> — active ${n.active}, standby ${n.standby}. Monitor the Morse ident audio.`, 'info', 2400);
@@ -7153,8 +7449,11 @@
       const action = btn.dataset.action;
       if (action === 'hint') toggleHint();
       else if (action === 'radio') ArrivalRadio.open();
-      else if (action === 'confirm') confirmApproach(guided.focusId);
-      else if (action === 'reset') resetRun();
+      else if (action === 'confirm') {
+        if (guided.phase === 'approach') confirmApproach(guided.focusId);
+        else tryVerify(guided.focusId);
+      }
+      else if (action === 'reset') restartCurrentRun();
       else if (action === 'free') enterFreePlay();
     });
 
@@ -7163,13 +7462,14 @@
       if (!row) return;
       const id = row.dataset.item;
       if (guided.mode !== 'guided') return;
+      if (!checklistActionsAllowed()) return;
       if (guided.phase === 'landing') {
         tryVerify(id);
         return;
       }
       if (!APPROACH_MAP[id]) return;
-      if (id === 'nav' && ACTIVE.isRnp && !state.nav.verified) { reviewRnp(); return; }
       if (ACTIVE.procedural) { confirmApproach(id); return; }
+      if (id === 'nav' && ACTIVE.isRnp && !state.nav.verified) { reviewRnp(); return; }
       guided.focusId = id;
       sound.click();
       renderAll();
@@ -7178,19 +7478,22 @@
     dom.sideFoot.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-action]');
       if (!btn) return;
-      if (btn.dataset.action === 'reset') resetRun();
+      if (btn.dataset.action === 'reset') restartCurrentRun();
       else if (btn.dataset.action === 'guided') enterGuidedMode();
     });
 
     dom.modeGuided.addEventListener('click', enterGuidedMode);
     dom.modeFree.addEventListener('click', enterFreePlay);
     if (dom.shortFinalBtn) dom.shortFinalBtn.addEventListener('click', startShortFinal);
-    if (dom.landingRestart) dom.landingRestart.addEventListener('click', startShortFinal);
+    if (dom.landingRestart) dom.landingRestart.addEventListener('click', () => {
+      if (sim.radio) restartCurrentRun();
+      else startShortFinal();
+    });
     if (dom.fpToggle) dom.fpToggle.addEventListener('click', () => {
       flightPanelOpen = !flightPanelOpen;
       renderLandingPanel();
     });
-    dom.resetBtn.addEventListener('click', () => resetRun());
+    dom.resetBtn.addEventListener('click', () => restartCurrentRun());
     if (dom.cameraBtn) dom.cameraBtn.addEventListener('click', () => {
       if (towerDesktopLayout()) return;
       setMobileTowerActive(!mobileTowerActive);
@@ -7210,7 +7513,7 @@
     });
 
     dom.modalClose.addEventListener('click', closeModal);
-    dom.modalAgain.addEventListener('click', () => resetRun());
+    dom.modalAgain.addEventListener('click', () => restartCurrentRun());
     dom.modalFree.addEventListener('click', () => { closeModal(); enterFreePlay(); });
     dom.completeModal.addEventListener('click', (e) => {
       if (e.target === dom.completeModal) closeModal();
@@ -7222,6 +7525,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (isDialogOpen()) return;
         if (zoomedDisplay) { closeDisplayZoom(); return; }
         if (!dom.completeModal.hidden) { closeModal(); return; }
         setDrawer(false);
@@ -7271,7 +7575,7 @@
       lightsRight: !!(state.lights && state.lights.right),
       time: sim.t,
       weather: ACTIVE ? ACTIVE.weather : null,
-      runwayId: RUNWAY ? RUNWAY.runwayId : ''
+      runwayId: hiddenAssignment() && !sim.radio?.starIssued ? '--' : RUNWAY?.runwayId
     };
   }
 
@@ -7398,7 +7702,7 @@
       renderMCP();
       renderLevers();
       renderEFIS();
-      if (guided.mode === 'free') renderFreeCard();
+      if (guided.mode === 'free' && !dom.freeCard.hidden) renderFreeCard();
       renderLandingPanel();
       if (sim.radio) ArrivalRadio.update(ACTIVE, sim);
       renderCaption();
@@ -7421,8 +7725,11 @@
       pause: () => setPaused(!paused),
       paused: () => paused,
       setPaused: next => { if (paused !== !!next) setPaused(!!next); },
+      restart: () => restartCurrentRun(true),
       chime: () => { if (sound.radioChime) sound.radioChime(); },
       invalid: () => sound.invalid(),
+      revealApproach,
+      groundStatus,
       refresh: renderAll,
       route: replaceArrivalRoute,
       endLeg() {
@@ -7444,7 +7751,9 @@
         state.mcp.modes.locCaptured || (ilsApproachConfigured() && Math.abs(sim.locDots) < 1),
       progress() {
         const next = activeNextWaypoint();
-        return { ...ACTIVE.plan, wp: next?.wp.name, dist: next?.dist,
+        const target = ACTIVE.plan && (!hiddenAssignment() || sim.radio.starIssued)
+          ? targetSpeedFor(ACTIVE.plan.flaps) : null;
+        return { ...ACTIVE.plan, target, wp: next?.wp.name, dist: next?.dist,
           alt: indicatedAltFt(), ias: sim.ias, anp: state.nav.anpNm };
       }
     });
