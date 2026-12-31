@@ -48,3 +48,65 @@
   .approach-bar:has(#atcBtn) .random-full { display:none; }
   .approach-bar:has(#atcBtn) .random-short { display:inline; }
 }
+
+/* Arrival-first startup setup */
+.arrival-default #shortFinalBtn,
+.arrival-default #randomApproachBtn { display:none !important; }
+.trainer-dialog.setup-dialog { width:min(760px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); }
+.setup-card { padding:20px; }
+.setup-mode { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:12px 0; padding:4px; border:1px solid #2b4257; border-radius:10px; background:#08131e; }
+.setup-mode button { padding:9px 10px; border:1px solid transparent; border-radius:7px; background:transparent; color:#9fb6cb; font:700 12px var(--ui); cursor:pointer; }
+.setup-mode button.active { color:#07121c; background:linear-gradient(180deg,#ffcb70,#e7a03c); }
+.setup-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:12px 0 4px; }
+.setup-fields label { display:flex; flex-direction:column; gap:5px; color:#91a8be; font:700 10px var(--cond); letter-spacing:.1em; text-transform:uppercase; }
+.setup-fields select { width:100%; min-width:0; padding:9px; border:1px solid #2b4257; border-radius:8px; background:#09131d; color:#eaf2fa; font:600 12px var(--ui); }
+.setup-manual[hidden], .setup-random-panel[hidden] { display:none; }
+.setup-random-panel { margin:12px 0; padding:11px 13px; border-left:3px solid #55b9e6; border-radius:0 8px 8px 0; background:#0a1723; }
+.setup-random-panel strong { color:#e9f5ff; font-size:13px; }
+.setup-random-panel p { margin:4px 0 0; }
+.setup-meta { margin:5px 0 0 !important; color:#8fd8ff !important; font-size:11.5px !important; }
+.setup-weather-mode { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; margin:12px 0 8px; padding:10px 12px; border:1px solid #294459; border-radius:9px; background:#091622; }
+.setup-weather-mode legend { padding:0 5px; color:#91a8be; font:700 10px var(--cond); letter-spacing:.1em; text-transform:uppercase; }
+.setup-weather-mode label { display:inline-flex; align-items:center; gap:6px; color:#dbeaf7; font-size:12px; cursor:pointer; }
+.setup-weather-preview { min-height:52px; }
+.setup-weather-preview p { margin:5px 0 0; }
+.setup-error { margin-top:8px; padding:8px 10px; border:1px solid #763d38; border-radius:7px; background:#241312; color:#ffb0a5; font-size:12px; }
+.setup-error[hidden] { display:none; }
+.setup-actions { align-items:center; }
+.setup-actions #setupRefresh { margin-right:auto; }
+.setup-actions .btn:disabled { opacity:.45; cursor:default; transform:none; filter:none; }
+
+/* Incoming ATC call notification with clickable readbacks */
+.atc-notice {
+  position:fixed; z-index:650; top:70px; right:14px;
+  width:min(420px, calc(100vw - 24px)); padding:12px 13px;
+  border:1px solid #d7a652; border-left:4px solid #ffc56a; border-radius:10px;
+  background:linear-gradient(180deg,#172838 0%,#0c1722 100%); color:#e9f2fa;
+  box-shadow:0 14px 38px rgba(0,0,0,.62), 0 0 0 1px rgba(255,200,110,.12);
+  font:13px/1.4 var(--ui);
+}
+.atc-notice[hidden] { display:none; }
+.atc-notice-head { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+.atc-tag { padding:2px 5px; border-radius:4px; background:#ffc56a; color:#171005; font:700 9px var(--cond); letter-spacing:.1em; }
+#atcNoticeStation { flex:1; min-width:0; color:#9cdcff; font:700 11px var(--cond); letter-spacing:.06em; text-transform:uppercase; }
+#atcNoticeOpen { flex:none; padding:4px 7px; border:1px solid #47627a; border-radius:5px; background:#102335; color:#d8ebfa; font:600 10px var(--ui); cursor:pointer; }
+#atcNoticeText { margin:0 0 9px; color:#f3f8fd; font-size:13px; }
+.atc-notice-replies { display:grid; gap:6px; }
+.atc-notice-replies button { width:100%; padding:8px 10px; border:1px solid #486177; border-radius:6px; background:#1c3142; color:#e8f3fb; font:600 12px/1.35 var(--ui); text-align:left; cursor:pointer; }
+.atc-notice-replies button:hover:not(:disabled) { border-color:#ffc56a; background:#243d52; }
+.atc-notice-replies button:disabled { opacity:.5; cursor:default; }
+#atcNoticeHint { display:block; margin-top:7px; color:#809bb2; font-size:10px; }
+#radioActions { display:grid; gap:6px; }
+#radioActions [data-radio="readback"] { width:100%; text-align:left; line-height:1.35; }
+#radioActions [data-radio="readback"] { background:#283746; border-color:#d8aa62; }
+@media(max-width:760px) {
+  .setup-card { padding:13px; }
+  .setup-fields { grid-template-columns:1fr; }
+  .setup-mode { margin:9px 0; }
+  .setup-weather-mode { align-items:flex-start; flex-direction:column; gap:7px; }
+  .setup-actions { flex-wrap:wrap; }
+  .setup-actions #setupRefresh { flex:1 1 100%; margin-right:0; }
+  .atc-notice { top:58px; right:8px; width:calc(100vw - 16px); padding:10px; }
+  #atcNoticeText { font-size:12px; }
+  .atc-notice-replies button { font-size:11px; padding:7px 8px; }
+}

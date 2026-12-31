@@ -152,7 +152,7 @@
             <div class="panel-title">EFIS <span>BARO · CRS</span></div>
             <div class="efis-baro">
               <div class="baro-readout"><span class="seg-display" id="baroCapt">STD</span></div>
-              <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Altimeter setting (CAPT and F/O linked), click to push STD" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1013" title="Drag, scroll or use arrow keys to set QNH. Click to push STD. F/O altimeter follows CAPT.">
+              <div class="baro-knob knob" id="baroCaptKnob" role="slider" tabindex="0" aria-label="Altimeter setting (CAPT and F/O linked), QNH 1008 preselected, click to switch to QNH" aria-valuemin="980" aria-valuemax="1045" aria-valuenow="1008" title="Drag, scroll or use arrow keys to preselect QNH while STD is selected. Click to switch between STD and QNH. F/O altimeter follows CAPT.">
                 <span class="knob-pointer"></span>
               </div>
               <span class="baro-name">BARO hPa</span>
@@ -403,6 +403,7 @@
                 <text id="pfdMach" x="6" y="273" fill="#f2f2f2" font-size="6.9" font-weight="700"></text>
                 <text id="pfdVref" x="38" y="273" fill="#50ff46" font-size="6.9" font-weight="700">REF 146</text>
                 <text id="pfdQnh" x="240" y="289" fill="#50ff46" font-size="7.1" font-weight="700" text-anchor="end">STD</text>
+                <text id="pfdQnhPreselect" x="240" y="297" fill="#ffffff" font-size="5.6" font-weight="700" text-anchor="end" style="display:none"></text>
                 <text id="pfdMins" x="240" y="277" fill="#50ff46" font-size="6.3" font-weight="700" text-anchor="end" style="display:none">MINS ---</text>
                 <text id="pfdGs" x="6" y="289" fill="#f2f2f2" font-size="7.1" font-weight="700">GS 238</text>
                 <text id="pfdTas" x="53" y="289" fill="#f2f2f2" font-size="7.1" font-weight="700">TAS 226</text>
@@ -1027,6 +1028,43 @@
   </div>
 </div>
 
+  <!-- Arrival setup shown on every fresh simulator load -->
+  <dialog id="setupDialog" class="trainer-dialog setup-dialog" aria-labelledby="setupTitle">
+    <div class="dialog-card setup-card">
+      <div class="dialog-head"><div><p class="eyebrow">EHEH · ARRIVAL</p><h2 id="setupTitle">Prepare the arrival</h2></div>
+        <button type="button" class="dialog-close" id="setupClose" aria-label="Close arrival setup" hidden>×</button></div>
+      <p class="dialog-note">Start at the arrival entry fix. ATC controls the flight through descent, approach, landing, taxi and stand.</p>
+      <div class="setup-mode" role="tablist" aria-label="Arrival setup mode">
+        <button id="setupModeRandom" type="button" role="tab" data-setup-mode="random" class="active" aria-selected="true">Random arrival</button>
+        <button id="setupModeManual" type="button" role="tab" data-setup-mode="manual" aria-selected="false">Choose arrival</button>
+      </div>
+      <section id="setupManual" class="setup-manual" hidden aria-label="Choose arrival and approach">
+        <div class="setup-fields">
+          <label>Arrival procedure<select id="setupStar"></select></label>
+          <label>Landing runway<select id="setupRunway"><option value="21">RWY 21</option><option value="03">RWY 03</option></select></label>
+          <label>Approach procedure<select id="setupApproach"></select></label>
+        </div>
+        <p id="setupArrivalMeta" class="setup-meta"></p>
+      </section>
+      <section id="setupRandom" class="setup-random-panel" aria-label="Random arrival">
+        <strong>Random arrival</strong>
+        <p>Weather, arrival starting point and approach routing are generated now. The assigned approach stays hidden here and is communicated by ATC.</p>
+      </section>
+      <fieldset class="setup-weather-mode">
+        <legend>Weather</legend>
+        <label><input type="radio" name="setupWx" value="random" checked> Random weather</label>
+        <label><input type="radio" name="setupWx" value="live"> Live METAR · EHEH</label>
+      </fieldset>
+      <div id="setupWeather" class="weather-preview setup-weather-preview" aria-live="polite"></div>
+      <div id="setupError" class="setup-error" role="alert" hidden></div>
+      <div class="dialog-actions setup-actions">
+        <button id="setupRefresh" type="button" class="btn ghost">↻ New weather</button>
+        <button id="setupCancel" type="button" class="btn ghost" hidden>Cancel</button>
+        <button id="setupStart" type="button" class="btn primary">Start arrival</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Approach chooser -->
   <dialog id="arrivalDialog" aria-labelledby="arrivalTitle">
     <header><div><small id="arrivalStation">EHEH · ARRIVAL</small><h2 id="arrivalTitle">Ryanair 4821</h2></div>
@@ -1049,7 +1087,7 @@
           <button data-radio="set">Set QNH</button> <button data-radio="std">STD</button>
         </details>
         <details><summary>Flight options</summary>
-          <button data-radio="restart">Restart flight</button> <button data-radio="next">Next flight</button>
+          <button data-radio="restart">Restart flight</button> <button data-radio="next">New arrival…</button>
         </details>
       </section>
       <section id="arrivalCDU" aria-label="Flight management computer"></section>
@@ -1100,6 +1138,14 @@
     </div>
   </dialog>
 
+  <aside id="atcNotice" class="atc-notice" role="alert" aria-live="assertive" hidden>
+    <div class="atc-notice-head"><span class="atc-tag">ATC</span><b id="atcNoticeStation"></b>
+      <button id="atcNoticeOpen" type="button">Open ATC / CDU</button></div>
+    <p id="atcNoticeText"></p>
+    <div id="atcNoticeReplies" class="atc-notice-replies"></div>
+    <small id="atcNoticeHint">Suggested replies · click one to transmit</small>
+  </aside>
+
 <script src="eheh-ground.js"></script>
 <script src="runway.js"></script>
 <script src="eheh-taxi.js"></script>
@@ -1110,6 +1156,7 @@
 <script src="performance.js"></script>
 <script src="cdu.js"></script>
 <script src="arrival-route.js"></script>
+<script src="arrival-setup.js"></script>
 <script src="arrival.js"></script>
 <script src="app.js"></script>
 </body>

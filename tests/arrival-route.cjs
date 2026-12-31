@@ -216,5 +216,14 @@ for (const [transition, spec] of Object.entries(BRANCHES)) {
     }
   }
 }
+const customP = A.buildScenario({ runway: '21', variant: 'ILSX', transition: 'IPTAS2F', weather: A.exerciseWeather('21', 'ILSX', 'clear') });
+const customR = R.build(customP, { startNm: 22 });
+assert.equal(customR.startNm, 22);
+assert.equal(customR.connected.custom, undefined);
+assert.equal(customR.inbound[0].name, 'PPOS');
+assert.equal(customR.inbound[1].name, 'DENUT');
+close(legDist(customR.inbound[0].pos, customR.inbound[1].pos), 22, 1e-9, 'custom inbound distance');
+assert.equal(customR.inbound[0].altFt, 12210);
+closePos(customR.starRoute[customR.entryIndex].pos, customP.routePoints[0].pos, 'custom start keeps exact entry position');
 assert.ok(cases >= 16, `expected all valid variants exercised, got ${cases}`);
 console.log(`ArrivalRoute geometry: ${cases} scenarios across all valid variants/weathers passed`);

@@ -10,8 +10,12 @@ const { chromium } = require('playwright');
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
-    await p.goto(process.env.URL || pathToFileURL(path.resolve(__dirname, '../index.html')).href);
-    await p.click('#atcBtn');
+    const base = process.env.URL || pathToFileURL(path.resolve(__dirname, '../index.html')).href;
+    const url = base + (base.includes('?') ? '&' : '?') + 'setup=1';
+    await p.goto(url);
+    await p.click('#setupModeManual');
+    await p.click('#setupStart');
+    await p.waitForTimeout(120);
     await p.click('#atcBtn');
     const measure = () => p.evaluate(() => {
       const box = el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; };

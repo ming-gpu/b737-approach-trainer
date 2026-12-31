@@ -51,13 +51,28 @@ const mod = (n, m) => ((n % m) + m) % m;
   await p.goto(URL, { waitUntil: 'networkidle' });
   await wait(180);
 
-  // 1. Guided mode: a horizontal drag on BARO verifies the focused checklist item.
+  // 1. Guided mode: a horizontal drag preselects QNH under STD; pushing the
+  // knob switches to QNH and verifies the focused checklist item.
   let s = await snap();
   if (s.guided.mode !== 'guided') fail('Initial mode is not guided: ' + s.guided.mode);
   await drag('#baroCaptKnob', -40, 0, 10);
   s = await snap();
-  if (s.state.baro.capt !== 1008 || s.state.baro.captStd) fail('Horizontal BARO drag did not set 1008 QNH: ' + JSON.stringify(s.state.baro));
-  if (!s.guided.done.baro) fail('Guided BARO item not verified after horizontal drag: ' + JSON.stringify(s.guided));
+  if (!s.state.baro.captStd || s.state.baro.capt !== 1013 || s.state.baro.prevCapt !== 1003) {
+    fail('Horizontal BARO drag did not preselect 1003 while STD: ' + JSON.stringify(s.state.baro));
+  }
+  if (s.guided.done.baro) fail('Guided BARO item verified before pushing the knob to QNH');
+  if ((await p.locator('#baroCapt').textContent()).trim() !== 'STD' ||
+      (await p.locator('#pfdQnh').textContent()).trim() !== 'STD' ||
+      (await p.locator('#pfdQnhPreselect').textContent()).trim() !== '1003') {
+    fail('Preselected QNH not shown in the PFD window below STD');
+  }
+  await drag('#baroCaptKnob', 40, 0, 10);
+  await p.locator('#baroCaptKnob').click();
+  await wait(25);
+  s = await snap();
+  if (s.state.baro.capt !== 1008 || s.state.baro.captStd) fail('Pushing BARO after preselect did not set 1008 QNH: ' + JSON.stringify(s.state.baro));
+  if (!s.guided.done.baro) fail('Guided BARO item not verified after switching to QNH: ' + JSON.stringify(s.guided));
+  if (await p.locator('#pfdQnhPreselect').isVisible()) fail('Preselected QNH window stayed visible after switching to QNH');
 
   // 2. EFIS minimums: progressive drag, 10 ft step precision, coarse wheel and Alt+wheel fine.
   await p.locator('#minsBaroBtn').click();

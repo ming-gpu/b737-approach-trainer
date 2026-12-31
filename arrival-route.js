@@ -96,10 +96,12 @@
     };
   }
 
-  function build(p) {
+  function build(p, opts) {
     if (!p || !Array.isArray(p.routePoints) || p.routePoints.length === 0) {
       throw new TypeError('ArrivalRoute.build requires a scenario with routePoints');
     }
+    const launch = opts || {};
+    const startNm = Number.isFinite(Number(launch.startNm)) ? Math.max(5, Math.min(40, Number(launch.startNm))) : 18;
     const star = starFor(p);
     const entry = p.routePoints[0];
     if (entry.name !== star.entryFix) {
@@ -118,7 +120,7 @@
       const v = vec(leg.course, leg.dist);
       coords[i] = { x: coords[i + 1].x - v.x, y: coords[i + 1].y - v.y };
     }
-    const inboundLeg = vec(star.inboundCourse, 18);
+    const inboundLeg = vec(star.inboundCourse, startNm);
     const pposPos = { x: coords[0].x - inboundLeg.x, y: coords[0].y - inboundLeg.y };
     const ehojiVec = vec(star.ehoji.course, star.ehoji.dist);
     const ehojiPos = { x: coords[n - 1].x + ehojiVec.x, y: coords[n - 1].y + ehojiVec.y };
@@ -139,7 +141,7 @@
         alt = i === n - 1 ? entryAlt : startAlt + (entryAlt - startAlt) * (cum / totalFromStart);
       }
       const course = i === 0 ? star.inboundCourse : fix.course;
-      const dist = i === 0 ? 18 : fix.dist;
+      const dist = i === 0 ? startNm : fix.dist;
       starPoints.push(makePoint(fix.name, course, dist, alt, fix.chartAltFt, fix.chartAltRule, coords[i], i + 1));
     });
     starPoints.push(makePoint('EHOJI', star.ehoji.course, star.ehoji.dist, entryAlt, null, null, ehojiPos, starPoints.length));
@@ -173,6 +175,7 @@
     return {
       star: star.star,
       starName: star.starName,
+      startNm,
       start,
       inbound,
       starRoute,

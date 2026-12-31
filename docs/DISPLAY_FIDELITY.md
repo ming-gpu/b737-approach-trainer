@@ -91,7 +91,7 @@ Statuses: **Done** = implemented; **Partial** = implemented with documented simp
 | 44 | Done | Altitude labels every 200 ft, medium 100 ft, minor 20 ft. |
 | 45 | Partial | 20 ft rounding and negative numeric values supported; rolling drum animation approximated. |
 | 46, 47 | Done | Outline magenta selected-alt bug; selected altitude above tape. |
-| 48, 49 | Partial | `STD` and `NNNN hPa` shown; inHg selection and preselected-pressure subreadout not modelled. |
+| 48, 49 | Partial | `STD`, `NNNN hPa` and the white preselected-QNH window below STD are shown; inHg selection not modelled. |
 | 50, 51 | Deferred | Print/landing-elevation crosshatch and metric altitude option need airport/EFIS option data. |
 | 52–54 | Done | Conditional upper-left approach block separates procedure label from FMA modes and shows station frequency/course/DME on ILS and LOC; station identification is not gated by a pushbutton. |
 | 55–57 | Done | Rebuilt LOC/GS dot scales and filled/open diamonds with off-scale clamping; invalid ILS simply hides scales/pointers. |

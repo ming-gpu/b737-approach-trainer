@@ -13,46 +13,24 @@ python3 -m http.server 4173
 # then open http://127.0.0.1:4173/
 ```
 
-## Choose an Eindhoven approach
+## Arrival setup on every load
 
-Open **Approach**, select a runway, procedure and transition, then choose the first fix or **Short final** at 2 NM. The live preview draws a north-up MFD-style route chart. Every leg fix is labelled with its published chart altitude minimum or `—` where no restriction is published (including the FAF, step and threshold; simulator vectors are not published restrictions). Review the weather, use **New weather** to roll again and press **Start approach**. Cancelling leaves the flight untouched. **Reset** returns to the selected route start with the same weather. Reloading the page restores the original lesson.
+Opening the simulator starts paused behind **Prepare the arrival**. Nothing flies until **Start arrival**.
 
-## Continuous ATC arrival
+- **Random arrival** generates weather, a random STAR starting point 16–24 NM before DENUT or LNO, and a hidden approach selected from the weather: low IFR forces ILS X, marginal conditions choose ILS X or LOC X, and good weather can assign RNP LNAV/VNAV, RNP LNAV, LOC X or ILS X. Runway selection favours the headwind. The cockpit shows the direct entry fix; ATC issues the STAR clearance, runway and expected approach.
+- **Choose arrival** lets you pick a STAR (DENUT 2E via IPTAS or LNO 4E via SOPVI), runway 21 or 03, and the compatible approach procedure. The entry fix is 18 NM ahead.
+- **Weather** is either generated random EHEH conditions or a live EHEH METAR from the VATSIM textual feed. Live fetch failures keep Start disabled until you retry or switch back to random weather. Network is never needed for normal play. The classic `?legacy=1` chooser still uses Open-Meteo for its live option.
+- **Reset** restarts the same assigned arrival and weather. **Flight options → New arrival…** reopens setup.
 
-**Start ATC** launches a running flight at FL120, 250 KIAS, 18 NM before DENUT or LNO. The first flight is inbound direct DENUT. Amsterdam Control eventually clears the DENUT 2E arrival; later calls depend on aircraft position and acknowledged radio instructions. Use **ATC / CDU** to acknowledge calls, access the self-hosted STAR PDF and program the CDU, whose key layout follows the 737 MAX FCOM.
+## ATC from the arrival fix to the stand
 
-Select the STAR on **DEP ARR** → **EHEH ARR** (`2R`) and check the active leg on **LEGS** before pressing **EXEC**. STAR selection adds charted tracks but does not clear the aircraft down or move it. Later, select the assigned approach separately. Approach expectation is not approach clearance. If the STAR reaches EHOJI without execution of the cleared approach, the route continues to EHOJI rather than switching to the approach. The QNH arrives with the CDO clearance; Tower issues landing clearance separately. Radio calls and the flight clock continue while the radio/CDU panel is open. Use **Pause** explicitly or the **1× / 2× / 4× / 8×** control, which returns to real time when a call needs a response. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md).
+ATC times calls by distance, acknowledged readbacks and aircraft state: Amsterdam Control STAR clearance, Eindhoven Arrival 124.530 handoff and check-in, descent and expected approach, CDO approach clearance with QNH, Tower 131.005 handoff and landing clearance. After landing, Tower hands you to Ground 121.930; Ground issues taxi to a stand and welcomes you on stand. Each incoming call plays a chime, shows a clickable notification with the suggested readback, and displays the same reply in **ATC / CDU**. Opening the radio/CDU pauses replies only if you explicitly pause the sim; the flight itself keeps running inside the panel.
 
-The published EHEH STAR 1 PDF is under `assets/plates/EHEH-STAR.pdf`. The controller schedule, callsign, traffic-free airspace and discrete KIAS/altitude calls are simulation assumptions, not live ATC.
+Use **ATC / CDU** to open the radio log and the FMC. The CDU key layout follows the Boeing 737 MAX FCOM 11.10.1/11.10.4. Program the assigned STAR and approach on **DEP ARR** → **EHEH ARR** (`2R`), verify **LEGS**, then press **EXEC**. STAR selection adds charted tracks but does not clear the aircraft down or move it. Approach expectation is not approach clearance; the expected approach can be preloaded but should be executed with the CDO clearance. If the STAR reaches EHOJI without execution, the route continues to EHOJI. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md) for the full walkthrough.
 
-[Approach chooser](docs/shots/12-eheh-chooser.png) · [Practice plate](docs/shots/13-eheh-plate.png)
+The published EHEH STAR 1 PDF is under `assets/plates/EHEH-STAR.pdf`. The controller schedule, callsign, traffic-free airspace and discrete altitude calls are scenario assumptions, not live ATC.
 
-The full exercise loads the route with **HDG SEL** and **V/S** active. To follow the route in the simulator, select **LNAV** and **VNAV** and manage the MCP altitude. Check the active and armed modes on the PFD. The **Plate** button opens the current flight's chart and restores the previous pause state when closed. The short-final exercise starts with final guidance already active.
-
-**Random approach** loads a different runway and guidance combination, picks one of 38 compatible published entries and generates weather. It excludes simulated vectors. The trainer pauses at the first fix with LNAV, VNAV PTH and FMC SPD active. Review **Plate**, then press **Resume**. Manage the MCP altitude to continue the descent. **Reset** restores the same paused exercise and weather.
-
-High entries start at FL070 with STD, 210 KIAS and flaps up. Set QNH at the indicated changeover fix. Low entries start on QNH at 180 KIAS with flaps 5. Both use a wind-corrected heading for the outbound leg. ILS and LOC starts have the receiver tuned and course set. RNP uses GNSS: the NAV panel shows `GNSS`, `RNP 0.3` and `GPS UPDATE ON`, and the ND MAP shows `RNP 0.3`. NAV frequencies remain monitor-only; XFER swaps them for follow-up/missed approach without changing FMC GNSS guidance. For RNP, set the practice BARO MINS and local QNH, then open the RNP checklist row or GNSS status block to verify the approach. MAP shows simulated ANP and final deviation. The optional accuracy-loss exercise pauses at 1.6 NM.
-
-See [Eindhoven IFR practice](docs/IFR_PRACTICE.md) for four walkthroughs, a comparison with published data and the limits of the simulation.
-
-| Procedure on either runway | Entry options | Final guidance in this trainer |
-| --- | --- | --- |
-| ILS X | CDO transitions | VOR/LOC and G/S via APP |
-| LOC X | CDO transitions | VOR/LOC and pilot-selected V/S |
-| ILS Y | Published Y transitions or simulator vectors | VOR/LOC and G/S via APP |
-| LOC Y | Published Y transitions or simulator vectors | VOR/LOC and pilot-selected V/S |
-| RNP Y, LNAV/VNAV | CDO transitions | GNSS LNAV and VNAV PTH |
-| RNP Y, LNAV | CDO transitions | GNSS LNAV and pilot-selected V/S |
-
-- **RWY 03** uses course 032°, EHZ 109.75 and FAF EH573. CDO entries are IPTAS 2D, OKLOV 2D, RUMER 2D and SOPVI 2D via ERSUL. ILS/LOC Y uses EH574 with entries from ITILV, MITSA or simulated vectors.
-- **RWY 21** uses course 212°, EHO 109.75 and FAF EH567. CDO entries are IPTAS 2F, OKLOV 2F, RUMER 2F and SOPVI 2F via GILIV. ILS/LOC Y uses EH568 with entries from GEMTI or simulated vectors. The catalog has 42 manual runway/procedure/entry combinations including simulated vectors, and 38 valid random entries.
-- **Weather** is synthetic. Choose random conditions, good visibility, breakout near minimums, fog, gusty crosswind or a cold-temperature exercise. **New weather** returns to the random generator. The random generator selects wind from within 40° of the magnetic course, limits crosswind to 12 kt, varies QNH between 990 and 1030 hPa, and varies ceiling and visibility from low overcast to clearer conditions. ILS practice allows ceilings up to 1,800 ft and visibility up to 6.5 km; non-precision practice allows up to 3,500 ft and 10 km. Ceiling generation uses the selected Category C obstacle clearance height as a reference. In the outside view, distance haze follows reported visibility and an overcast deck hides the runway until descent through the generated cloud base; approach lights remain visible somewhat farther. These are exercise settings, independent of live METARs, RVR and actual operating limits.
-- **Plate** pauses the flight and opens a local sketch with legs, altitude profile, radio data, obstacle clearance and missed approach notes. The north-up leg diagram prints published fix restrictions with explicit type symbols (`≥ FL070`, `≤ 3000 ft`, `= 2000 ft`). Use the `Open PDF` / `View PDF` controls for the self-hosted chart PDF under `assets/plates/`; no external chart request is needed. The sketch uses rounded courses and distances. Profile interpolation and vector starts are simulation assumptions.
-- **LAND (L)** records a landing call. On RNP and LOC it also requests the trainer’s visual landing assist below 180 ft RA after the decision point. On ILS, the existing dual-channel flare logic still applies.
-- **TO/GA (G)** starts the missed approach, even after LAND while still airborne. Watch the climb, raise the gear and monitor the MCP. MAP previews the route in dashed cyan and shows it in magenta with LNAV active. The exercise continues through the turn to EHOJI and the hold.
-- **Decision feedback** appears in the bottom strip without pausing. The exercise uses a practice DA or MDA rounded from Category C OCA, separate from the EFIS MINS alert. Without a call the aircraft continues in its current modes. Open **Flight** on a phone for the decision, reasons, timing and approach samples.
-
-The catalog follows [LVNL EHEH AD 2.22 and 2.24, AIRAC 13/2026](https://eaip.lvnl.nl/AIRAC%20AMDT%2013-2026_2026_12_24/eAIP/EH-AD%202%20EHEH%201-en-GB.html?amdt=show), effective 24 December 2026. Its six chart references are fixed to this edition. The simulator does not check for AIRAC changes, outages or NOTAMs.
+The classic approach chooser, random approach starts and Short final preset remain available under `?legacy=1` for regression practice. They are not the startup experience.
 
 ## Original lesson
 
@@ -88,7 +66,7 @@ Interaction:
 
 Across knobs, switches, dials and levers, horizontal drag/swipe or wheel right increases and left decreases. Vertical drag/wheel keeps each control's native direction. Gestures lock to one axis and do not double-step.
 
-- **Knobs** (BARO, CRS, MINS, RANGE, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag/swipe horizontally or vertically, scroll horizontally or vertically, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. Clicking the EFIS BARO knob pushes STD (1013 hPa); rotating it returns to QNH and updates both linked altimeters.
+- **Knobs** (BARO, CRS, MINS, RANGE, MCP SPD/HDG/ALT/VS, autobrake, transponder): drag/swipe horizontally or vertically, scroll horizontally or vertically, or focus and use arrow keys / PageUp / PageDown. Autobrake and transponder knobs also cycle on click. While STD is selected, rotating the EFIS BARO knob preselects QNH in the white window below STD on the PFD; pushing (clicking) the knob switches between STD and the selected/preselected QNH and updates both linked altimeters.
 - **Landing gear**: click the lever or drag/swipe it up/down or horizontally (right/down lowers). Transit takes about 2 seconds; the three green lights follow.
 - **Flaps**: drag/swipe the lever along the horizontal nine-detent gate, scroll it horizontally, click a detent label, or focus the lever and use arrow keys. All nine detents remain clickable. Retraction drag stops at 15 and 1; release and re-grip to cross either stop. The lever selects the detent immediately, while the surfaces, analog gauge and EIS flap pointer travel with realistic hydraulic delay. Normal system B timing is modelled at 25 s full travel (`UP`↔`40`) and 11 s `UP`↔`1`, consistent with the 737 maintenance-manual 11–14 s check; detent changes in between are proportioned to that travel. The approach checklist completes only after the flaps actually settle at 30 or 40.
 - **Speed brake**: drag down or right from `DOWN` (stowed) through `ARMED` to `FLIGHT DETENT`. Drag up or left to retract. You can also use the wheel, arrow keys or detent labels. In flight, clicking the grip toggles `DOWN` and `ARMED`. Arming leaves the spoilers stowed; `FLIGHT DETENT` adds drag.

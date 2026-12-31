@@ -7,6 +7,7 @@
   'use strict';
 
   const API_URL = 'https://api.open-meteo.com/v1/forecast';
+  const METAR_URL = 'https://metar.vatsim.net/EHEH';
   const STATION = { id: 'EHEH', lat: 51.4501, lon: 5.3745, varDeg: 3 };
   const CURRENT_FIELDS = [
     'temperature_2m', 'relative_humidity_2m', 'dew_point_2m',
@@ -155,6 +156,94 @@
     };
   }
 
+
+  // Real EHEH METAR from the VATSIM textual feed (CORS enabled plain text).
+  function parseMetar(raw, runwayId) {
+    const text = String(raw == null ? '' : raw).trim().replace(/=+$/, '');
+    if (!text) throw weatherError('invalid', 'The live METAR response was empty.');
+    const tokens = text.split(/\s+/);
+    if (tokens[0] !== 'METAR' && tokens[0] !== 'SPECI') {
+      if (tokens[0] !== 'EHEH') throw weatherError('invalid', 'The live response is not an EHEH METAR.');
+    }
+    let windDir = null, windSpd = null, gustKt = null;
+    let visibilityM = null, tempC = null, qnh = null;
+    const ceilingLayers = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      let m = /^(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?KT$/.exec(tok);
+      if (m) {
+        windDir = m[1] === 'VRB' ? null : mod(Number(m[1]), 360);
+        windSpd = clamp(Number(m[2]), 0, 150);
+        if (m[3] != null) gustKt = Math.max(windSpd, clamp(Number(m[3]), 0, 200));
+        continue;
+      }
+      if (tok === 'CAVOK') { visibilityM = 10000; continue; }
+      if (/^\d{4}$/.test(tok) && visibilityM == null) {
+        visibilityM = tok === '9999' ? 10000 : clamp(Number(tok), 0, 10000);
+        continue;
+      }
+      m = /^(M?\d{2})\/(M?\d{2})$/.exec(tok);
+      if (m) {
+        const parseTemp = s => { const n = Number(s.replace('M', '')); return s.charAt(0) === 'M' ? -n : n; };
+        tempC = clamp(parseTemp(m[1]), -80, 60);
+        continue;
+      }
+      m = /^Q(\d{4})$/.exec(tok);
+      if (m) { qnh = clamp(Number(m[1]), 850, 1085); continue; }
+      m = /^(FEW|SCT|BKN|OVC|VV)(\d{3})(?:CB|TCU)?$/.exec(tok);
+      if (m && (m[1] === 'BKN' || m[1] === 'OVC' || m[1] === 'VV')) {
+        ceilingLayers.push(clamp(Number(m[2]) * 100, 100, 50000));
+      }
+    }
+    if (windSpd == null || tempC == null || qnh == null || visibilityM == null) {
+      throw weatherError('invalid', 'The live EHEH METAR is incomplete.');
+    }
+    const ceilingFt = ceilingLayers.length ? Math.min(...ceilingLayers) : 30000;
+    const ceilingEstimated = false;
+    const dir = windDir == null ? 0 : windDir;
+    // METAR winds are true; the trainer uses magnetic directions.
+    const magDir = mod(dir - STATION.varDeg, 360);
+    const gust = Math.max(windSpd, gustKt == null ? windSpd : gustKt);
+    const visKm = formatVisKm(visibilityM);
+    const wind = windComponents(magDir, windSpd, runwayId || '21');
+    const gustText = gust > windSpd ? 'G' + gust : '';
+    const ceilText = ceilingLayers.length ? `ceiling ${ceilingFt} ft AGL` : 'no ceiling reported';
+    const label = `LIVE METAR · QNH ${qnh} hPa · wind ${String(magDir).padStart(3, '0')}°/${windSpd}${gustText} kt MAG · ${ceilText} · vis ${visKm} km · ${tempC}°C`;
+    return {
+      source: 'live', sourceName: 'VATSIM METAR', sourceType: 'metar', station: STATION.id,
+      observedAt: null, rawMetar: text,
+      qnh, windDir: magDir, windSpd, gustKt: gust, tempC,
+      ceilingFt, ceilingAglFt: ceilingFt, ceilingEstimated, ceilingSource: 'metar',
+      ceilingNote: ceilingLayers.length ? 'ceiling from reported BKN/OVC layer' : 'no BKN/OVC ceiling reported',
+      visibilityM, visKm,
+      headwindKt: wind.headwindKt, crosswindKt: wind.crosswindKt, label
+    };
+  }
+
+  async function fetchMetar(runwayId, opts) {
+    const options = opts || {};
+    const fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    if (!fetchImpl) throw weatherError('network', 'Live METAR is unavailable in this browser.');
+    const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+    let controller = null, timer = null, timedOut = false;
+    if (typeof AbortController !== 'undefined') {
+      controller = new AbortController();
+      timer = setTimeout(() => { timedOut = true; try { controller.abort(); } catch (err) {} }, timeoutMs);
+    }
+    try {
+      const request = { headers: { Accept: 'text/plain' }, cache: 'no-store' };
+      if (controller) request.signal = controller.signal;
+      const res = await fetchImpl(METAR_URL, request);
+      if (!res || !res.ok) throw weatherError('http', 'Live METAR service returned an error.');
+      const raw = await res.text();
+      return parseMetar(raw, runwayId || '21');
+    } catch (err) {
+      if (err && typeof err.code === 'string' && err.message) throw err;
+      if (timedOut || (err && err.name === 'AbortError')) throw weatherError('timeout', 'Live METAR request timed out. Check connection and try again.');
+      throw weatherError('network', 'Unable to reach the live METAR service. Check connection and try again.');
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
   function withRunway(weather, runwayId) {
     if (!weather || typeof weather !== 'object') return weather;
     const wind = windComponents(Number(weather.windDir) || 0, Number(weather.windSpd) || 0, runwayId);
@@ -216,6 +305,9 @@
 
   const api = {
     API_URL,
+    METAR_URL,
+    parseMetar,
+    fetchMetar,
     STATION,
     CURRENT_FIELDS,
     buildUrl,

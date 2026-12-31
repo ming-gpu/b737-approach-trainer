@@ -18,7 +18,7 @@ function replay(runway, variant, transition, short) {
   if (short) {
     startShortFinal();
   } else {
-    setBaro('capt', targetQnh());
+    setBaro('capt', targetQnh(), { activate: true });
     if (ACTIVE.hasLoc) {
       pressXfer();
       setCrs(activeCrs());

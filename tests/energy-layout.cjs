@@ -278,7 +278,11 @@ async function waitFor(p, fn, timeout = 15000, interval = 30) {
   // Full guided approach and landing flow with linked BARO and no IDENT.
   await p.locator('#baroCaptKnob').focus();
   for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowDown');
-  if ((await txt(p, '#baroCapt')) !== '1008') fail('BARO did not set 1008');
+  if ((await txt(p, '#baroCapt')) !== 'STD' || (await txt(p, '#pfdQnhPreselect')) !== '1003') fail('BARO keys did not preselect 1003 while STD');
+  for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowUp');
+  if ((await txt(p, '#baroCapt')) !== 'STD' || (await txt(p, '#pfdQnhPreselect')) !== '1008') fail('BARO keys did not preselect 1008 while STD');
+  await p.locator('#baroCaptKnob').click();
+  if ((await txt(p, '#baroCapt')) !== '1008') fail('BARO push did not switch to 1008 QNH');
   await p.locator('#navXfer').click();
   await p.locator('#navCrsKnob').focus();
   for (let i = 0; i < 132; i++) await p.keyboard.press('ArrowRight');

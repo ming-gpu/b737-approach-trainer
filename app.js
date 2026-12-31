@@ -4,6 +4,11 @@
    ========================================================================== */
 (function () {
   'use strict';
+  const query = typeof window !== 'undefined' ? window.location.search : '';
+  const EXPLICIT_SETUP = /[?&](setup|atc)=1(?:&|$)/.test(query);
+  const EXPLICIT_LEGACY = /[?&]legacy=1(?:&|$)/.test(query);
+  const LEGACY_START = EXPLICIT_LEGACY || (!EXPLICIT_SETUP &&
+    typeof navigator !== 'undefined' && navigator.webdriver);
 
   /* ------------------------------------------------------------------------
      Helpers
@@ -222,8 +227,8 @@
     {
       id: 'baro', control: 'baro', label: 'ALTIMETERS', expect: 'QNH 1008',
       title: 'Altimeters', focusExpect: 'QNH 1008 hPa · CAPT and linked F/O',
-      instruction: 'Both altimeters start at STD. At EH594 switch to QNH: set 1008 hPa on the BARO knob next to CRS. The F/O altimeter follows the Captain. Rotate or drag the knob to the required setting, or focus it and use the arrow keys. Clicking pushes STD.',
-      hint: 'Rotate or drag the BARO knob up or down, scroll over it, or focus it and use the arrow keys until it reads QNH 1008. If the readout says STD, leave standard pressure and turn toward 1008; F/O is linked.',
+      instruction: 'Both altimeters start at STD. Preselect 1008 hPa by rotating or dragging the BARO knob next to CRS; the white window under STD shows the preselected QNH. At EH594 push (click) the knob to switch to QNH. The F/O altimeter follows the Captain.',
+      hint: 'Rotate or drag the BARO knob, scroll over it, or focus it and use the arrow keys to preselect 1008 under STD. Then push (click) the knob to leave standard pressure and set QNH. F/O is linked.',
       done: 'Altimeters set to QNH 1008.'
     },
     {
@@ -329,13 +334,13 @@
       a.expect = `QNH ${q}`;
       a.focusExpect = `QNH ${q} hPa · CAPT and linked F/O`;
       if (ACTIVE.random && !ACTIVE.baroStd) {
-        a.instruction = `QNH ${q} hPa is already set for this simulator random start. Verify both altimeters read QNH ${q}; F/O is linked. If STD is shown, rotate or drag the BARO knob to the required setting.`;
+        a.instruction = `QNH ${q} hPa is already set for this simulator random start. Verify both altimeters read QNH ${q}; F/O is linked. If STD is shown, rotate or drag the BARO knob to preselect ${q}, then push the knob to switch to QNH.`;
         a.hint = `QNH ${q} hPa is already set. Check CAPT and linked F/O read QNH ${q} and leave it for the approach.`;
       } else {
         a.instruction = ACTIVE.legacyQnhSwitch
-          ? `Both altimeters start at STD. At ${fix} switch to QNH: set ${q} hPa on the BARO knob next to CRS. The F/O altimeter follows the Captain. Rotate or drag the knob to the required setting, or focus it and use the arrow keys. Clicking pushes STD.`
-          : `Both altimeters start at STD. This transition has no QNH-switch fix: set ${q} hPa before starting the approach. Rotate or drag the BARO knob to the required setting, or focus it and use the arrow keys. Clicking pushes STD.`;
-        a.hint = `Rotate or drag the BARO knob up or down, scroll over it, or focus it and use the arrow keys until it reads QNH ${q}. If the readout says STD, leave standard pressure and turn toward ${q}; F/O is linked.`;
+          ? `Both altimeters start at STD. Preselect ${q} hPa by rotating or dragging the BARO knob next to CRS; the white window under STD shows the preselected QNH. At ${fix} push (click) the knob to switch to QNH. The F/O altimeter follows the Captain.`
+          : `Both altimeters start at STD. This transition has no QNH-switch fix: preselect ${q} hPa by rotating or dragging the BARO knob next to CRS, then push (click) the knob to switch to QNH before starting the approach. The F/O altimeter follows the Captain.`;
+        a.hint = `Rotate or drag the BARO knob up or down, scroll over it, or focus it and use the arrow keys to preselect ${q} in the white window under STD. Then push (click) the knob to switch from STD to QNH. F/O is linked.`;
       }
       a.done = `Altimeters set to QNH ${q}.`;
     }
@@ -345,7 +350,7 @@
     if (ACTIVE.procedural) {
       const { flaps, autobrake } = ACTIVE.plan;
       a.focusExpect = `QNH ${q} hPa · both altimeters`;
-      a.instruction = `At ${fix}, set CAPT BARO and open ATC / CDU to set F/O BARO independently. Cross-check both settings.`;
+      a.instruction = `Preselect ${q} hPa on CAPT BARO while STD is selected, then push the knob at ${fix} to switch to QNH. Open ATC / CDU to set F/O BARO independently and cross-check both settings.`;
       a.hint = `Set both to ${q} hPa. Confirm each checklist response after checking the indication.`;
       Object.assign(APPROACH_MAP.autobrake, {
         expect: autobrake, focusExpect: `Autobrake ${autobrake} · armed`,
@@ -592,7 +597,7 @@
     'pitchLadder', 'speedTapeTicks', 'altTapeTicks', 'hdgTapeTicks',
     'pfdHorizon', 'pfdSpeedTrend', 'pfdBankPointer', 'pfdBankScale', 'pfdSlipSkid', 'pfdSpeedLimits', 'pfdFlapSpeeds', 'pfdTas', 'pfdMach', 'pfdIlsId', 'pfdDme', 'fdPitchBar', 'fdRollBar',
     'pfdLocPtr', 'pfdGsPtr', 'pfdVnavPtr', 'pfdVnavScale', 'pfdVnavDev', 'pfdSelAltBox', 'pfdAltBox', 'pfdVsBug',
-    'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
+    'spdBugMcp', 'spdBugVref', 'altBug', 'pfdIas', 'pfdAlt', 'pfdQnh', 'pfdQnhPreselect', 'pfdVs', 'pfdSelSpd', 'pfdSelAlt',
     'pfdGs', 'pfdVsPtr', 'pfdIlsScale', 'pfdHdgBug', 'pfdProc',
     'pfpHdg', 'pfdCrs', 'pfdRa', 'pfdFlaps', 'pfdVref', 'pfdIlsDev', 'fmaAt', 'fmaRoll', 'fmaPitch', 'fmaAp',
     'fmaRollArmed', 'fmaPitchArmed', 'fmaAp2', 'fmaHlAt', 'fmaHlRoll', 'fmaHlPitch', 'fmaHlAp',
@@ -1624,6 +1629,13 @@
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.34, 'sine', 0.07, i * 0.13));
       }
     },
+    radioChime() {
+      if (this.muted) return;
+      if (!this.playSample('chimeComplete', { gain: 0.42 })) {
+        this.tone(880, 0.11, 'sine', 0.055);
+        this.tone(1174.66, 0.18, 'sine', 0.055, 0.12);
+      }
+    },
     warn() {
       if (this.muted) return;
       if (!this.playSample('warning')) {
@@ -2129,6 +2141,8 @@
     dom.pfdAlt.setAttribute('font-size', altText.length > 4 ? '13.4' : '15.5');
     dom.pfdSelAlt.textContent = String(m.alt);
     dom.pfdQnh.textContent = state.baro.captStd ? 'STD' : `${state.baro.capt} hPa`;
+    dom.pfdQnhPreselect.textContent = state.baro.captStd ? String(state.baro.prevCapt) : '';
+    dom.pfdQnhPreselect.style.display = state.baro.captStd ? '' : 'none';
     const efis = state.efis;
     if (dom.pfdMins) {
       if (efis.minsActive) {
@@ -3434,6 +3448,15 @@
         rng: Math.random
       });
       if (route) {
+        // First point where the aircraft has left the runway strip. Radio
+        // clearance gates the taxi beyond this point, not the runway exit.
+        route.vacateDistanceM = 0;
+        for (let i = 0; i < route.points.length; i++) {
+          if (Math.abs(route.points[i].c) > EHEHTaxi.RUNWAY_HALF_WIDTH_M + 4) {
+            route.vacateDistanceM = route.cum[i];
+            break;
+          }
+        }
         sim.taxi = route;
         sim.taxiYawRate = 0;
         sim.phase = 'taxi';
@@ -3478,9 +3501,24 @@
     tickGroundSystems(s);
     const route = sim.taxi;
     const planned = EHEHTaxi.targetSpeedKt(route, route.distanceM);
-    const target = Math.min(Number(route.speedKt) || EHEHTaxi.TAXI_SPEED_KT, planned);
+    let target = Math.min(Number(route.speedKt) || EHEHTaxi.TAXI_SPEED_KT, planned);
+    const holdForGround = !!(sim.radio && !sim.radio.taxiCleared);
+    if (holdForGround) {
+      const vacate = Number(route.vacateDistanceM) || 0;
+      const remaining = Math.max(0, vacate - (Number(route.distanceM) || 0));
+      const limitKt = Math.sqrt(2 * EHEHTaxi.TAXI_BRAKE_MPS2 * remaining) * 1.943844;
+      target = Math.min(target, limitKt);
+    }
     sim.groundSpeed = EHEHTaxi.stepTaxiSpeed(sim.groundSpeed, target, s);
-    const step = sim.groundSpeed * 0.514444 * s;
+    let step = sim.groundSpeed * 0.514444 * s;
+    if (holdForGround) {
+      const vacate = Number(route.vacateDistanceM) || 0;
+      const remain = Math.max(0, vacate - (Number(route.distanceM) || 0));
+      if (step > remain) {
+        step = remain;
+        sim.groundSpeed = Math.min(sim.groundSpeed, 0.4);
+      }
+    }
     route.distanceM = Math.min(route.lengthM, (Number(route.distanceM) || 0) + step);
     if (!route.parked && route.distanceM >= route.lengthM - 1e-9) {
       route.distanceM = route.lengthM;
@@ -3791,13 +3829,21 @@
   }
 
   function renderBaroNav() {
-    dom.baroCaptKnob.title = ACTIVE.procedural ? 'Captain BARO. Set F/O pressure in ATC / CDU.' : 'Drag, scroll or use arrow keys to set QNH. Click to push STD. F/O altimeter follows CAPT.';
-    dom.baroCaptKnob.setAttribute('aria-label', ACTIVE.procedural ? 'Captain altimeter setting, click to push STD' : 'Altimeter setting (CAPT and F/O linked), click to push STD');
-    dom.baroCapt.textContent = state.baro.captStd ? 'STD' : String(state.baro.capt);
-    dom.baroCapt.classList.toggle('std', state.baro.captStd);
-    dom.baroCaptKnob.setAttribute('aria-valuenow', String(state.baro.capt));
-    dom.baroCaptKnob.setAttribute('aria-valuetext', (state.baro.captStd ? 'Standard pressure 1013 hectopascals' : `${state.baro.capt} hectopascals`) + (ACTIVE.procedural ? ', captain' : ', linked to first officer'));
-    dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((state.baro.capt - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
+    const b = state.baro;
+    const dialed = b.captStd ? b.prevCapt : b.capt;
+    dom.baroCaptKnob.title = ACTIVE.procedural
+      ? `Captain BARO. Rotate to ${b.captStd ? 'preselect QNH' : 'set QNH'}; click to ${b.captStd ? 'switch to QNH' : 'push STD'}. Set F/O pressure in ATC / CDU.`
+      : `Drag, scroll or use arrow keys to ${b.captStd ? 'preselect QNH' : 'set QNH'}. Click to ${b.captStd ? 'switch to QNH' : 'push STD'}. F/O altimeter follows CAPT.`;
+    dom.baroCaptKnob.setAttribute('aria-label', ACTIVE.procedural
+      ? `Captain altimeter setting, ${b.captStd ? 'QNH ' + b.prevCapt + ' preselected, click to switch to QNH' : 'QNH ' + b.capt + ', click to push STD'}`
+      : `Altimeter setting (CAPT and F/O linked), ${b.captStd ? 'QNH ' + b.prevCapt + ' preselected, click to switch to QNH' : 'QNH ' + b.capt + ', click to push STD'}`);
+    dom.baroCapt.textContent = b.captStd ? 'STD' : String(b.capt);
+    dom.baroCapt.classList.toggle('std', b.captStd);
+    dom.baroCaptKnob.setAttribute('aria-valuenow', String(dialed));
+    dom.baroCaptKnob.setAttribute('aria-valuetext', (b.captStd
+      ? `Standard pressure 1013 hectopascals, QNH ${b.prevCapt} preselected`
+      : `${b.capt} hectopascals`) + (ACTIVE.procedural ? ', captain' : ', linked to first officer'));
+    dom.baroCaptKnob.style.setProperty('--rot', (-135 + ((dialed - QNH_MIN) / (QNH_MAX - QNH_MIN)) * 270).toFixed(1) + 'deg');
 
     const n = state.nav;
     const isRnp = !!(ACTIVE && ACTIVE.isRnp);
@@ -5658,7 +5704,7 @@
       new ResizeObserver(scheduleApproachChartSync).observe(approachLegsHost);
     }
     const btn = document.getElementById('approachBtn');
-    if (btn) btn.addEventListener('click', openApproachDialog);
+    if (btn) btn.addEventListener('click', LEGACY_START ? openApproachDialog : () => ArrivalRadio.openSetup());
     const plateBtn = document.getElementById('plateBtn');
     if (plateBtn) plateBtn.addEventListener('click', openPlateDialog);
     const randomBtn = document.getElementById('randomApproachBtn');
@@ -5918,20 +5964,38 @@
   /* ------------------------------------------------------------------------
      Mutations: baro, course, MCP, autobrake, transponder
      ------------------------------------------------------------------------ */
-  function setBaro(which, value) {
+  // Rotating a BARO knob while STD is selected preselects the QNH memory
+  // without leaving standard pressure. Pushing the knob switches to it.
+  function setBaro(which, value, opts) {
     if (which !== 'capt' && which !== 'fo') return;
     const v = clamp(Math.round(value), QNH_MIN, QNH_MAX);
     const b = state.baro;
+    const activate = !!(opts && opts.activate);
     if (ACTIVE.procedural) {
+      const key = which === 'fo' ? 'prevFo' : 'prevCapt';
+      if (b[which + 'Std'] && !activate) {
+        if (b[key] === v) return;
+        b[key] = v;
+        sound.click();
+        handleChange();
+        return;
+      }
       b[which] = v;
       b[which + 'Std'] = false;
-      b[which === 'fo' ? 'prevFo' : 'prevCapt'] = v;
+      b[key] = v;
       sound.click();
       handleChange();
       return;
     }
-    if (b.capt === v && !b.captStd) return;
     // F/O altimeter is linked to the Captain's BARO setting.
+    if (b.captStd && !activate) {
+      if (b.prevCapt === v && b.prevFo === v) return;
+      b.prevCapt = v; b.prevFo = v;
+      sound.click();
+      handleChange();
+      return;
+    }
+    if (b.capt === v && !b.captStd && !b.foStd) return;
     b.captStd = false; b.foStd = false;
     b.capt = v; b.fo = v;
     b.prevCapt = v; b.prevFo = v;
@@ -5939,7 +6003,8 @@
     handleChange();
   }
 
-  // EFIS BARO knob push: selects standard pressure (STD, 1013 hPa); push again returns to QNH.
+  // EFIS BARO knob push: switches between STD (1013 hPa) and the selected or
+  // preselected QNH without losing the memory value.
   function pushBaroStd(which) {
     if (which !== 'capt' && which !== 'fo') return;
     const b = state.baro;
@@ -6594,7 +6659,8 @@
      ------------------------------------------------------------------------ */
   function bindKnobs() {
     bindKnob(dom.baroCaptKnob, {
-      get: () => state.baro.capt, apply: (v) => setBaro('capt', v),
+      get: () => state.baro.captStd ? state.baro.prevCapt : state.baro.capt,
+      apply: (v) => setBaro('capt', v),
       step: 1, sensitivity: 1 / 8, min: QNH_MIN, max: QNH_MAX,
       onClick: () => pushBaroStd('capt')
     });
@@ -7379,6 +7445,9 @@
     ArrivalRadio.bind({
       pause: () => setPaused(!paused),
       paused: () => paused,
+      setPaused: next => { if (paused !== !!next) setPaused(!!next); },
+      chime: () => { if (sound.radioChime) sound.radioChime(); },
+      invalid: () => sound.invalid(),
       refresh: renderAll,
       route: replaceArrivalRoute,
       endLeg() {
@@ -7398,7 +7467,7 @@
       current: () => ({ sim, p: ACTIVE, baro: state.baro }),
       established: () => ACTIVE.isRnp ? state.mcp.modes.rollMode === 'LNAV' && state.nav.verified :
         state.mcp.modes.locCaptured || (ilsApproachConfigured() && Math.abs(sim.locDots) < 1),
-      fo: v => v == null ? (!state.baro.foStd && pushBaroStd('fo')) : setBaro('fo', v),
+      fo: v => v == null ? (!state.baro.foStd && pushBaroStd('fo')) : setBaro('fo', v, { activate: true }),
       progress() {
         const next = activeNextWaypoint();
         return { ...ACTIVE.plan, wp: next?.wp.name, dist: next?.dist,
@@ -7412,6 +7481,11 @@
     sound.preload();
     resetRun(true);
     resizeCockpit();
+    if (!LEGACY_START) {
+      document.body.classList.add('arrival-default');
+      if (!paused) setPaused(true);
+      ArrivalRadio.openSetup({ initial: true });
+    }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(resizeCockpit).catch(() => {});
     window.__trainerSnapshot = () => JSON.parse(JSON.stringify({ scenario: ACTIVE, sim, state, guided: { done: guided ? guided.done : {}, focusId: guided ? guided.focusId : null, mode: guided ? guided.mode : null, phase: guided ? guided.phase : null }, runway: { halfWidthNm: RUNWAY.halfWidthNm, ldaNm: RUNWAY.ldaNm } }));
     requestAnimationFrame(tick);
