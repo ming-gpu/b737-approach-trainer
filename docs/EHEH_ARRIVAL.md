@@ -14,6 +14,8 @@ Open **ATC / CDU** to use the radio or flight computer. The aircraft keeps flyin
 6. On final, acknowledge the handoff to **Eindhoven Tower 131.005**. Tower issues the landing clearance later. Acknowledge it separately.
 7. For a missed approach, monitor the flight modes, manage configuration, altitude and lateral navigation, and report the go-around in the radio panel. Review the procedure on the plate.
 
+The CDU face follows the Boeing 737 MAX FCOM 11.10.1 and 11.10.4 layout: six line-select keys per side of the portrait display, 24-character rows, `DEP ARR`, `ATC`, `VNAV`, `FMC COMM`, `MENU`, `N1 LIMIT`, separate brightness/`EXEC` column, and the 3 x 4 numeric pad beside the lower four alpha rows. The brightness rocker changes screen intensity. `ATC`, `VNAV`, `FMC COMM`, `MENU` and `N1 LIMIT` are present as hardware keys; their aircraft pages are not modelled.
+
 ## Aircraft model
 
 The arrival CDU uses a weight-scaled speed estimate anchored at 65,752 kg. The target adds half the headwind and the gust increment, limited to 5–20 kt. The selected weight affects drag and acceleration. Weight stays constant during the flight. The trainer estimates static temperature from surface weather and a standard lapse rate.

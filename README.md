@@ -19,7 +19,7 @@ Open **Approach**, select a runway, procedure and transition, then choose the fi
 
 ## Continuous ATC arrival
 
-**Start ATC** launches a running flight at FL120, 250 KIAS, 18 NM before DENUT or LNO. The first flight is inbound direct DENUT. Amsterdam Control eventually clears the DENUT 2E arrival; later calls depend on aircraft position and acknowledged radio instructions. Use **ATC / CDU** to acknowledge calls, access the self-hosted STAR PDF and program the real 737-style CDU.
+**Start ATC** launches a running flight at FL120, 250 KIAS, 18 NM before DENUT or LNO. The first flight is inbound direct DENUT. Amsterdam Control eventually clears the DENUT 2E arrival; later calls depend on aircraft position and acknowledged radio instructions. Use **ATC / CDU** to acknowledge calls, access the self-hosted STAR PDF and program the CDU, whose key layout follows the 737 MAX FCOM.
 
 Select the STAR on **DEP ARR** → **EHEH ARR** (`2R`) and check the active leg on **LEGS** before pressing **EXEC**. STAR selection adds charted tracks but does not clear the aircraft down or move it. Later, select the assigned approach separately. Approach expectation is not approach clearance. If the STAR reaches EHOJI without execution of the cleared approach, the route continues to EHOJI rather than switching to the approach. The QNH arrives with the CDO clearance; Tower issues landing clearance separately. Radio calls and the flight clock continue while the radio/CDU panel is open. Use **Pause** explicitly or the **1× / 2× / 4× / 8×** control, which returns to real time when a call needs a response. See [Eindhoven arrival exercise](docs/EHEH_ARRIVAL.md).
 

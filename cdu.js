@@ -91,19 +91,15 @@
     ]
   };
 
-  const KEY_ALPHA = [
-    'A', 'B', 'C', 'D', 'E',
-    'F', 'G', 'H', 'I', 'J',
-    'K', 'L', 'M', 'N', 'O',
-    'P', 'Q', 'R', 'S', 'T',
-    'U', 'V', 'W', 'X', 'Y',
-    'Z', '/', 'SP'
+  // 737 MAX layout from FCOM 11.10.1. The bottom four alpha rows sit
+  // beside the numeric pad; A-J occupy the two rows above it.
+  const ALPHA_ROWS = [
+    ['A', 'B', 'C', 'D', 'E'], ['F', 'G', 'H', 'I', 'J'],
+    ['K', 'L', 'M', 'N', 'O'], ['P', 'Q', 'R', 'S', 'T'],
+    ['U', 'V', 'W', 'X', 'Y'], ['Z', 'SP', 'DEL', '/', 'CLR']
   ];
-  const KEY_NUM = [
-    '7', '8', '9', 'CLR',
-    '4', '5', '6', 'DEL',
-    '1', '2', '3', '.',
-    '0', '-', '+/-'
+  const NUM_ROWS = [
+    ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '+/-']
   ];
 
   function esc(value) {
@@ -536,6 +532,7 @@
       internalRoute: null,
       preExecuteLiveSig: '',
       fix: HOLD_FIX,
+      brightness: 100,
       lskActions: {}
     };
     return state;
@@ -799,6 +796,19 @@
     if (k === 'PREV') { prevPage(state); render(state); return; }
     if (k === 'NEXT') { nextPage(state); render(state); return; }
     if (k === 'EXEC') { executeSelection(state); render(state); return; }
+    if (k === '-BRT+') {
+      state.brightness = state.brightness === 100 ? 72 : state.brightness === 72 ? 46 : 100;
+      render(state);
+      return;
+    }
+    if (['ATC', 'VNAV', 'FMC COMM', 'MENU', 'N1 LIMIT'].includes(k)) {
+      if (state.mode === 'mount') {
+        state.message = k + ' PAGE NOT MODELLED';
+        state.messageKind = 'info';
+        render(state);
+      }
+      return;
+    }
     if (k === 'CLR') { clearScratch(state); render(state); return; }
     if (k === 'DEL') {
       if (state.scratchError) {
@@ -1205,42 +1215,83 @@
     return html;
   }
 
-  function renderKeys(state) {
-    const alpha = KEY_ALPHA.map((label) => {
-      if (label === 'SP') {
-        return '<button type="button" class="cdu-key cdu-alpha-key cdu-sp" data-key="SP" aria-label="Space">SP</button>';
-      }
-      return '<button type="button" class="cdu-key cdu-alpha-key" data-key="' + esc(label) + '">' + esc(label) + '</button>';
-    }).join('');
-    const numeric = KEY_NUM.map((label) => {
-      const extra = label === 'CLR' || label === 'DEL' ? ' cdu-edit-key' : '';
-      return '<button type="button" class="cdu-key cdu-num-key' + extra + '" data-key="' + esc(label) + '">' + esc(label) + '</button>';
-    }).join('');
-    const pending = isPending(state);
-    const exec = '<button type="button" class="cdu-key cdu-exec' + (pending ? ' is-lit' : '') + '" data-key="EXEC" aria-pressed="' + (pending ? 'true' : 'false') + '" data-lit="' + (pending ? 'true' : 'false') + '">' +
-      '<span class="cdu-exec-lamp" aria-hidden="true"></span>' +
-      '<span class="cdu-exec-label">EXEC</span>' +
-      '</button>';
-    return { alpha: alpha, numeric: numeric + exec };
+  function keyButton(key, label, col, row, extraClass) {
+    const shown = String(label).split('\n').map(esc).join('<br>');
+    const style = col ? ' style="grid-column:' + col + ';grid-row:' + row + '"' : '';
+    const cls = 'cdu-key' + (extraClass ? ' ' + extraClass : '');
+    return '<button type="button" class="' + cls + '" data-key="' + esc(key) + '"' + style + '>' + shown + '</button>';
+  }
+
+  function renderFunctionKeys(state, pending) {
+    // 737 MAX FCOM 11.10.1 function cluster: five keys across each of two
+    // rows, with the brightness rocker and EXEC separated at the right.
+    const rows = [
+      [['INIT REF', 'INIT\nREF'], ['RTE', 'RTE'], ['DEP ARR', 'DEP\nARR'], ['ATC', 'ATC'], ['VNAV', 'VNAV']],
+      [['FIX', 'FIX'], ['LEGS', 'LEGS'], ['HOLD', 'HOLD'], ['FMC COMM', 'FMC\nCOMM'], ['PROG', 'PROG']]
+    ];
+    let html = '<div class="cdu-functions" role="group" aria-label="CDU function keys">';
+    rows.forEach(function (row, r) {
+      row.forEach(function (entry, c) {
+        html += keyButton(entry[0], entry[1], c + 1, r + 1, 'cdu-fkey');
+      });
+    });
+    html += '<div class="cdu-exec-column">' +
+      '<button type="button" class="cdu-key cdu-brt-key" data-key="-BRT+">−BRT+</button>' +
+      '<span class="cdu-exec-well" aria-hidden="true"><span class="cdu-exec-lamp"></span></span>' +
+      '<button type="button" class="cdu-key cdu-exec' + (pending ? ' is-lit' : '') + '" data-key="EXEC" aria-pressed="' + (pending ? 'true' : 'false') + '" data-lit="' + (pending ? 'true' : 'false') + '" aria-label="Execute">EXEC</button>' +
+      '</div>';
+    html += '</div>';
+    return html;
+  }
+
+  function renderKeypadKeys() {
+    // 737 MAX FCOM 11.10.4: A-E and F-J sit above the numeric pad. The
+    // numeric 3 x 4 block is level with K-O through Z-CLR.
+    let html = '<div class="cdu-keypad-grid">';
+    html += keyButton('MENU', 'MENU', 1, 1, 'cdu-fkey');
+    html += keyButton('N1 LIMIT', 'N1\nLIMIT', 2, 1, 'cdu-fkey');
+    html += keyButton('PREV', 'PREV\nPAGE', 1, 2, 'cdu-fkey');
+    html += keyButton('NEXT', 'NEXT\nPAGE', 2, 2, 'cdu-fkey');
+    ALPHA_ROWS.forEach(function (row, r) {
+      row.forEach(function (label, c) {
+        const visual = label === '/' ? '/' : label;
+        html += keyButton(label, visual, 5 + c, r + 1, 'cdu-alpha-key');
+      });
+    });
+    NUM_ROWS.forEach(function (row, r) {
+      row.forEach(function (label, c) {
+        const visual = label === '.' ? '•' : label;
+        html += keyButton(label, visual, c + 1, r + 3, 'cdu-num-key');
+      });
+    });
+    html += '</div>';
+    return html;
   }
 
   function render(state) {
     if (!state || state.destroyed || !state.root) return;
     const view = buildView(state);
-    const keys = renderKeys(state);
     const msgLit = state.scratchError;
     const scratchText = state.scratch || '';
     const scratchClass = 'cdu-scratch' + (state.scratchError ? ' is-error' : '') + (scratchText ? '' : ' is-empty');
-
     const pending = isPending(state);
+
     state.root.setAttribute('data-page', state.page);
     state.root.setAttribute('data-pending', pending ? 'true' : 'false');
+    state.root.setAttribute('data-msg', msgLit ? 'true' : 'false');
+    state.root.setAttribute('data-brightness', String(state.brightness || 100));
+    state.root.style.setProperty('--cdu-brightness', (state.brightness || 100) / 100);
+
     const screenHtml =
-      '<div class="cdu-title"' + (view.pageLabel ? ' data-page="' + esc(view.pageLabel) + '"' : '') + '><span class="cdu-title-text">' + esc(fitTitle(view.title)) + '</span></div>' +
+      '<div class="cdu-title">' +
+        '<span class="cdu-title-text">' + esc(fitTitle(view.title)) + '</span>' +
+        '<span class="cdu-title-page">' + esc(view.pageLabel || '') + '</span>' +
+      '</div>' +
       '<div class="cdu-rows">' + renderRows(view.rows) + '</div>' +
       '<div class="' + scratchClass + '" role="status" aria-live="polite">' + esc(scratchText) + '</div>';
-    // Hardware keys stay in the DOM. Only the display contents and annunciators
-    // update, so a live CDU refresh cannot swallow a button press.
+
+    // Hardware keys, housing and legends are built once. Live refreshes only
+    // replace display characters and annunciator state.
     if (!state.root.querySelector('.cdu-bezel')) {
       state.root.innerHTML =
         '<div class="cdu-bezel">' +
@@ -1248,35 +1299,23 @@
           '<i class="cdu-screw cdu-screw-tr" aria-hidden="true"></i>' +
           '<i class="cdu-screw cdu-screw-bl" aria-hidden="true"></i>' +
           '<i class="cdu-screw cdu-screw-br" aria-hidden="true"></i>' +
-          '<div class="cdu-topbar">' +
-            '<span class="cdu-brand">BOEING 737 MAX</span>' +
-            '<span class="cdu-model">CDU</span>' +
-            '<span class="cdu-msg' + (msgLit ? ' is-lit' : '') + '"><i class="cdu-msg-lamp" aria-hidden="true"></i>MSG</span>' +
-          '</div>' +
           '<div class="cdu-display-shell">' +
             renderLskColumn('left') +
             '<div class="cdu-screen" role="region" aria-label="CDU screen">' + screenHtml + '</div>' +
             renderLskColumn('right') +
           '</div>' +
-          '<div class="cdu-functions">' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="INIT REF">INIT REF</button>' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="RTE">RTE</button>' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="DEP ARR">DEP ARR</button>' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="LEGS">LEGS</button>' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="PROG">PROG</button>' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="FIX">FIX</button>' +
-            '<button type="button" class="cdu-key cdu-fkey" data-key="HOLD">HOLD</button>' +
-            '<button type="button" class="cdu-key cdu-fkey cdu-page-key" data-key="PREV">PREV</button>' +
-            '<button type="button" class="cdu-key cdu-fkey cdu-page-key" data-key="NEXT">NEXT</button>' +
-          '</div>' +
-          '<div class="cdu-keypad">' +
-            '<div class="cdu-alpha">' + keys.alpha + '</div>' +
-            '<div class="cdu-numeric">' + keys.numeric + '</div>' +
+          '<div class="cdu-keyboard">' +
+            renderFunctionKeys(state, pending) +
+            renderKeypadKeys() +
+            '<span class="cdu-legend cdu-legend-call" aria-hidden="true">CALL</span>' +
+            '<span class="cdu-legend cdu-legend-fail" aria-hidden="true">FAIL</span>' +
+            '<span class="cdu-legend cdu-legend-msg" aria-hidden="true">MSG</span>' +
+            '<span class="cdu-legend cdu-legend-ofst" aria-hidden="true">OFST</span>' +
           '</div>' +
         '</div>';
     } else {
-      state.root.querySelector('.cdu-screen').innerHTML = screenHtml;
-      state.root.querySelector('.cdu-msg').classList.toggle('is-lit', msgLit);
+      const screen = state.root.querySelector('.cdu-screen');
+      if (screen) screen.innerHTML = screenHtml;
       const exec = state.root.querySelector('[data-key="EXEC"]');
       if (exec) {
         exec.classList.toggle('is-lit', pending);
