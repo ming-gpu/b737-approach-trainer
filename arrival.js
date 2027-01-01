@@ -258,13 +258,13 @@ window.ArrivalRadio = (() => {
         }
         break;
       case 'checkin':
-        if (distance <= 34) {
-          r.expected = true;
-          api.revealApproach();
-          transmit(sim, 'expect', station.arrival,
-            `Ryanair 4821, descend flight level 70, expect ${p.transitionName} approach for ${p.title}.`,
-            `Descend flight level 70, expect ${p.transitionName} for ${p.title}, Ryanair 4821.`);
-        }
+        // Reply promptly after the crew checks in on the new frequency instead
+        // of waiting for an arbitrary distance gate.
+        r.expected = true;
+        api.revealApproach();
+        transmit(sim, 'expect', station.arrival,
+          `Ryanair 4821, descend flight level 70, expect ${p.transitionName} approach for ${p.title}.`,
+          `Descend flight level 70, expect ${p.transitionName} for ${p.title}, Ryanair 4821.`);
         break;
       case 'expect':
         if (distance <= 12 && distance > 1.5 && elapsed >= 20) {
@@ -275,7 +275,7 @@ window.ArrivalRadio = (() => {
         break;
       case 'clearance':
         if (r.executed && r.approachCleared && sim.activeWp > route.entryIndex && sim.ilsAlong > 0 &&
-            sim.ilsAlong <= 8 && Math.abs(sim.runwayCrossNm) < 0.55 && api.established()) {
+            sim.ilsAlong <= 6.1 && Math.abs(sim.runwayCrossNm) < 0.55 && api.established()) {
           transmit(sim, 'tower', station.arrival,
             'Ryanair 4821, contact Eindhoven Tower 131.005.',
             '131.005, Ryanair 4821.');
@@ -291,7 +291,7 @@ window.ArrivalRadio = (() => {
         }
         break;
       case 'final':
-        if (sim.ilsAlong <= 5 && sim.ilsAlong > 0 && api.established()) {
+        if (sim.ilsAlong > 0 && api.established()) {
           const wind = `${String(p.windDir).padStart(3, '0')} degrees ${p.windSpd} knots`;
           transmit(sim, 'landing', station.tower,
             `Ryanair 4821, wind ${wind}, runway ${rw}, cleared to land.`,

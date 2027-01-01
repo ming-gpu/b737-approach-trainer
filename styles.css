@@ -59,7 +59,11 @@ button:focus-visible, [role="slider"]:focus-visible {
   border-bottom: 1px solid #1e2c3b;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
   position: relative;
-  z-index: 100;
+  z-index: 180;
+}
+/* Leave room for auto-revealing full-screen browser chrome at the top edge. */
+@media (display-mode: fullscreen) and (min-width: 1181px) {
+  .topbar { height: calc(62px + 24px); padding-top: 24px; }
 }
 .brand { display: flex; align-items: center; gap: 11px; flex: none; }
 .brand-mark {

@@ -561,6 +561,12 @@
   let state = freshState();
   let guided = null; // replaced by resetRun()
   let paused = false;
+  let windowFocused = true;
+  let backgroundTimer = null;
+  let backgroundLastWall = 0;
+  let backgroundRafSerial = 0;
+  let backgroundRafSeen = 0;
+  let lastRafWall = 0;
 
   const sim = {
     t: 0,
@@ -6640,7 +6646,16 @@
     window.addEventListener('blur', () => {
       manualInput.keys.clear();
       manualInput.pointers.clear();
+      windowFocused = false;
+      updateBackgroundSimulation();
     });
+    window.addEventListener('focus', () => {
+      windowFocused = true;
+      updateBackgroundSimulation();
+    });
+    document.addEventListener('visibilitychange', updateBackgroundSimulation);
+    windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+    updateBackgroundSimulation();
   }
 
   /* ------------------------------------------------------------------------
@@ -8026,6 +8041,32 @@
   }
 
   function bindChrome() {
+    const topbarButtonAt = (x, y) => {
+      const buttons = document.querySelectorAll('.topbar button');
+      for (const btn of buttons) {
+        if (btn.disabled) continue;
+        const r = btn.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+        const style = getComputedStyle(btn);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        return btn;
+      }
+      return null;
+    };
+    // Keep top-bar controls clickable if a full-screen browser overlay or a
+    // decorative layer covers the upper part of the button hit area.
+    window.addEventListener('click', (e) => {
+      if (e.defaultPrevented || (e.button != null && e.button !== 0)) return;
+      if (isDialogOpen() || zoomedDisplay) return;
+      if (dom.completeModal && !dom.completeModal.hidden) return;
+      if (e.target && e.target.closest && e.target.closest('.topbar button')) return;
+      const btn = topbarButtonAt(e.clientX, e.clientY);
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      btn.click();
+    }, true);
     const unlockSound = (e) => {
       if (e.target && e.target.closest && e.target.closest('#soundBtn')) return;
       sound.ensure(true);
@@ -8269,25 +8310,76 @@
   }
 
   /* ------------------------------------------------------------------------
-     Animation loop + startup
+     Animation loop + background simulation
      ------------------------------------------------------------------------ */
+  const MAX_SIM_CATCHUP_MS = 30 * 60 * 1000;
+
+  function stepSimulation(dt) {
+    const steps = sim.radio ? ArrivalRadio.rate() : 1;
+    for (let i = 0; i < steps; i++) {
+      sim.t += dt / 1000;
+      tickGear(dt);
+      tickFlaps(dt);
+      tickFlight(dt);
+      updateMinsState();
+      radioCallouts.update();
+      checkDecisionPoint();
+      if (sim.radio) ArrivalRadio.step(ACTIVE, sim);
+    }
+  }
+
+  function advanceSimulation(elapsedMs) {
+    if (paused || !(elapsedMs > 0)) return;
+    let remaining = Math.min(elapsedMs, MAX_SIM_CATCHUP_MS);
+    while (remaining > 0) {
+      const dt = Math.min(100, remaining);
+      stepSimulation(dt);
+      remaining -= dt;
+    }
+  }
+
+  function startBackgroundTimer() {
+    if (backgroundTimer) return;
+    backgroundLastWall = performance.now();
+    backgroundRafSeen = backgroundRafSerial;
+    backgroundTimer = setInterval(() => {
+      const wall = performance.now();
+      // A live requestAnimationFrame loop already advances the simulation.
+      if (backgroundRafSerial !== backgroundRafSeen) {
+        backgroundRafSeen = backgroundRafSerial;
+        backgroundLastWall = wall;
+        return;
+      }
+      if (!document.hidden && wall - lastRafWall < 250) return;
+      const elapsed = wall - backgroundLastWall;
+      backgroundLastWall = wall;
+      if (elapsed <= 0 || paused) return;
+      advanceSimulation(elapsed);
+      // Next rAF frame must not replay time already advanced here.
+      sim.lastFrame = 0;
+    }, 150);
+  }
+
+  function stopBackgroundTimer() {
+    if (!backgroundTimer) return;
+    clearInterval(backgroundTimer);
+    backgroundTimer = null;
+    sim.lastFrame = 0;
+  }
+
+  function updateBackgroundSimulation() {
+    const background = document.hidden || !windowFocused;
+    if (background) startBackgroundTimer();
+    else stopBackgroundTimer();
+  }
+
   function tick(now) {
+    lastRafWall = performance.now();
+    backgroundRafSerial += 1;
     if (!sim.lastFrame) sim.lastFrame = now;
     const dt = Math.min(100, Math.max(0, now - sim.lastFrame));
     sim.lastFrame = now;
-    if (!paused && dt > 0) {
-      const steps = sim.radio ? ArrivalRadio.rate() : 1;
-      for (let i = 0; i < steps; i++) {
-        sim.t += dt / 1000;
-        tickGear(dt);
-        tickFlaps(dt);
-        tickFlight(dt);
-        updateMinsState();
-        radioCallouts.update();
-        checkDecisionPoint();
-        if (sim.radio) ArrivalRadio.step(ACTIVE, sim);
-      }
-    }
+    if (!paused && dt > 0) stepSimulation(dt);
     const flapMoving = Math.abs(state.flapPos - flapTravelFor(state.flaps)) > 1e-4;
     const gearTransit = !!state.gear.transit;
     sound.update(dt / 1000, {

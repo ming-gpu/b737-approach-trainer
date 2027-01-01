@@ -76,6 +76,7 @@ function replay(skipApproach, landFull, options) {
       }
       if (stage === 'bypass') break;
       if (goAroundOnTower && stage === 'landing') {
+        for (let j = 0; j < 1000 && !onFinal(); j++) advance();
         flyMissed();
         ArrivalRadio.step(ACTIVE, sim);
         const report = r.log.at(-1);
@@ -98,9 +99,7 @@ function replay(skipApproach, landFull, options) {
           landingCalled = true;
           if (landFull) callLand();
         }
-        continue;
-      }
-      if (stage === 'taxi' && holdAtTaxi) {
+      } else if (stage === 'taxi' && holdAtTaxi) {
         const before = {
           distanceM: sim.taxi ? sim.taxi.distanceM : null,
           vacateDistanceM: sim.taxi ? sim.taxi.vacateDistanceM : null,
@@ -119,24 +118,25 @@ function replay(skipApproach, landFull, options) {
           }
         };
         break;
-      }
-      readback();
-      if (stage === 'star') {
-        execute(false);
-        setMcpValue('alt', 10000);
-        pressMcpMode('vnav');
-      } else if (stage === 'expect') {
-        setMcpValue('alt', 7000);
-      } else if (stage === 'clearance' && !skipApproach) {
-        execute(true);
-        setMcpValue('alt', 2000);
-        if (ACTIVE.hasLoc) { pressXfer(); setCrs(activeCrs()); }
-      } else if (stage === 'landing') {
-        if (landFull) callLand();
-        else break;
-      } else if (stage === 'parked') {
-        parked = true;
-        break;
+      } else {
+        readback();
+        if (stage === 'star') {
+          execute(false);
+          setMcpValue('alt', 10000);
+          pressMcpMode('vnav');
+        } else if (stage === 'expect') {
+          setMcpValue('alt', 7000);
+        } else if (stage === 'clearance' && !skipApproach) {
+          execute(true);
+          setMcpValue('alt', 2000);
+          if (ACTIVE.hasLoc) { pressXfer(); setCrs(activeCrs()); }
+        } else if (stage === 'landing') {
+          if (landFull) callLand();
+          else break;
+        } else if (stage === 'parked') {
+          parked = true;
+          break;
+        }
       }
     }
     if (landFull && r.executed && ACTIVE.hasLoc && !configured && sim.activeWp >= r.entryIndex && sim.phase === 'air') {
@@ -227,8 +227,10 @@ async function startManual(page, star, runway, variant) {
       const [starCall, handoff, expect, clearance, tower, landing] = result.log;
       assert.ok(starCall.t >= 25 && starCall.dist <= 14 && Math.abs(starCall.alt - 12000) < 140);
       assert.ok(handoff.toEntry <= 36 && expect.toEntry > 25 && expect.t - handoff.t >= 10);
+      assert.ok(expect.t - handoff.t <= 15, `expect reply delayed after handoff: ${expect.t - handoff.t}s`);
       assert.ok(clearance.toEntry <= 12 && clearance.toEntry > 10 && clearance.t - expect.t > 180);
-      assert.ok(tower.final <= 8 && landing.final <= 5 && result.cleared);
+      assert.ok(tower.final <= 8 && landing.final <= 8 && result.cleared);
+      assert.ok(landing.t - tower.t >= 10 && landing.t - tower.t <= 15, `landing clearance delayed after tower handoff: ${landing.t - tower.t}s`);
       if (i === 0) {
         const [, , , , , , vacate, taxi, parked] = result.log;
         assert.match(vacate.replies.find(s => s.correct).text, new RegExp(`Vacate via ${vacate.exit}, contact Ground 121\\.930`));
