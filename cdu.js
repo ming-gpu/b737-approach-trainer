@@ -580,6 +580,96 @@
     return '---';
   }
 
+  function effectiveLegSpeed(state, leg) {
+    if (!leg || typeof leg !== 'object') return null;
+    const key = up(pointName(leg));
+    if (key && Object.prototype.hasOwnProperty.call(state.speedOverrides, key)) {
+      const override = state.speedOverrides[key];
+      return override && override.speedKt != null ? Number(override.speedKt) : null;
+    }
+    return isNum(leg.speedKt) ? Number(leg.speedKt) : null;
+  }
+
+  function effectiveLegSpeedRule(state, leg) {
+    if (!leg || typeof leg !== 'object') return 'at';
+    const key = up(pointName(leg));
+    if (key && Object.prototype.hasOwnProperty.call(state.speedOverrides, key)) {
+      const entry = state.speedOverrides[key];
+      return entry && entry.rule ? entry.rule : 'at';
+    }
+    return leg.speedRule === 'max' || leg.speedRule === 'min' ? leg.speedRule : 'at';
+  }
+
+  function formatLegSpeed(state, leg) {
+    const speed = effectiveLegSpeed(state, leg);
+    if (speed == null) return '---';
+    const rule = effectiveLegSpeedRule(state, leg);
+    const suffix = rule === 'max' ? 'B' : (rule === 'min' ? 'A' : '');
+    return String(Math.round(speed)) + suffix;
+  }
+
+  function formatLegSpeedAlt(state, leg) {
+    return (formatLegSpeed(state, leg) + '/' + formatLegAlt(leg)).slice(0, 12);
+  }
+
+  function parseLegSpeedInput(raw) {
+    const text = up(raw).replace(/\s+/g, '');
+    if (!text) return { error: 'INVALID SPD' };
+    if (text === '-' || text === '---' || text === 'DEL' || text === 'DELETE') return { speedKt: null, rule: 'at' };
+    const parts = text.split('/');
+    if (parts.length > 2) return { error: 'INVALID SPD' };
+    if (parts.length === 2 && parts[1]) return { error: 'ALT READ ONLY' };
+    const speedPart = parts[0];
+    if (!speedPart || speedPart === '---') return { speedKt: null, rule: 'at' };
+    const match = speedPart.match(/^(\d{2,3})([AB])?$/i);
+    if (!match) return { error: 'INVALID SPD' };
+    const speed = Number(match[1]);
+    if (!Number.isInteger(speed) || speed < 100 || speed > 340) return { error: 'SPD 100-340 KT' };
+    const suffix = (match[2] || '').toUpperCase();
+    return { speedKt: speed, rule: suffix === 'B' ? 'max' : (suffix === 'A' ? 'min' : 'at') };
+  }
+
+  function applySpeedOverrideToLiveRoute(state, key, override) {
+    const write = (points) => {
+      if (!Array.isArray(points)) return;
+      points.forEach((leg) => {
+        if (up(pointName(leg)) !== key) return;
+        if (!override || override.speedKt == null) {
+          delete leg.speedKt;
+          delete leg.speedRule;
+        } else {
+          leg.speedKt = override.speedKt;
+          leg.speedRule = override.rule || 'at';
+        }
+      });
+    };
+    write(liveRoute(state));
+    write(state.internalRoute);
+  }
+
+  function commitLegSpeed(state, leg) {
+    if (state.scratchError) return;
+    if (!state.scratch) {
+      const current = effectiveLegSpeed(state, leg);
+      state.scratch = current != null ? String(Math.round(current)) : '';
+      return;
+    }
+    const parsed = parseLegSpeedInput(state.scratch);
+    if (parsed.error) {
+      setScratchError(state, parsed.error);
+      return;
+    }
+    const key = up(pointName(leg));
+    if (!key) {
+      setScratchError(state, 'INVALID FIX');
+      return;
+    }
+    const entry = parsed.speedKt == null ? null : { speedKt: parsed.speedKt, rule: parsed.rule || 'at' };
+    state.speedOverrides[key] = entry;
+    if (!isPending(state)) applySpeedOverrideToLiveRoute(state, key, entry);
+    clearScratch(state);
+  }
+
   function fitCell(value) {
     return String(value == null ? '' : value).slice(0, 12);
   }
@@ -629,6 +719,7 @@
       selVariant: null,
       selTransition: null,
       internalRoute: null,
+      speedOverrides: {},
       preExecuteLiveSig: '',
       fix: initialMissed && initialMissed.hold ? initialMissed.hold.fix : HOLD_FIX,
       brightness: 100,
@@ -684,7 +775,7 @@
       weightKg: f.weightKg,
       flaps: f.flaps,
       vref: f.vref,
-      routePoints: Array.isArray(f.routePoints) ? f.routePoints.map(pointName) : null,
+      routePoints: Array.isArray(f.routePoints) ? f.routePoints.map((p) => pointName(p) + (isNum(p.speedKt) ? ':' + p.speedKt + (p.speedRule || '') : '')) : null,
       starId: f.starId || state.expectedStar || '',
       starActive: !!f.starActive,
       executed: !!f.executed,
@@ -854,6 +945,9 @@
       return blocked(arrivalBlockedReason(state) || 'ARRIVAL ENDED');
     }
     syncFlight(state);
+    Object.keys(state.speedOverrides).forEach(function (key) {
+      applySpeedOverrideToLiveRoute(state, key, state.speedOverrides[key]);
+    });
     return true;
   }
 
@@ -1162,7 +1256,11 @@
             };
           })(name)
         });
-        put(row, 'right', row + 'R', 'ALT', formatLegAlt(leg));
+        put(row, 'right', row + 'R', 'SPD/ALT', formatLegSpeedAlt(state, leg), {
+          action: (function (legRef) {
+            return function () { commitLegSpeed(state, legRef); };
+          })(leg)
+        });
       }
     } else if (state.page === 'rte') {
       const route = pending ? pendingRoute(state) : activeRoute(state);

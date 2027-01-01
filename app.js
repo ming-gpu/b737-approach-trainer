@@ -104,6 +104,20 @@
   // speed, altitude, autoflight modes and waypoint sequencing history.
   function replaceArrivalRoute(points) {
     const active = ROUTE_POINTS[sim.activeWp]?.id;
+    // Keep pilot-entered speed restrictions on common waypoints when a route
+    // modification or procedure switch replaces the active flight plan.
+    const speedConstraints = new Map();
+    ROUTE_POINTS.forEach((wp) => {
+      const id = String(wp.id ?? wp.name ?? '').trim().toUpperCase();
+      if (!id || wp.speedKt == null || !Number.isFinite(Number(wp.speedKt))) return;
+      speedConstraints.set(id, { speedKt: Number(wp.speedKt), speedRule: wp.speedRule || 'at' });
+    });
+    points.forEach((wp) => {
+      const saved = speedConstraints.get(String(wp.id ?? wp.name ?? '').trim().toUpperCase());
+      if (!saved) return;
+      wp.speedKt = saved.speedKt;
+      wp.speedRule = saved.speedRule;
+    });
     ROUTE_POINTS = ACTIVE.routePoints = points;
     if (points[sim.activeWp]?.id !== active) {
       let nextIdx = points.findIndex(wp => wp.id === active);
@@ -3313,17 +3327,10 @@
     const nextAlt = next.altFt != null ? next.altFt : prevAlt;
     let pathAlt = prevAlt + (nextAlt - prevAlt) * frac;
     let slope = (nextAlt - prevAlt) / Math.max(0.1, len);
-    const fafIdx = ROUTE_POINTS.findIndex((q) => q.faf);
-    const afterFaf = fafIdx >= 0 && idx > fafIdx;
     if (ACTIVE && ACTIVE.isRnp && ACTIVE.rnp === 'LNAV/VNAV' && next.runway) {
       // RNP Baro-VNAV final: published geometric 3 degree path, RDH 50 ft.
       pathAlt = RUNWAY.pathAltAt(sim.x, sim.y);
       slope = -Math.tan(ACTIVE.gsDeg * Math.PI / 180) * Runway.FT_PER_NM;
-    } else if (ACTIVE && (ACTIVE.isLoc || (ACTIVE.isRnp && ACTIVE.rnp === 'LNAV')) && afterFaf) {
-      // LOC / RNP LNAV: VNAV holds the 2000 ft FAF platform across the step
-      // leg and runway; the pilot must use V/S for final descent.
-      pathAlt = ROUTE_POINTS[fafIdx].altFt;
-      slope = 0;
     }
     // The altimeter setting can move the aircraft off the true geometric
     // profile while the barometric path indication remains centred.
@@ -3415,6 +3422,36 @@
     if (Math.hypot(dx, dy) < 0.03) return sim.hdg;
     const trackTrue = (Math.atan2(dx, dy) * 180) / Math.PI;
     return headingForTrackTrue(trackTrue);
+  }
+
+  function managedVnavSpeed() {
+    const distThr = Math.hypot(sim.x, sim.y);
+    if (sim.radio && sim.activeWp <= sim.radio.entryIndex && !sim.shortFinalMode && (sim.radio.toEntry ?? Infinity) > 10) return 250;
+    if (sim.radio && state.flaps === 0) return Math.max(210, maneuverSpeedFor(0));
+    if (landingFlapsSet()) return ACTIVE.plan ? targetSpeedFor(state.flaps) : vrefFor(state.flaps) + 5;
+    if (distThr <= 14 || flapDisplayValue() >= 10 || (ACTIVE.random && ACTIVE.start && ACTIVE.start.altFt <= 3500)) return 180;
+    return 210;
+  }
+
+  function vnavSpeedTarget(base) {
+    let target = base;
+    if (!ROUTE_POINTS.length || sim.missed) return target;
+    const active = clamp(sim.activeWp, 0, ROUTE_POINTS.length - 1);
+    let distance = Math.max(0, sim.nextDist || 0);
+    for (let i = active; i < ROUTE_POINTS.length; i++) {
+      if (i > active) {
+        const a = ROUTE_POINTS[i - 1].pos, b = ROUTE_POINTS[i].pos;
+        distance += Math.hypot(b.x - a.x, b.y - a.y);
+      }
+      const leg = ROUTE_POINTS[i];
+      const c = Number(leg && leg.speedKt);
+      if (!Number.isFinite(c) || c <= 0) continue;
+      const lead = Math.max(1.5, (Math.max(sim.ias, target) - c) * 0.12 + 1.5);
+      if (distance > lead) continue;
+      if (leg.speedRule === 'min') target = Math.max(target, c);
+      else target = Math.min(target, c);
+    }
+    return target;
   }
 
   function vnavTargetVs() {
@@ -4097,14 +4134,9 @@
     }
     updateModeLogic();
     // Non-legacy VNAV managed speed schedule: 210 -> 180 approaching the
-    // terminal area -> 151 with landing flaps. Legacy lesson speed is untouched.
+    // terminal area -> 151 with landing flaps, limited by LEGS speed constraints.
     if (!ACTIVE.legacy && m.at && (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT')) {
-      const distThr = Math.hypot(sim.x, sim.y);
-      if (sim.radio && sim.activeWp <= sim.radio.entryIndex && !sim.shortFinalMode && (sim.radio.toEntry ?? Infinity) > 10) sim.fmcSpeed = 250;
-      else if (sim.radio && state.flaps === 0) sim.fmcSpeed = Math.max(210, maneuverSpeedFor(0));
-      else if (landingFlapsSet()) sim.fmcSpeed = ACTIVE.plan ? targetSpeedFor(state.flaps) : vrefFor(state.flaps) + 5;
-      else if (distThr <= 14 || flapDisplayValue() >= 10 || (ACTIVE.random && ACTIVE.start && ACTIVE.start.altFt <= 3500)) sim.fmcSpeed = 180;
-      else sim.fmcSpeed = 210;
+      sim.fmcSpeed = vnavSpeedTarget(managedVnavSpeed());
     }
 
     // Dual-channel autoland flare: arm below 1500 ft RA, engage at ~50 ft RA.
@@ -4894,9 +4926,9 @@
     if (!ACTIVE) return 'Practice guidance.';
     if (ACTIVE.legacy) return 'Tip: use the mouse wheel or drag on any knob. Arrow keys work when a control is focused.';
     if (ACTIVE.isIls) return 'ILS: set MCP altitude 2000 before the IF, arm APP and capture G/S. For V/S, set MCP speed/altitude then push V/S.';
-    if (ACTIVE.isLoc) return 'LOC: VNAV holds 2000 after FAF. Set MCP speed and the next chart altitude, then push V/S for the step and MDA.';
+    if (ACTIVE.isLoc) return 'LOC: VOR/LOC only. VNAV PTH follows the FAF/step path; select MDA on the MCP to level there, or use V/S.';
     if (ACTIVE.rnp === 'LNAV/VNAV') return 'RNP LNAV/VNAV · Select 300 ft for final descent. Once established below 1,700 ft in VNAV PTH, reset 2,000 ft for the missed approach. Monitor BARO DA.';
-    return 'RNP LNAV: VNAV does not descend past FAF. Set MCP speed and chart altitude, then push V/S to descend to MDA.';
+    return 'RNP LNAV: VNAV PTH follows the final path; select MDA on the MCP to level there, or use V/S.';
   }
 
   // The FMC route, ATC clearance and checklist are separate parts of the flight.
@@ -6100,9 +6132,9 @@
     const guidance = v.hasGs
       ? 'ILS supports APP, dual CMD and FLARE. Use LNAV and VNAV for the arrival. Set 2,000 ft on the MCP and arm APP before the intermediate fix.'
       : v.hasLoc
-        ? 'LOC only. Use VOR/LOC for lateral guidance. VNAV holds 2,000 ft after the FAF. Select V/S for descent and monitor the step-down fix.'
+        ? 'LOC only. Use VOR/LOC for lateral guidance. VNAV PTH follows the final step path; select MDA on the MCP to level there, or use V/S.'
         : v.id === 'LNAV'
-          ? 'Use GNSS LNAV for lateral guidance. VNAV holds 2,000 ft after the FAF. Select V/S for the final descent to the practice MDA.'
+          ? 'Use GNSS LNAV for lateral guidance. VNAV PTH follows the final path; select MDA on the MCP to level there, or use V/S.'
           : 'Trainer setup · LNAV and VNAV PTH for the 3° final. Select 300 ft for final descent, then reset 2,000 ft once established below 1,700 ft. Short final starts with 2,000 ft set.';
     const prev = document.getElementById('weatherPreview');
     if (prev) prev.innerHTML =
