@@ -67,7 +67,9 @@
     }
   };
 
-  function starFor(p) {
+  function starFor(p, opts) {
+    const requested = opts && opts.starId;
+    if (requested && STARS[requested]) return STARS[requested];
     const trans = String(p && p.transitionId || '');
     const entryName = p && p.routePoints && p.routePoints[0] && p.routePoints[0].name;
     if (/^IPTAS/.test(trans) || entryName === 'IPTAS') return STARS.DENU2E;
@@ -102,9 +104,9 @@
     }
     const launch = opts || {};
     const startNm = Number.isFinite(Number(launch.startNm)) ? Math.max(5, Math.min(40, Number(launch.startNm))) : 18;
-    const star = starFor(p);
+    const star = starFor(p, launch);
     const entry = p.routePoints[0];
-    if (entry.name !== star.entryFix) {
+    if (entry.name !== star.entryFix && !(launch && launch.starId)) {
       throw new Error(`ArrivalRoute: transition entry ${entry.name} does not match ${star.entryFix}`);
     }
     const qnh = Number(p.qnh != null ? p.qnh : (p.weather && p.weather.qnh != null ? p.weather.qnh : 1013));

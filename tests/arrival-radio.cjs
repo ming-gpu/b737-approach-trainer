@@ -279,7 +279,9 @@ async function startManual(page, star, runway, variant) {
     // Default random setup: ATC reveals the hidden STAR, expected approach and clearance later.
     await page.goto(url);
     await page.click('#setupStart');
-    const randomCfg = await page.evaluate(() => window.__trainerSnapshot().scenario.arrivalConfig);
+    const randomSnap = await page.evaluate(() => window.__trainerSnapshot());
+    const randomCfg = randomSnap.scenario.arrivalConfig;
+    const randomTitle = randomSnap.scenario.title;
     assert.equal(randomCfg.mode, 'random');
     assert.equal(randomCfg.hidden, true);
     const randomResult = await page.evaluate(() => window.replay(false, false));
@@ -290,8 +292,9 @@ async function startManual(page, star, runway, variant) {
     const expectText = randomLog.expect.replies.find(r => r.correct).text;
     const clearText = randomLog.clearance.replies.find(r => r.correct).text;
     assert.match(starText, new RegExp(`^${randomCfg.starName} arrival, runway ${randomCfg.runwayId}, descend flight level 100`));
-    assert.match(expectText, new RegExp(`Descend flight level 70, expect ${randomCfg.transitionName} for ${randomCfg.variantLabel} RWY ${randomCfg.runwayId}`));
-    assert.match(clearText, new RegExp(`Cleared ${randomCfg.transitionName} approach, ${randomCfg.variantLabel} RWY ${randomCfg.runwayId}, QNH`));
+    assert.match(expectText, new RegExp(`Descend flight level 70, expect ${randomCfg.transitionName} for ${randomTitle}, Ryanair 4821\\.`));
+    assert.match(clearText, new RegExp(`Cleared ${randomCfg.transitionName} approach, ${randomTitle}, QNH`));
+    assert.doesNotMatch(expectText + clearText, /minima/i, 'ATC uses the FMC procedure name without chart minima');
 
     // Taxi clearance is only issued after vacating; taxi remains held until its readback.
     await page.goto(url);

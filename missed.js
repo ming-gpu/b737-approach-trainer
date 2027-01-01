@@ -1,25 +1,66 @@
-/* Eindhoven missed approach. Local NM, x east/y north. The chart fixes
- * and turn directions are fixed. Arcs and hold entry are trainer geometry. */
+/* Eindhoven missed approach. Local NM, x east/y north. Published fixes,
+ * courses, turn directions, altitude constraints and hold data come from the
+ * FMC missed approach legs in approaches.js. Arcs and hold entry are trainer
+ * geometry built from the catalog data. */
 (function (global) {
   'use strict';
 
+  function catalogPlan(approach) {
+    if (approach && approach.missedApproach && Array.isArray(approach.missedApproach.legs)) {
+      return approach.missedApproach;
+    }
+    const api = global.EHEHApproaches;
+    if (api && typeof api.missedApproach === 'function') {
+      const runwayId = approach && (approach.runwayId || (approach.runway && approach.runway.id));
+      if (runwayId) return api.missedApproach(runwayId, approach.variant || 'ILSX');
+    }
+    throw new Error('MissedApproach.build requires catalog missed approach legs');
+  }
+
+  function formatAltFt(altFt) {
+    return altFt >= 10000 ? `FL${String(Math.round(altFt / 100)).padStart(3, '0')}` : String(Math.round(altFt));
+  }
+
+  function targetLabel(plan, index) {
+    const leg = index === 0 ? plan.initialLeg : plan.holdLeg;
+    return `${leg.name} ${formatAltFt(leg.altFt)}`;
+  }
+
+  function activeLeg(plan, nav) {
+    const initial = !nav || nav.leg === 1;
+    const leg = initial ? plan.initialLeg : plan.holdLeg;
+    return {
+      index: initial ? 0 : plan.legs.length - 1,
+      leg,
+      name: leg.name,
+      fix: leg.fix,
+      altFt: leg.altFt,
+      altRule: leg.altRule,
+      altLabel: formatAltFt(leg.altFt),
+      targetLabel: targetLabel(plan, initial ? 0 : 1),
+      pos: initial ? plan.fix : plan.ehoji
+    };
+  }
+
   function build(approach, runway) {
-    const rw = approach.runway;
-    const northbound = rw.id === '03';
-    const turn = rw.missedFromThrNm;
-    // Reconstruct EHOJI on the extended centreline from the rounded IAC
-    // EHOJI–EH578/EH579 legs. Thresholds are about 1.36 NM apart.
-    const hold = northbound ? 2.0 : -0.64;
-    const side = northbound ? 1 : -1;
-    const radius = 1.18;
-    const outbound = 2.8; // approximately one minute at the exercise speed
+    const plan = catalogPlan(approach);
+    const legs = plan.legs;
+    const initialLeg = legs[0];
+    const holdLeg = legs[legs.length - 1];
+    const holdData = plan.hold;
+    const geometry = plan.trainer;
+    const turn = initialLeg.distNm;
+    const holdAlong = geometry.holdAlongThrNm;
+    const side = geometry.holdSide;
+    const radius = geometry.radiusNm;
+    const outbound = holdData.outboundDistNm;
     const points = [runway.fromRunway(0, 0), runway.fromRunway(turn, 0)];
     const fix = points[1];
-    const ehoji = runway.fromRunway(hold, 0);
-    const add = (along, cross) => points.push(runway.fromRunway(hold + side * along, side * cross));
+    const ehoji = runway.fromRunway(holdAlong, 0);
+    const add = (along, cross) => points.push(runway.fromRunway(holdAlong + side * along, side * cross));
 
     // Fly over the turn fix before rolling into the published turn, then
-    // follow the tangent to EHOJI. The same samples drive guidance and MAP.
+    // follow the tangent to the hold fix. The same samples drive guidance and MAP.
     function reversal(distance, direction, append) {
       const sweep = Math.PI + 2 * Math.atan(radius / distance);
       for (let i = 1; i <= 36; i++) {
@@ -28,10 +69,11 @@
       }
       points.push(ehoji);
     }
-    reversal(turn - hold, northbound ? -1 : 1, (a, c) => points.push(runway.fromRunway(turn + a, c)));
+    const turnDirection = initialLeg.turnDirection === 'left' ? -1 : 1;
+    reversal(turn - holdAlong, turnDirection, (a, c) => points.push(runway.fromRunway(turn + a, c)));
     const arrival = points.length - 1;
     // Approaching from the north, use a simplified parallel entry.
-    if (northbound) {
+    if (geometry.parallelEntry) {
       add(-outbound, 0);
       reversal(outbound, 1, (a, c) => add(-outbound - a, -c));
     }
@@ -48,7 +90,12 @@
       add(-outbound - radius * Math.sin(a), -radius * (1 + Math.cos(a)));
     }
     points.push(ehoji);
-    return { points, fix, ehoji, arrival, loop, outboundStart, turn, name: rw.missedFix };
+    return {
+      points, fix, ehoji, arrival, loop, outboundStart, turn,
+      name: initialLeg.name, fixName: initialLeg.name, holdName: holdLeg.name,
+      initialLeg, holdLeg, legs, hold: holdData,
+      initialAltFt: initialLeg.altFt, holdAltFt: holdLeg.altFt
+    };
   }
 
   function projectLeg(p, a, b) {
@@ -98,10 +145,12 @@
 
   function phase(plan, nav) {
     if (nav.leg === 1) return 'INITIAL MISSED';
-    if (nav.leg <= plan.arrival) return 'TO EHOJI';
+    if (nav.leg <= plan.arrival) return `TO ${plan.holdName}`;
     if (nav.leg <= plan.loop) return 'HOLD ENTRY';
     return nav.leg <= plan.outboundStart + 1 ? 'HOLD OUTBOUND' : 'HOLD INBOUND';
   }
 
-  global.MissedApproach = { build, advance, target, phase };
+  global.MissedApproach = {
+    build, advance, target, phase, activeLeg, targetLabel, formatAltFt
+  };
 })(window);

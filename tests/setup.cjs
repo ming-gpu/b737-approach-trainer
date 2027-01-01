@@ -52,7 +52,8 @@ const { chromium } = require('playwright');
     assert.ok(['DENU2E', 'LNO4E'].includes(cfg.starId));
     assert.ok(['ILSX', 'LOCX', 'RNP', 'LNAV'].includes(cfg.variantId));
     assert.ok(launched.sim.t > 0.2 && launched.sim.radio.stage === 'inbound' && launched.sim.radio.log.length === 0);
-    assert.doesNotMatch(await p.textContent('#approachCurrent'), /ILS|LOC|RNP/);
+    assert.match(await p.textContent('#approachCurrent'), /ILS X|LOC X|RNP Y/);
+    assert.ok((await p.textContent('#approachCurrent')).includes(launched.scenario.title));
     for (let i = 0; i < 3; i++) await p.click('#arrivalRate');
     await p.waitForFunction(() => window.__trainerSnapshot().sim.radio.pending);
     const call = await p.evaluate(() => window.__trainerSnapshot().sim.radio);
@@ -126,7 +127,7 @@ const { chromium } = require('playwright');
     assert.equal(manual.scenario.variant, 'RNP');
     assert.equal(manual.scenario.transitionId, 'SOPVI2D');
     assert.equal(manual.scenario.start.ias, 250);
-    assert.match(await q.textContent('#approachCurrent'), /DCT LNO/);
+    assert.match(await q.textContent('#approachCurrent'), /RNP Y RWY 03/);
 
     // A real EHEH METAR drives runway and approach selection; no approach is revealed.
     const m = await browser.newPage({ viewport: { width: 1280, height: 900 } });

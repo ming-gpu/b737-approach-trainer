@@ -61,6 +61,12 @@ for (const star of Setup.STARS) {
     assert.equal(typeof option.label, 'string');
   }
   assert.equal(options.find((o) => o.runwayId === '21' && o.variantId === 'ILSX').label, 'ILS X RWY 21');
+  const rnpOption = options.find((o) => o.runwayId === '21' && o.variantId === 'RNP');
+  const lnavOption = options.find((o) => o.runwayId === '21' && o.variantId === 'LNAV');
+  assert.match(rnpOption.variantLabel, /^RNP Y .*LNAV\/VNAV minima/);
+  assert.match(lnavOption.variantLabel, /^RNP Y .*LNAV minima/);
+  assert.equal(rnpOption.label, `${rnpOption.variantLabel} RWY 21`);
+  assert.equal(lnavOption.label, `${lnavOption.variantLabel} RWY 21`);
 }
 
 // withRunway matches EHEHWeather signs and does not mutate input.

@@ -1,6 +1,8 @@
-// CDU gate regressions around ATC issue times, hidden assignment pages and
-// terminal ATC states. The shared clock drives the captured rAF tick; the only
-// injected app hook forces the otherwise expensive missed/ground states.
+// CDU availability and lifecycle regressions: procedures execute before ATC
+// calls/clearance, selected procedures update the active simulation and reset,
+// while route end, bypass, missed approach and ground still guard EXEC.
+// The shared clock drives the captured rAF tick; the only injected app hook
+// forces the otherwise expensive missed/ground states.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -94,43 +96,59 @@ function forceStateHook() {
   }
 
   try {
-    // Hidden assignment pages: before the STAR is issued, runway, transitions
-    // and RNP/nav data stay hidden; this is a manual RNP assignment but the
-    // same gates protect the hidden random mode.
-    const hidden = await openPage();
-    await startManual(hidden, 'LNO4E', '03', 'RNP');
-    await hidden.click('#atcBtn');
-    await key(hidden, 'DEP ARR');
-    assert.match((await rows(hidden))['4'][1], /^RWY ---$/);
-    await key(hidden, 'PROG');
-    const prog = await rows(hidden);
-    assert.equal(prog['3'][0], 'ANP ---');
-    assert.equal(prog['3'][1], 'RNP ---');
-    assert.equal(prog['4'][1], 'APCH ---');
-    await key(hidden, 'INIT REF');
-    await lsk(hidden, '1R');
-    const nav = await rows(hidden);
-    assert.equal(nav['1'][0], 'ANP ---');
-    assert.equal(nav['1'][1], 'RNP ---');
-    assert.equal(nav['2'][0], 'GPS ---');
-    assert.equal(nav['3'][0], 'NAV ---');
-    assert.equal(nav['3'][1], 'SENSOR ---');
-    assert.equal(nav['4'][0], 'STATUS STANDBY');
-    assert.doesNotMatch(await screen(hidden), /GNSS|RNP 0\.30|UPDATE ON|ILS\/LOC|EHO|109\.75/);
-    // Selecting STAR + RNP before the STAR issue keeps MOD and does not expose
-    // runway-specific transitions.
-    await key(hidden, 'DEP ARR');
-    await lsk(hidden, '2R');
-    await lsk(hidden, '3L');
-    await lsk(hidden, '6R');
-    assert.match(await screen(hidden), /LNO4E<SEL>/);
-    assert.match(await screen(hidden), /ARR EHEH/);
-    assert.doesNotMatch(await screen(hidden), /TRANS|SOPVI2D|IPTAS2D/);
-    assert.equal(await hidden.getAttribute('#arrivalCDU [data-cdu-root="737max"]', 'data-pending'), 'true');
-    await key(hidden, 'EXEC');
-    assert.match(await screen(hidden), /AWAIT STAR CLEARANCE/);
-    assert.equal((await snap(hidden)).sim.radio.starActive, false);
-    await hidden.close();
+    // No hidden assignment pages: runway, RNP data, transitions and EXEC are
+    // available immediately, before any ATC STAR/expectation/clearance.
+    const available = await openPage();
+    await startManual(available, 'LNO4E', '03', 'RNP');
+    await available.click('#atcBtn');
+    await key(available, 'DEP ARR');
+    assert.match((await rows(available))['4'][1], /^RWY 03$/);
+    await key(available, 'PROG');
+    let prog = await rows(available);
+    assert.match(prog['3'][0], /^ANP 0\.05 NM$/);
+    assert.match(prog['3'][1], /^RNP 0\.30 NM$/);
+    assert.match(prog['4'][1], /APCH RNP Y$/);
+    await key(available, 'INIT REF');
+    await lsk(available, '1R');
+    let nav = await rows(available);
+    assert.match(nav['1'][0], /^ANP 0\.05 NM$/);
+    assert.match(nav['1'][1], /^RNP 0\.30 NM$/);
+    assert.equal(nav['2'][0], 'GPS UPDATE ON');
+    assert.equal(nav['3'][0], 'NAV GNSS');
+    assert.equal(nav['3'][1], 'SENSOR GNSS');
+    assert.equal(nav['4'][0], 'STATUS NORMAL');
+    assert.match(await screen(available), /GNSS|RNP 0\.30|UPDATE ON/);
+    await key(available, 'DEP ARR');
+    await lsk(available, '2R');
+    assert.match(await screen(available), /ARR EHEH/);
+    const approachRows = Object.values(await rows(available)).map(r => r[1]).filter(t => /^APCH /.test(t));
+    assert.equal(approachRows.filter(t => /RNP Y/.test(t)).length, 1);
+    assert.deepEqual(approachRows, ['APCH ILS X', 'APCH LOC X', 'APCH ILS Y', 'APCH LOC Y', 'APCH RNP Y']);
+    // LNO4E star + RNP Y + SOPVI2D executes before any ATC clearance.
+    await lsk(available, '3L');
+    await lsk(available, '6R');
+    assert.match(await screen(available), /TRANS/);
+    assert.match(await screen(available), /SOPVI2D/);
+    await lsk(available, '2R');
+    await key(available, 'LEGS');
+    assert.match(await screen(available), /MOD RTE 1 LEGS/);
+    await key(available, 'EXEC');
+    let st = await snap(available);
+    assert.equal(st.sim.radio.stage, 'inbound');
+    assert.equal(st.sim.radio.starIssued, false);
+    assert.equal(st.sim.radio.expected, false);
+    assert.equal(st.sim.radio.approachCleared, false);
+    assert.equal(st.sim.radio.starActive, true);
+    assert.equal(st.sim.radio.executed, true);
+    assert.equal(st.scenario.variant, 'RNP');
+    assert.equal(st.scenario.transitionId, 'SOPVI2D');
+    assert.equal(st.scenario.routePoints.at(-1).name, 'RWY03');
+    assert.equal(st.scenario.arrivalConfig.starId, 'LNO4E');
+    assert.equal(st.scenario.arrivalConfig.variantId, 'RNP');
+    assert.equal(st.scenario.arrivalConfig.transitionId, 'SOPVI2D');
+    await key(available, 'DEP ARR');
+    assert.match(await screen(available), /RNP Y<ACT>/);
+    await available.close();
 
     // Route end: EXEC must not create a phantom ACT.
     const ended = await openPage();
@@ -208,44 +226,59 @@ function forceStateHook() {
     assert.doesNotMatch(await screen(ground), /ILS X<ACT>/);
     await ground.close();
 
-    // A guessed approach loaded before ATC names it must not block clearance.
-    const guess = await openPage();
-    await startManual(guess, 'DENU2E', '21', 'ILSX');
-    await advanceToPending(guess, 'star');
-    await guess.click('#atcBtn');
-    await key(guess, 'DEP ARR');
-    await lsk(guess, '2R');
-    await lsk(guess, '2L');
-    await key(guess, 'LEGS');
-    await key(guess, 'EXEC');
-    await guess.click('#arrivalClose');
-    await reply(guess);
-    await guess.click('#atcBtn');
-    await key(guess, 'DEP ARR');
-    await lsk(guess, '2R');
-    await lsk(guess, '3R'); // Wrong LOC X guess before ATC issues the expected approach.
-    await lsk(guess, '2R');
-    await guess.click('#arrivalClose');
-    await advanceToPending(guess, 'expect', { autoAck: true });
-    await guess.click('#atcBtn');
-    assert.match(await screen(guess), /ARR EHEH/);
-    assert.doesNotMatch(await screen(guess), /LOC X<SEL>|IPTAS2F<SEL>/);
-    await guess.click('#arrivalClose');
-    await reply(guess);
-    await advanceToPending(guess, 'clearance', { autoAck: true });
-    await reply(guess);
-    await guess.click('#atcBtn');
-    await key(guess, 'DEP ARR');
-    await lsk(guess, '2R');
-    await lsk(guess, '2R');
-    await lsk(guess, '2R');
-    await key(guess, 'EXEC');
-    assert.equal((await snap(guess)).sim.radio.executed, true);
-    assert.doesNotMatch(await screen(guess), /ROUTE MISMATCH/);
-    await guess.close();
+    // Selecting a different approach before ATC expects/clears it is accepted:
+    // no mismatch gate, radio state preserved, active scenario updated, and
+    // reset/restart keeps the selected procedure consistent.
+    const selection = await openPage();
+    await startManual(selection, 'DENU2E', '21', 'ILSX');
+    const starPending = await advanceToPending(selection, 'star');
+    await selection.click('#atcBtn');
+    const beforeSelect = await snap(selection);
+    await key(selection, 'DEP ARR');
+    await lsk(selection, '2R');
+    await lsk(selection, '2L'); // DENU2E
+    await lsk(selection, '3R'); // LOC X instead of the scenario ILS X
+    assert.match(await screen(selection), /TRANS/);
+    await lsk(selection, '2R'); // IPTAS2F
+    await key(selection, 'LEGS');
+    await key(selection, 'EXEC');
+    st = await snap(selection);
+    assert.equal(st.sim.radio.executed, true);
+    assert.equal(st.sim.radio.starActive, true);
+    assert.equal(st.scenario.variant, 'LOCX');
+    assert.equal(st.scenario.transitionId, 'IPTAS2F');
+    assert.equal(st.scenario.title, 'LOC X RWY 21');
+    assert.equal(st.scenario.arrivalConfig.variantId, 'LOCX');
+    assert.equal(st.scenario.arrivalConfig.transitionId, 'IPTAS2F');
+    assert.equal(st.scenario.routePoints.at(-1).name, 'RWY21');
+    assert.equal(st.sim.radio.stage, beforeSelect.sim.radio.stage);
+    assert.equal(st.sim.radio.pending, starPending.sim.radio.pending);
+    assert.equal(st.sim.radio.expected, false);
+    assert.equal(st.sim.radio.approachCleared, false);
+    assert.deepEqual([st.sim.x, st.sim.y, st.sim.alt, st.sim.t], [beforeSelect.sim.x, beforeSelect.sim.y, beforeSelect.sim.alt, beforeSelect.sim.t]);
+    assert.doesNotMatch(await screen(selection), /ROUTE MISMATCH/);
+    await key(selection, 'DEP ARR');
+    assert.match(await screen(selection), /LOC X<ACT>/);
+    // The ATC expect call after the switch uses the selected procedure.
+    await reply(selection);
+    const expectCall = await advanceToPending(selection, 'expect', { autoAck: true });
+    assert.equal(expectCall.sim.radio.expected, true);
+    assert.match(expectCall.sim.radio.pending, /LOC X RWY 21/);
+    // Reset keeps the selected approach metadata and active simulation variant.
+    await selection.click('#arrivalClose');
+    await selection.click('#resetBtn');
+    await selection.waitForTimeout(60);
+    st = await snap(selection);
+    assert.equal(st.sim.radio.stage, 'inbound');
+    assert.equal(st.scenario.variant, 'LOCX');
+    assert.equal(st.scenario.transitionId, 'IPTAS2F');
+    assert.equal(st.scenario.arrivalConfig.variantId, 'LOCX');
+    assert.equal(st.scenario.arrivalConfig.transitionId, 'IPTAS2F');
+    assert.equal(st.scenario.title, 'LOC X RWY 21');
+    await selection.close();
 
     assert.deepEqual(errors, []);
-    console.log('Arrival CDU gates passed: hidden pages, route end, bypass, missed approach, ground and pre-expect guess');
+    console.log('Arrival CDU availability passed: pre-clearance EXEC, single RNP Y, route end, bypass, missed, ground and dynamic selection/reset');
   } catch (err) {
     console.error(err);
     process.exitCode = 1;

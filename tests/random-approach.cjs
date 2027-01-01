@@ -75,6 +75,13 @@ function expectedWind(s) {
     if (st.flaps !== (low ? 5 : 0) || !near(st.flapPos, st.flaps === 5 ? 14 : 0, 0.01)) fail('Random flaps/position not coherent');
     if (sc.isRnp) {
       if (st.nav.active !== '113.60' || st.nav.standby !== '109.75' || st.nav.crs !== sc.crs) fail('RNP numeric nav setup wrong: ' + JSON.stringify(st.nav));
+      const chartMinimum = sc.variant === 'RNP'
+        ? (sc.runwayId === '03' ? 333 : 354)
+        : (sc.runwayId === '03' ? 420 : 450);
+      if (sc.decisionAltFt !== chartMinimum) fail(`RNP chart Cat C minima wrong for ${key}: ${sc.decisionAltFt} != ${chartMinimum}`);
+      if (sc.title !== `RNP Y RWY ${sc.runwayId}`) fail('RNP Y should be one FMC procedure title: ' + sc.title);
+      if (sc.variant === 'RNP' && !/LNAV\/VNAV minima/.test(sc.variantDef.label)) fail('RNP LNAV/VNAV minima label wrong');
+      if (sc.variant === 'LNAV' && !/LNAV minima/.test(sc.variantDef.label)) fail('RNP LNAV minima label wrong');
     } else if (st.nav.active !== '109.75' || st.nav.standby !== '113.60' || st.nav.crs !== sc.crs) fail('ILS/LOC nav setup wrong');
     if (!near(sc.start.hdg, sim.hdg, 0.01) || !near(sc.start.vs, sim.vs, 0.01) || !near(sc.start.gs, sim.gs, 0.6) || !near(sc.start.track, sim.track, 0.01)) fail('Scenario start snapshot conflicts with simulated launch state');
     const q = sc.weather.qnh;

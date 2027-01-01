@@ -34,7 +34,7 @@ window.ArrivalRadio = (() => {
   function startConfig(config) {
     if (!config) return;
     const p = config.scenario;
-    const launch = ArrivalRoute.build(p, { startNm: config.startNm });
+    const launch = ArrivalRoute.build(p, { startNm: config.startNm, starId: config.starId });
     const plan = { weightKg: 65752, flaps: 30, vref: 146, autobrake: '3' };
     if (dialog.open) dialog.close();
     if (setupDialog.open) setupDialog.close();
@@ -66,7 +66,7 @@ window.ArrivalRadio = (() => {
     if (!p.arrivalConfig) return null;
     const cfg = p.arrivalConfig;
     assignment = buildAssignment(p);
-    route = ArrivalRoute.build(assignment, { startNm: cfg.startNm });
+    route = ArrivalRoute.build(assignment, { startNm: cfg.startNm, starId: cfg.starId });
     return {
       stage: 'inbound', station: station.control,
       star: route.star, starName: route.starName, startNm: cfg.startNm,
@@ -349,11 +349,10 @@ window.ArrivalRadio = (() => {
     renderNotice();
     if (!dialog.open) return;
     el('arrivalStation').textContent = r.station;
-    const runwayKnown = !p.arrivalConfig.hidden || r.starIssued;
-    el('arrivalWeather').textContent = atisText(p, runwayKnown);
-    el('arrivalPlate').hidden = !r.expected;
+    el('arrivalWeather').textContent = atisText(p, true);
+    el('arrivalPlate').hidden = false;
     el('arrivalPlate').href = p.officialPdf;
-    const target = runwayKnown ? ` · Target ${ArrivalPerformance.target(p.plan.weightKg,p.plan.flaps,p)} kt` : '';
+    const target = ` · Target ${ArrivalPerformance.target(p.plan.weightKg,p.plan.flaps,p)} kt`;
     el('arrivalRef').textContent = `Flaps ${p.plan.flaps} · VREF ${p.plan.vref} kt${target}`;
     el('arrivalBrake').innerHTML = ['1','2','3','MAX'].map(v => `<button data-brake="${v}" aria-pressed="${v===p.plan.autobrake}">${v}</button>`).join('');
     const log = el('transmissions');
@@ -407,6 +406,7 @@ window.ArrivalRadio = (() => {
         const r = sim.radio;
         return {
           ...api.progress(), routePoints: p.routePoints,
+          starId: route.star,
           starActive: !!r.starActive, executed: !!r.executed,
           starIssued: !!r.starIssued, expected: !!r.expected,
           approachCleared: !!r.approachCleared, pending: !!r.pending,
@@ -414,14 +414,28 @@ window.ArrivalRadio = (() => {
           missed: !!sim.missed, phase: sim.phase, onGround: !!sim.onGround
         };
       },
-      onExecute({ procedure }) {
+      onExecute({ star, variant, transition, procedure }) {
         const { sim } = api.current();
         const r = sim.radio;
         if (!r || r.bypass || r.routeEnd || r.stage === 'complete' ||
             r.stage === 'missed' || r.stage === 'missed_ack' || r.stage === 'missed_done' ||
             sim.missed || sim.onGround || sim.phase !== 'air') return false;
-        if (!r.starIssued) return false;
-        if (procedure && (!r.expected || !r.approachCleared)) return false;
+        const starChanged = !!star && String(star).toUpperCase() !== String(route.star || '').toUpperCase();
+        if (procedure) {
+          if (!variant || !transition) return false;
+          if (typeof api.procedure !== 'function' || api.procedure({ star, variant, transition }) === false) return false;
+        } else if (starChanged) {
+          if (typeof api.procedure !== 'function' || api.procedure({ star, variant: null, transition: null }) === false) return false;
+        }
+        if (procedure || starChanged) {
+          const updated = api.current().p;
+          const fresh = buildAssignment(updated);
+          Object.assign(assignment, fresh);
+          route = ArrivalRoute.build(assignment, {
+            startNm: updated.arrivalConfig.startNm || 18,
+            starId: updated.arrivalConfig.starId
+          });
+        }
         r.starActive = true;
         r.executed = !!procedure;
         api.route(points(r));

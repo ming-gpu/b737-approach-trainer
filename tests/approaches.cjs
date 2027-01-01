@@ -48,6 +48,45 @@ for (const name of LOCAL_PLATES) {
   // Training/disclaimer UI copy removed.
   if (await p.locator('.disclaimer-small, .foot-note, #plateContent .plate-warn').count()) fail('Removed training/disclaimer UI copy still present');
 
+  // Explicit chart-selected Cat C operational minima (EHEH IAC plates).
+  const chartMinima = await p.evaluate(() => {
+    const A = window.EHEHApproaches;
+    const out = {};
+    for (const runway of ['03', '21']) {
+      for (const variant of ['ILSX', 'LOCX', 'RNP', 'LNAV']) {
+        const sc = A.buildScenario({ runway, variant });
+        out[`${runway}-${variant}`] = {
+          decisionAltFt: sc.decisionAltFt, decisionLabel: sc.decisionLabel,
+          ocaFt: sc.ocaFt, ochFt: sc.ochFt, rnp: sc.rnp,
+          decisionAlt: A.decisionAlt(runway, variant)
+        };
+      }
+    }
+    return { out, variants: A.VARIANTS.map(v => ({ id: v.id, label: v.label, procedure: v.procedure, minima: v.minima })) };
+  });
+  const expectMinima = {
+    '21-RNP': [354, 'DA', 354, 287], '21-LNAV': [450, 'MDA', 450, 390],
+    '03-RNP': [333, 'DA', 333, 259], '03-LNAV': [420, 'MDA', 420, 350],
+    '03-ILSX': [259, 'DA', 259, 185], '21-ILSX': [246, 'DA', 246, 179],
+    '03-LOCX': [420, 'MDA', 420, 346], '21-LOCX': [500, 'MDA', 500, 433]
+  };
+  for (const [key, vals] of Object.entries(expectMinima)) {
+    const got = chartMinima.out[key];
+    if (!got) { fail('Missing chart minima scenario ' + key); continue; }
+    if (got.decisionAltFt !== vals[0] || got.decisionAlt !== vals[0] || got.decisionLabel !== vals[1] ||
+        got.ocaFt !== vals[2] || got.ochFt !== vals[3]) {
+      fail(`Chart Cat C minima wrong for ${key}: ` + JSON.stringify(got) + ' expected ' + JSON.stringify(vals));
+    }
+  }
+  const rnpVariant = chartMinima.variants.find(v => v.id === 'RNP');
+  const lnavVariant = chartMinima.variants.find(v => v.id === 'LNAV');
+  if (!/RNP Y/.test(rnpVariant.label) || !/LNAV\/VNAV minima/.test(rnpVariant.label) || rnpVariant.procedure !== 'RNPY') {
+    fail('RNP Y LNAV/VNAV minima presentation wrong: ' + JSON.stringify(rnpVariant));
+  }
+  if (!/RNP Y/.test(lnavVariant.label) || !/LNAV minima/.test(lnavVariant.label) || lnavVariant.procedure !== 'RNPY') {
+    fail('RNP Y LNAV minima presentation wrong: ' + JSON.stringify(lnavVariant));
+  }
+
   // Legacy first-open scenario remains fixed.
   const first = await info();
   if (!/ILS X RWY 21/.test(first.title) || !/QNH 1008/.test(first.weather) || !/250°\/12/.test(first.weather)) fail('Legacy default changed: ' + JSON.stringify(first.title + ' ' + first.weather));
@@ -110,8 +149,12 @@ for (const name of LOCAL_PLATES) {
   const fmaLoc = await p.evaluate(() => ['fmaAt','fmaRoll','fmaPitch','fmaPitchArmed','fmaAp'].map(id => document.getElementById(id).textContent.trim()));
   if (fmaLoc.join('|') !== 'MCP SPD|VOR/LOC|V/S||CMD') fail('LOC FMA wrong: ' + fmaLoc.join('|'));
   await p.locator('[data-mcp="app"]').click();
-  if ((await info()).state.mcp.modes.gsCaptured) fail('LOC APP armed/captured a glideslope');
-  if ((await p.locator('#fmaPitch').textContent()).trim() !== 'V/S') fail('LOC APP changed V/S pitch mode');
+  await p.waitForTimeout(40);
+  const locIan = await info();
+  if (!locIan.state.mcp.modes.ian || !locIan.state.mcp.modes.facCaptured || !locIan.state.mcp.modes.gpCaptured) fail('LOC IAN APP did not capture FAC/G/P');
+  if (locIan.state.mcp.modes.gsCaptured || locIan.state.mcp.modes.cmdB || locIan.state.mcp.modes.flareArmed) fail('LOC IAN APP uses dual/autoland state');
+  const fmaLocIan = await p.evaluate(() => ['fmaRoll','fmaPitch','fmaAp'].map(id => document.getElementById(id).textContent.trim()));
+  if (fmaLocIan.join('|') !== 'FAC|G/P|SINGLE CH') fail('LOC IAN FMA wrong: ' + fmaLocIan.join('|'));
   await p.locator('#ndAppBtn').click();
   if (await p.locator('#ndAppGsPtr').isVisible()) fail('LOC APP shows fake G/S pointer');
   await p.locator('#ndMapBtn').click();
@@ -210,7 +253,7 @@ for (const name of LOCAL_PLATES) {
   await p.waitForTimeout(100);
   let rnp = await info();
   const rnpSnap = await snap();
-  if (!/RNP Y LNAV\/VNAV RWY 21/.test(rnp.title)) fail('RNP title wrong: ' + rnp.title);
+  if (!/^RNP Y RWY 21$/.test(rnp.title)) fail('RNP title wrong: ' + rnp.title);
   if ((await txt('#navPanelMode')) !== 'GNSS' || !/rnp/.test(await p.locator('#navPanel').getAttribute('class'))) fail('RNP NAV panel mode/class wrong');
   if (!(await p.locator('#navRnpStatus').isVisible()) || (await txt('#navRnpValue')) !== 'RNP 0.3' || (await txt('#navGpsUpdate')) !== 'GPS UPDATE ON') fail('RNP NAV status block wrong');
   if (!(await p.locator('#ndRnpLabel').isVisible()) || (await txt('#ndRnpLabel')) !== 'RNP 0.3') fail('RNP ND RNP label missing/hidden');
@@ -223,12 +266,18 @@ for (const name of LOCAL_PLATES) {
   if (fmaRnp.join('|') !== 'FMC SPD|LNAV|VNAV PTH||CMD') fail('RNP FMA wrong: ' + fmaRnp.join('|'));
   if (rnp.state.nav.active === '109.75' || rnp.state.mcp.modes.gsCaptured || rnp.state.mcp.modes.locCaptured) fail('RNP uses false ILS state');
   await p.locator('[data-mcp="app"]').click();
-  if ((await info()).state.mcp.modes.app) fail('RNP accepted APP capture');
+  await p.waitForTimeout(40);
+  const rnpIan = await info();
+  if (!rnpIan.state.mcp.modes.ian || !rnpIan.state.mcp.modes.facCaptured || !rnpIan.state.mcp.modes.gpCaptured) fail('RNP IAN APP did not capture FAC/G/P');
+  if (rnpIan.state.mcp.modes.locCaptured || rnpIan.state.mcp.modes.gsCaptured || rnpIan.state.mcp.modes.cmdB || rnpIan.state.mcp.modes.flareArmed || rnpIan.state.mcp.modes.flareEngaged) fail('RNP IAN uses ILS/dual/flare state');
+  const fmaRnpIan = await p.evaluate(() => ['fmaRoll','fmaPitch','fmaAp'].map(id => document.getElementById(id).textContent.trim()));
+  if (fmaRnpIan.join('|') !== 'FAC|G/P|SINGLE CH') fail('RNP IAN FMA wrong: ' + fmaRnpIan.join('|'));
   if ((await txt('#navPanelMode')) !== 'GNSS') fail('RNP APP changed NAV panel mode');
+  if (await p.locator('#pfdIlsId').isVisible()) fail('RNP IAN shows fake ILS receiver ident');
   await p.locator('#ndAppBtn').click();
   if (!(await p.locator('#ndRnpLabel').isVisible()) || (await p.locator('#ndRnpLabel').textContent()).trim() !== 'RNP 0.3') fail('RNP ND APP should be rejected and keep MAP RNP label');
   if (await p.locator('#pfdGsPtr').evaluate(e => getComputedStyle(e).display !== 'none')) fail('RNP shows GS pointer');
-  if (!/RNP Y LNAV\/VNAV/.test(await txt('#pfdProc'))) fail('RNP PFD proc missing');
+  if (!/RNP Y/.test(await txt('#pfdProc'))) fail('RNP PFD proc missing');
   if (!/THR/.test(await txt('#pfdDme'))) fail('RNP DME not labelled distance to THR');
   if ((await txt('#hudDme')).replace(/\d+\.\d+/, '').trim() !== 'GNSS THR') fail('RNP HUD distance label wrong: ' + await txt('#hudDme'));
   if (!/GNSS distance to runway threshold/.test(await p.locator('#hudDme').getAttribute('aria-label'))) fail('RNP HUD aria wrong');
@@ -241,6 +290,7 @@ for (const name of LOCAL_PLATES) {
   const rnpMeta = await txt('#plateContent .plate-meta');
   if (!/GNSS\/THR/.test(rnpMeta) || /DME/.test(rnpMeta)) fail('RNP plate distance label wrong: ' + rnpMeta);
   if (!/NAV GNSS · RNP 0\.3/.test(rnpMeta) || !/GPS update ON/.test(rnpMeta)) fail('RNP plate status meta missing: ' + rnpMeta);
+  if (!/OCA\/H Cat C 354 ft \(287 ft\)/.test(rnpMeta) || !/Practice DA 354 ft/.test(rnpMeta)) fail('RNP RWY21 chart Cat C minima missing from plate: ' + rnpMeta);
   const plateFixes = await p.evaluate(() => {
     const groups = [...document.querySelectorAll('#plateContent .plate-map [data-fix]')];
     return {

@@ -24,22 +24,94 @@
     return `${ALT_RULE_SYMBOLS[normalizeAltRule(rule)]} ${formatAltValue(altFt)}`;
   }
 
+  // Cat C operational minima from the local EHEH IAC plates (AIRAC 13/2026).
+  // RNP Y is one procedure with two chart minima: LNAV/VNAV DA and LNAV MDA.
   const RUNWAYS = {
     '03': {
       id: '03', crs: 32, thrElevFt: 73.3, endElevFt: 67, loc: 'EHZ', locElevFt: 73.3,
       faf: 'EH573', step: 'EH583', stepAltFt: 1340, ifDist: { ERSUL: 8.0, EH574: 7.9, VECTORS: 8.0 },
-      oca: { ils: 259, loc: 420, rnav: 324, lnav: 420 },
-      och: { ils: 185, loc: 346, rnav: 250, lnav: 350 },
-      missedFix: 'EH550', missedTurn: 'left', missedDist: 4.0, missedFromThrNm: 4.6
+      oca: { ils: 259, loc: 420, rnav: 333, lnav: 420 },
+      och: { ils: 185, loc: 346, rnav: 259, lnav: 350 }
     },
     '21': {
       id: '21', crs: 212, thrElevFt: 66.6, endElevFt: 74, loc: 'EHO', locElevFt: 66.6,
       faf: 'EH567', step: 'EH584', stepAltFt: 1330, ifDist: { GILIV: 10.0, EH568: 7.7, VECTORS: 8.0 },
       oca: { ils: 246, loc: 500, rnav: 354, lnav: 450 },
-      och: { ils: 179, loc: 433, rnav: 287, lnav: 390 },
-      missedFix: 'EH558', missedTurn: 'right', missedDist: 3.0, missedFromThrNm: 3.8
+      och: { ils: 179, loc: 433, rnav: 287, lnav: 390 }
     }
   };
+
+  // FMC missed approach legs and hold data transcribed from the EHEH IAC and
+  // STAR 1 charts (AIRAC 13/2026). Every procedure variant for a runway uses the
+  // same published missed approach. Trainer geometry anchors reproduce the
+  // chart turn/reversal and racetrack for display and LNAV guidance.
+  const MISSED_APPROACHES = {
+    '03': {
+      runwayId: '03',
+      initialCourseMag: 32,
+      initialAltFt: 2000,
+      turnFix: 'EH550',
+      turnDirection: 'left',
+      legs: [
+        {
+          id: 'EH550', name: 'EH550', fix: 'EH550', type: 'TF', role: 'missedInitial',
+          courseMag: 32, trackMag: 32, distNm: 4.6, chartDistNm: 4.0,
+          altFt: 2000, altRule: 'at', chartAltFt: 2000, chartAltRule: 'at', alt: '= 2000 ft',
+          turnDirection: 'left', turnAtFix: true
+        },
+        {
+          id: 'EHOJI', name: 'EHOJI', fix: 'EHOJI', type: 'TF', role: 'holdEntry',
+          courseMag: null, trackMag: null, distNm: null, chartDistNm: null,
+          altFt: 3000, altRule: 'at', chartAltFt: 3000, chartAltRule: 'at', alt: '= 3000 ft',
+          turnDirection: null, turnAtFix: false
+        }
+      ],
+      hold: {
+        fix: 'EHOJI', name: 'EHOJI', inboundCourseMag: 32, outboundCourseMag: 212,
+        turnDirection: 'left', legTimeMin: 1.0, outboundDistNm: 2.8,
+        altFt: 3000, altRule: 'at', speedKt: 210
+      },
+      trainer: { holdAlongThrNm: 2.0, holdSide: 1, radiusNm: 1.18, parallelEntry: true }
+    },
+    '21': {
+      runwayId: '21',
+      initialCourseMag: 212,
+      initialAltFt: 2000,
+      turnFix: 'EH558',
+      turnDirection: 'right',
+      legs: [
+        {
+          id: 'EH558', name: 'EH558', fix: 'EH558', type: 'TF', role: 'missedInitial',
+          courseMag: 212, trackMag: 212, distNm: 3.8, chartDistNm: 3.0,
+          altFt: 2000, altRule: 'at', chartAltFt: 2000, chartAltRule: 'at', alt: '= 2000 ft',
+          turnDirection: 'right', turnAtFix: true
+        },
+        {
+          id: 'EHOJI', name: 'EHOJI', fix: 'EHOJI', type: 'TF', role: 'holdEntry',
+          courseMag: null, trackMag: null, distNm: null, chartDistNm: null,
+          altFt: 3000, altRule: 'at', chartAltFt: 3000, chartAltRule: 'at', alt: '= 3000 ft',
+          turnDirection: null, turnAtFix: false
+        }
+      ],
+      hold: {
+        fix: 'EHOJI', name: 'EHOJI', inboundCourseMag: 32, outboundCourseMag: 212,
+        turnDirection: 'left', legTimeMin: 1.0, outboundDistNm: 2.8,
+        altFt: 3000, altRule: 'at', speedKt: 210
+      },
+      trainer: { holdAlongThrNm: -0.64, holdSide: -1, radiusNm: 1.18, parallelEntry: false }
+    }
+  };
+  function missedApproach(runwayId, variant) {
+    const r = RUNWAYS[runwayId];
+    if (!r) throw new RangeError(`EHEHApproaches.missedApproach: unknown runway "${runwayId}"`);
+    const v = normalizeVariant(variant || 'ILSX');
+    const read = (src) => JSON.parse(JSON.stringify(src));
+    const plan = read(MISSED_APPROACHES[runwayId]);
+    plan.variantId = v.id;
+    plan.procedureId = v.procedure || v.id;
+    plan.kind = v.kind;
+    return plan;
+  }
 
   // Each transition is [fix, inboundMagCourse, distanceNm, altFt, altRule].
   // altRule is explicit: 'min' (at/above), 'max' (at/below) or 'at' (exact).
@@ -106,8 +178,8 @@
     { id: 'LOCX', kind: 'LOC', family: 'X', label: 'LOC X', short: 'LOC X', nav: 'LOC', hasLoc: true, hasGs: false, rnp: null },
     { id: 'ILSY', kind: 'ILS', family: 'Y', label: 'ILS Y', short: 'ILS Y', nav: 'ILS', hasLoc: true, hasGs: true, rnp: null },
     { id: 'LOCY', kind: 'LOC', family: 'Y', label: 'LOC Y', short: 'LOC Y', nav: 'LOC', hasLoc: true, hasGs: false, rnp: null },
-    { id: 'RNP', kind: 'RNP', family: 'RNP', label: 'RNP Y (LNAV/VNAV)', short: 'RNP Y LNAV/VNAV', nav: 'GNSS', hasLoc: false, hasGs: false, rnp: 'LNAV/VNAV' },
-    { id: 'LNAV', kind: 'RNP', family: 'RNP', label: 'RNP Y (LNAV)', short: 'RNP Y LNAV', nav: 'GNSS', hasLoc: false, hasGs: false, rnp: 'LNAV' }
+    { id: 'RNP', kind: 'RNP', family: 'RNP', procedure: 'RNPY', minima: 'LNAV/VNAV', label: 'RNP Y (LNAV/VNAV minima)', short: 'RNP Y', nav: 'GNSS', hasLoc: false, hasGs: false, rnp: 'LNAV/VNAV' },
+    { id: 'LNAV', kind: 'RNP', family: 'RNP', procedure: 'RNPY', minima: 'LNAV', label: 'RNP Y (LNAV minima)', short: 'RNP Y', nav: 'GNSS', hasLoc: false, hasGs: false, rnp: 'LNAV' }
   ];
 
   function normalizeVariant(v) {
@@ -117,7 +189,7 @@
     const r = RUNWAYS[runwayId];
     const v = normalizeVariant(variant);
     const key = v.kind === 'ILS' ? 'ils' : (v.kind === 'RNP' ? (v.id === 'LNAV' ? 'lnav' : 'rnav') : 'loc');
-    return Math.ceil(r.oca[key] / 10) * 10;
+    return r.oca[key];
   }
   function transitionsFor(runwayId, variant) {
     const v = normalizeVariant(variant);
@@ -326,7 +398,12 @@
     }
     const first = points[0], last = points[points.length - 1];
     const decision = decisionAlt(runwayId, v.id);
-    const missed = `Climb to 2,000 ft on track ${String(r.crs).padStart(3, '0')}° MAG. At ${r.missedFix}${v.kind === 'RNP' ? '' : ' (' + r.missedDist.toFixed(1) + ' EHV)'}, turn ${r.missedTurn} and climb to 3,000 ft to join the EHOJI hold. Inform ATC. MAP shows the simulated turn and left-hand hold.`;
+    const missedPlan = missedApproach(runwayId, v.id);
+    const initialLeg = missedPlan.legs[0];
+    const holdLeg = missedPlan.legs[missedPlan.legs.length - 1];
+    const hold = missedPlan.hold;
+    const fmtAlt = (ft) => String(Math.round(ft)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const missed = `Climb to ${fmtAlt(initialLeg.altFt)} ft on track ${String(initialLeg.courseMag).padStart(3, '0')}° MAG. At ${initialLeg.fix}${v.kind === 'RNP' ? '' : ' (' + initialLeg.chartDistNm.toFixed(1) + ' EHV)'}, turn ${missedPlan.turnDirection} and climb to ${fmtAlt(holdLeg.altFt)} ft to join the ${hold.fix} hold. Inform ATC. MAP shows the simulated turn and ${hold.turnDirection}-hand hold.`;
     const course = r.crs;
     const freq = '109.75';
     const ident = r.loc;
@@ -376,6 +453,7 @@
       }
     }
     const kindLabel = isIls ? 'ILS' : isLoc ? 'LOC' : (v.id === 'LNAV' ? 'RNP LNAV' : 'RNP LNAV/VNAV');
+    const rnpMinima = isRnp ? v.rnp : null;
     const procedureName = `${v.label} RWY ${r.id}`;
     return {
       id: `${runwayId}-${v.id}-${transId}`,
@@ -396,12 +474,14 @@
       ochFt: r.och[isIls ? 'ils' : (isRnp ? (v.id === 'LNAV' ? 'lnav' : 'rnav') : 'loc')],
       decisionAltFt: decision,
       decisionLabel: (isIls || (isRnp && v.id === 'RNP')) ? 'DA' : 'MDA',
-      procedureName, kindLabel, short: v.short,
+      procedureName, kindLabel, short: v.short, rnpMinima,
+      procedureId: v.procedure || v.id,
       title: `${v.short} RWY ${r.id}`,
       navLabel: isRnp ? 'GNSS' : `${v.kind} ${freq} ${ident}`,
       approachLabel: `${v.short} · RWY ${r.id}`,
       officialPdf: `assets/plates/EHEH-IAC-${runwayId}-${isRnp ? 'RNP-Y' : ((isIls || isLoc) ? (v.family === 'X' ? 'ILS-LOC-X' : 'ILS-LOC-Y') : 'RNP-Y')}.pdf`,
-      missed, qnh: weather.qnh, windDir: weather.windDir, windSpd: weather.windSpd,
+      missed, missedApproach: missedPlan, missedLegs: missedPlan.legs, missedHold: hold,
+      qnh: weather.qnh, windDir: weather.windDir, windSpd: weather.windSpd,
       legacyQnhSwitch: route.trans.qnh || null
     };
   }
@@ -910,8 +990,8 @@
   }
 
   global.EHEHApproaches = {
-    VAR_DEG, RUNWAYS, VARIANTS, transitionsFor, variantList, normalizeVariant,
+    VAR_DEG, RUNWAYS, VARIANTS, MISSED_APPROACHES, transitionsFor, variantList, normalizeVariant,
     normalizeAltRule, formatAltValue, formatAltRestriction,
-    decisionAlt, exerciseWeather, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderRoutePreview, renderPlate, FT_PER_NM
+    decisionAlt, missedApproach, exerciseWeather, generateWeather, buildScenario, routePreview, pickRandomScenario, validRandomEntries, renderRoutePreview, renderPlate, FT_PER_NM
   };
 })(window);

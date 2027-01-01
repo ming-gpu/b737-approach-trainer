@@ -121,7 +121,10 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     await page.click('#baroCaptKnob');
     s = await snap();
     assert.deepEqual([s.state.baro.captStd, s.state.baro.foStd, s.state.baro.capt, s.state.baro.fo, await txt('#baroCapt')], [false, false, 1015, 1015, '1015']);
-    await page.click('#navXfer'); await keyN('#navCrsKnob', 'PageUp', 13); await keyN('#navCrsKnob', 'ArrowRight', 2);
+    await page.click('#navXfer');
+    const preCrs = (await snap()).state.nav.crs;
+    if (preCrs === 212) { await keyN('#navCrsKnob', 'PageUp', 13); await keyN('#navCrsKnob', 'PageDown', 13); }
+    else { await keyN('#navCrsKnob', 'PageUp', 13); await keyN('#navCrsKnob', 'ArrowRight', 2); }
     for (let i = 0; i < 3; i++) await page.click('#abKnob');
     await page.click('.light-switch[data-light="left"]'); await page.click('.light-switch[data-light="right"]');
     await page.click('.start-switch[data-start="eng1"]'); await page.click('.start-switch[data-start="eng2"]');
@@ -161,7 +164,7 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     s = await snap(); assert.ok(s.sim.landCall); assert.deepEqual(s.sim.landCall.issues, []);
     s = await wait(x => !!x.sim.decision, 'decision', 5000, 5);
     assert.deepEqual([s.sim.decision.summary, s.sim.decision.issues, s.sim.decision.acceptable, s.state.mcp.modes.flareArmed], ['LAND OK · on time', [], true, true]);
-    await draw(); assert.deepEqual([await txt('#fmaAp'), await txt('#fmaPitchArmed')], ['CMD', 'FLARE']);
+    await draw(); assert.deepEqual([await txt('#fmaAp'), await txt('#fmaPitchArmed')], ['LAND 3', 'FLARE']);
     let flare = false, tdSnap = null;
     for (let i = 0; i < 600 && !tdSnap; i++) {
       await step(5);

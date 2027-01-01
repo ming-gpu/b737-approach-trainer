@@ -49,7 +49,7 @@ function missedFlight(runway) {
       const { initial, atTurn, execution } = await page.evaluate(r => missedFlight(r), runway);
       assert.equal(initial.modes.atMode, 'TO/GA');
       assert.equal(initial.modes.pitchMode, 'TO/GA');
-      assert.equal(initial.modes.rollMode, 'HDG SEL');
+      assert.equal(initial.modes.rollMode, 'LNAV');
       assert.equal(initial.speed, 151);
       assert.equal(initial.flaps, 30);
       assert.equal(initial.gear, 'down');

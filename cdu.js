@@ -20,7 +20,7 @@
 
   const INSTANCES = new WeakMap();
   const WEIGHT_MIN = 55000;
-  const WEIGHT_MAX = 75000;
+  const WEIGHT_MAX = 69308;
   const DEFAULT_WEIGHT = 65752;
   const LANDING_FLAPS = [30, 40];
   const HOLD_FIX = 'EHOJI';
@@ -63,8 +63,8 @@
     { id: 'LOCX', short: 'LOC X', label: 'LOC X' },
     { id: 'ILSY', short: 'ILS Y', label: 'ILS Y' },
     { id: 'LOCY', short: 'LOC Y', label: 'LOC Y' },
-    { id: 'RNP', short: 'RNP Y LNAV/VNAV', label: 'RNP Y (LNAV/VNAV)' },
-    { id: 'LNAV', short: 'RNP Y LNAV', label: 'RNP Y (LNAV)' }
+    { id: 'RNP', short: 'RNP Y', label: 'RNP Y', procedure: 'RNPY', minima: 'LNAV/VNAV' },
+    { id: 'LNAV', short: 'RNP Y', label: 'RNP Y', procedure: 'RNPY', minima: 'LNAV' }
   ];
 
   const FALLBACK_CDO = {
@@ -155,26 +155,43 @@
       short: variantDef.short || variantDef.label || '',
       label: variantDef.label || variantDef.short || '',
       title: a.title || '',
-      routePoints: routePoints
+      routePoints: routePoints,
+      isRnp: !!a.isRnp,
+      hasLoc: !!a.hasLoc,
+      isIls: !!a.isIls,
+      isLoc: !!a.isLoc,
+      rnp: a.rnp || '',
+      freq: a.freq != null ? String(a.freq) : '',
+      ident: a.ident != null ? String(a.ident) : '',
+      missedApproach: a.missedApproach || a.missedPlan || null
     };
   }
 
-  function starIssued(state) {
-    const f = state.flight || {};
-    return !!(f.starIssued || f.starActive || f.executed);
+  function missedPlanFor(state) {
+    const info = assignmentInfo(state && state.assignment);
+    if (info.missedApproach) return info.missedApproach;
+    const api = proceduresApi();
+    if (api && typeof api.missedApproach === 'function') {
+      try {
+        return api.missedApproach(info.runway || '21', info.variant || 'ILSX');
+      } catch (err) { /* catalog unavailable */ }
+    }
+    return null;
   }
 
-  function approachExpected(state) {
-    return !!(state.flight && state.flight.expected);
+  function missedLegsFor(state) {
+    const plan = missedPlanFor(state);
+    return plan && Array.isArray(plan.legs) ? plan.legs.map(cloneLeg) : [];
   }
 
-  function approachCleared(state) {
-    return !!(state.flight && state.flight.approachCleared);
-  }
-
-  function clearancePending(state) {
-    const f = state.flight || {};
-    return f.stage === 'clearance' && !!f.pending && !f.approachCleared;
+  function appendMissedLegs(state, route) {
+    if (!Array.isArray(route) || !route.length) return route;
+    const last = route[route.length - 1];
+    if (!/^RWY/i.test(up(pointName(last)))) return route;
+    const legs = missedLegsFor(state);
+    if (!legs.length) return route;
+    const names = route.map(pointName).map(up);
+    return route.concat(legs.filter((leg) => !names.includes(up(pointName(leg)))));
   }
 
   function arrivalBlockedReason(state) {
@@ -210,7 +227,7 @@
   function starList(state) {
     const list = STARS.map((s) => ({ id: s.id, name: s.name }));
     const expected = state.expectedStar;
-    if (expected && starIssued(state) && !list.some((s) => s.id === expected)) {
+    if (expected && !list.some((s) => s.id === expected)) {
       list.unshift({ id: expected, name: expected });
     }
     return list;
@@ -224,7 +241,9 @@
         list = api.VARIANTS.map((v) => ({
           id: String(v.id),
           short: String(v.short || v.label || v.id),
-          label: String(v.label || v.short || v.id)
+          label: String(v.label || v.short || v.id),
+          procedure: String(v.procedure || v.id),
+          minima: String(v.minima || '')
         }));
       } else if (typeof api.variantList === 'function') {
         try {
@@ -233,7 +252,9 @@
             list = raw.map((v) => ({
               id: String(v.id),
               short: String(v.short || v.label || v.id),
-              label: String(v.label || v.short || v.id)
+              label: String(v.label || v.short || v.id),
+              procedure: String(v.procedure || v.id),
+              minima: String(v.minima || '')
             }));
           }
         } catch (err) { /* use fallback */ }
@@ -241,20 +262,61 @@
     }
     if (!list.length) list = FALLBACK_VARIANTS.map((v) => Object.assign({}, v));
     const info = assignmentInfo(state.assignment);
-    if (approachExpected(state) && info.variant && !list.some((v) => sameVariant(v.id, info.variant))) {
+    if (info.variant && !list.some((v) => sameVariant(v.id, info.variant))) {
       list.push({
         id: info.variant,
         short: info.short || info.variant,
-        label: info.label || info.variant
+        label: info.label || info.variant,
+        procedure: info.isRnp ? 'RNPY' : info.variant,
+        minima: info.rnp || ''
       });
     }
-    // De-duplicate while preserving catalog order.
-    const seen = [];
-    return list.filter((v) => {
-      const key = up(v.id);
-      if (seen.indexOf(key) >= 0) return false;
-      seen.push(key);
-      return true;
+    // The 737 MAX FMC has one RNP Y procedure. The two trainer minima modes
+    // are kept internally but presented as minima on a single procedure row.
+    const current = state.selVariant || state.activeVariant || info.variant;
+    const groups = [];
+    list.forEach((v) => {
+      const key = up(v.procedure || v.id);
+      let group = groups.find((g) => g.key === key);
+      if (!group) {
+        group = { key: key, items: [] };
+        groups.push(group);
+      }
+      if (!group.items.some((it) => sameVariant(it.id, v.id))) group.items.push(v);
+    });
+    return groups.map((group) => {
+      if (group.key === 'RNPY' || group.items.length > 1) {
+        const selected = group.items.find((it) => sameVariant(it.id, current));
+        const rep = selected || group.items[0];
+        return {
+          id: rep.id,
+          short: group.key === 'RNPY' ? 'RNP Y' : rep.short,
+          label: group.key === 'RNPY' ? 'RNP Y' : rep.label,
+          procedure: group.key,
+          minima: rep.minima || '',
+          variants: group.items
+        };
+      }
+      const v = group.items[0];
+      return { id: v.id, short: v.short, label: v.label, procedure: v.procedure, minima: v.minima || '', variants: group.items };
+    });
+  }
+
+  function procedureInfo(state) {
+    const info = assignmentInfo(state.assignment);
+    const variantId = state.selVariant || state.activeVariant || info.variant;
+    const api = proceduresApi();
+    let def = null;
+    if (api && typeof api.normalizeVariant === 'function' && variantId) {
+      try { def = api.normalizeVariant(variantId); } catch (err) { def = null; }
+    }
+    const isRnp = def ? def.kind === 'RNP' : !!info.isRnp;
+    const hasLoc = def ? !!def.hasLoc : !!info.hasLoc;
+    return Object.assign({}, info, {
+      variant: variantId || info.variant,
+      isRnp: isRnp,
+      hasLoc: hasLoc,
+      rnp: def ? (def.rnp || '') : info.rnp
     });
   }
 
@@ -264,8 +326,7 @@
     if (key === 'LOCX') return { lbl: 'APCH', data: 'LOC X' };
     if (key === 'ILSY') return { lbl: 'APCH', data: 'ILS Y' };
     if (key === 'LOCY') return { lbl: 'APCH', data: 'LOC Y' };
-    if (key === 'RNP') return { lbl: 'RNP Y', data: 'LNAV/VNAV' };
-    if (key === 'LNAV') return { lbl: 'RNP Y', data: 'LNAV' };
+    if (key === 'RNP' || key === 'LNAV') return { lbl: 'APCH', data: 'RNP Y' };
     const raw = up(key) || '---';
     return { lbl: 'APCH', data: raw.slice(0, 12) };
   }
@@ -282,7 +343,7 @@
   }
 
   function transitionsFor(state, variantId) {
-    if (!variantId || !starIssued(state)) return [];
+    if (!variantId) return [];
     const info = assignmentInfo(state.assignment);
     const runway = String(info.runway || '21');
     const runwayKey = runway.padStart(2, '0');
@@ -318,7 +379,7 @@
       seen.push(t.id);
       return true;
     });
-    if (approachExpected(state) && sameVariant(info.variant, variantId) && info.transition) {
+    if (sameVariant(info.variant, variantId) && info.transition) {
       const wanted = up(info.transition);
       if (!list.some((t) => t.id === wanted)) {
         list.unshift({ id: wanted, name: info.transitionName || wanted });
@@ -334,9 +395,9 @@
   }
 
   function procedureLegs(state, variantId, transitionId) {
-    if (!variantId || !transitionId || !starIssued(state)) return [];
+    if (!variantId || !transitionId) return [];
     const info = assignmentInfo(state.assignment);
-    if (approachExpected(state) && state.assignment && sameVariant(info.variant, variantId) &&
+    if (state.assignment && sameVariant(info.variant, variantId) &&
         up(info.transition) === up(transitionId) && info.routePoints.length) {
       return info.routePoints.map(cloneLeg);
     }
@@ -394,16 +455,16 @@
   function activeRoute(state) {
     const live = liveRoute(state);
     if (state.internalRoute && state.internalRoute.length) {
-      if (!live) return state.internalRoute;
+      if (!live) return appendMissedLegs(state, state.internalRoute);
       const sig = routeSig(live);
-      if (sig === state.preExecuteLiveSig) return state.internalRoute;
-      return live;
+      if (sig === state.preExecuteLiveSig) return appendMissedLegs(state, state.internalRoute);
+      return appendMissedLegs(state, live);
     }
-    if (live) return live;
+    if (live) return appendMissedLegs(state, live);
     const info = assignmentInfo(state.assignment);
     const built = joinRoute(state.activeStar, state.activeVariant, state.activeTransition, state);
-    if (built.length) return built;
-    if (approachExpected(state) && info.routePoints.length) return info.routePoints.map(cloneLeg);
+    if (built.length) return appendMissedLegs(state, built);
+    if (info.routePoints.length) return appendMissedLegs(state, info.routePoints.map(cloneLeg));
     return [];
   }
 
@@ -411,9 +472,9 @@
     const star = state.selStar;
     const variant = state.selVariant;
     const transition = state.selTransition;
-    if (star && variant && transition) return joinRoute(star, variant, transition, state);
-    if (star) return joinRoute(star, null, null, state);
-    if (variant && transition) return joinRoute(null, variant, transition, state);
+    if (star && variant && transition) return appendMissedLegs(state, joinRoute(star, variant, transition, state));
+    if (star) return appendMissedLegs(state, joinRoute(star, null, null, state));
+    if (variant && transition) return appendMissedLegs(state, joinRoute(null, variant, transition, state));
     return [];
   }
 
@@ -535,6 +596,7 @@
     const opts = options && typeof options === 'object' ? options : {};
     const assignment = opts.assignment || null;
     const info = assignmentInfo(assignment);
+    const initialMissed = assignment && (assignment.missedApproach || assignment.missedPlan);
     const expectedStar = opts.star ? up(opts.star) : '';
     const state = {
       element: element,
@@ -568,7 +630,7 @@
       selTransition: null,
       internalRoute: null,
       preExecuteLiveSig: '',
-      fix: HOLD_FIX,
+      fix: initialMissed && initialMissed.hold ? initialMissed.hold.fix : HOLD_FIX,
       brightness: 100,
       lskActions: {}
     };
@@ -577,7 +639,6 @@
 
   function syncFlight(state) {
     const f = readFlight(state);
-    const wasExpected = approachExpected(state);
     state.flight = f;
     if (!state.weightTouched) {
       const w = Number(f.weightKg);
@@ -589,7 +650,11 @@
     }
 
     if (f.starActive || f.executed) {
-      if (state.expectedStar) state.activeStar = state.expectedStar;
+      const liveStar = f.starId ? up(f.starId) : '';
+      if (liveStar) {
+        state.expectedStar = liveStar;
+        state.activeStar = liveStar;
+      } else if (state.expectedStar) state.activeStar = state.expectedStar;
       else if (!state.activeStar && state.selStar) state.activeStar = state.selStar;
     } else {
       state.activeStar = null;
@@ -600,7 +665,6 @@
         state.activeVariant = info.variant;
         state.activeTransition = info.transition;
       }
-      if (state.expectedStar) state.activeStar = state.expectedStar;
     } else {
       state.activeVariant = null;
       state.activeTransition = null;
@@ -610,19 +674,6 @@
       state.selStar = state.activeStar || null;
       state.selVariant = state.activeVariant || null;
       state.selTransition = state.activeTransition || null;
-    }
-    // A selection made before ATC names the expected approach is only a guess.
-    // When the assignment becomes known, drop a mismatched guess so the pilot
-    // can select the cleared procedure instead of hitting ROUTE MISMATCH later.
-    if (!wasExpected && approachExpected(state) && state.userDirty && state.assignment) {
-      const info = assignmentInfo(state.assignment);
-      if (state.selVariant && !sameVariant(state.selVariant, info.variant)) {
-        state.selVariant = null;
-        state.selTransition = null;
-        if (state.page === 'trans') state.page = 'arrivals';
-      } else if (state.selTransition && up(state.selTransition) !== up(info.transition)) {
-        state.selTransition = null;
-      }
     }
     const sig = JSON.stringify({
       wp: f.wp,
@@ -634,6 +685,7 @@
       flaps: f.flaps,
       vref: f.vref,
       routePoints: Array.isArray(f.routePoints) ? f.routePoints.map(pointName) : null,
+      starId: f.starId || state.expectedStar || '',
       starActive: !!f.starActive,
       executed: !!f.executed,
       starIssued: !!f.starIssued,
@@ -744,7 +796,6 @@
     const variant = state.selVariant ? up(state.selVariant) : '';
     const transition = state.selTransition ? up(state.selTransition) : '';
     const hasApproachChoice = !!(variant || transition);
-    const info = assignmentInfo(state.assignment);
 
     const blocked = function (message) {
       setScratchError(state, message);
@@ -754,20 +805,11 @@
     const ended = arrivalBlockedReason(state);
     if (ended) return blocked(ended);
     if (!selectedStar) return blocked('SELECT STAR');
-    if (!starIssued(state)) return blocked('AWAIT STAR CLEARANCE');
-    if (state.expectedStar && selectedStar !== state.expectedStar) return blocked('ROUTE MISMATCH STAR');
 
     let procedure = null;
     if (hasApproachChoice) {
-      if (!approachExpected(state)) return blocked('AWAIT APPROACH EXPECT');
       if (!variant || !transition) return blocked('SELECT TRANSITION');
-      if (!state.assignment) return blocked('ROUTE MISMATCH');
-      if (!sameVariant(variant, info.variant)) return blocked('ROUTE MISMATCH APCH');
-      if (transition !== up(info.transition)) return blocked('ROUTE MISMATCH TRANS');
-      if (!approachCleared(state)) {
-        return blocked(clearancePending(state) ? 'ACK APCH CLEARANCE' : 'AWAIT APCH CLEARANCE');
-      }
-      procedure = state.assignment;
+      procedure = { variant: variant, transition: transition };
     }
 
     const pending = isPending(state);
@@ -799,7 +841,7 @@
     let accepted = true;
     if (state.onExecute) {
       try {
-        if (state.onExecute({ star: selectedStar, procedure: procedure }) === false) accepted = false;
+        if (state.onExecute({ star: selectedStar, variant: variant || null, transition: transition || null, procedure: procedure }) === false) accepted = false;
       } catch (err) {
         accepted = false;
         if (global.console && typeof global.console.error === 'function') {
@@ -824,7 +866,7 @@
     const raw = state.scratch.replace(/\s+/g, '');
     const n = Number(raw);
     if (!Number.isFinite(n) || n < WEIGHT_MIN || n > WEIGHT_MAX) {
-      setScratchError(state, 'WEIGHT 55-75 T');
+      setScratchError(state, 'WEIGHT 55-69.3 T');
       return;
     }
     state.weightKg = Math.round(n);
@@ -960,9 +1002,9 @@
     let title = 'CDU';
     let pageLabel = '';
     const info = assignmentInfo(state.assignment);
+    const proc = procedureInfo(state);
     const pending = isPending(state);
-    const runwayText = starIssued(state) ? (info.runway || '---') : '---';
-    const approachKnown = approachExpected(state);
+    const runwayText = proc.runway || '---';
     const currentStar = state.selStar || state.activeStar || '';
     const currentVariant = state.selVariant || state.activeVariant || '';
     const currentTransition = state.selTransition || state.activeTransition || '';
@@ -1150,17 +1192,17 @@
       title = 'PROG';
       const f = state.flight || {};
       const route = liveRoute(state) || activeRoute(state);
-      const rnp = approachKnown && state.assignment && state.assignment.isRnp ? '0.30 NM' : '---';
-      const anpWarn = approachKnown && state.assignment && state.assignment.isRnp && isNum(f.anp) && Number(f.anp) > 0.3;
+      const rnp = proc.isRnp ? '0.30 NM' : '---';
+      const anpWarn = proc.isRnp && isNum(f.anp) && Number(f.anp) > 0.3;
       put(1, 'left', '1L', 'ACT WP', formatWp(state));
       put(1, 'right', '1R', 'DIST', formatDist(f.dist));
       put(2, 'left', '2L', 'ALT', formatAlt(f.alt));
       put(2, 'right', '2R', 'IAS', formatIas(f.ias));
-      put(3, 'left', '3L', 'ANP', approachKnown ? formatAnp(f.anp) : '---', { tone: anpWarn ? 'amber' : '' });
+      put(3, 'left', '3L', 'ANP', proc.isRnp ? formatAnp(f.anp) : '---', { tone: anpWarn ? 'amber' : '' });
       put(3, 'right', '3R', 'RNP', rnp);
       put(4, 'left', '4L', 'STAR', currentStar || '---');
-      put(4, 'right', '4R', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
-      put(5, 'left', '5L', 'TRANS', currentTransition || '---');
+      put(4, 'right', '4R', 'APCH', variantSummary(currentVariant || proc.variant || '---'));
+      put(5, 'left', '5L', 'TRANS', currentTransition || proc.transition || '---');
       put(5, 'right', '5R', 'LEGS', route.length + ' LEGS');
       put(6, 'left', '6L', 'STATUS', pending ? 'MOD' : (state.activeStar || state.activeVariant || (state.flight && (state.flight.starActive || state.flight.executed)) ? 'ACTIVE' : 'STANDBY'), { tone: pending ? 'amber' : '' });
       put(6, 'right', '6R', 'VREF', currentVref(state) + ' KT');
@@ -1168,9 +1210,13 @@
       title = 'FIX';
       const route = liveRoute(state) || activeRoute(state);
       const found = route.find((leg) => up(pointName(leg)) === up(state.fix));
+      const plan = missedPlanFor(state);
+      const holdFix = plan && plan.hold ? plan.hold.fix : HOLD_FIX;
       const radial = found && isNum(found.courseMag) ? String(Math.round(Number(found.courseMag))).padStart(3, '0') + '°' : '---';
       const dist = found && isNum(found.distNm) ? Number(found.distNm).toFixed(1) + ' NM' : '---';
-      const alt = found ? formatLegAlt(found) : (state.fix === HOLD_FIX ? '≥3000FT' : '---');
+      const holdLeg = plan && plan.hold
+        ? { chartAltFt: plan.hold.altFt, chartAltRule: plan.hold.altRule } : null;
+      const alt = found ? formatLegAlt(found) : (up(state.fix) === up(holdFix) && holdLeg ? formatLegAlt(holdLeg) : '---');
       put(1, 'left', '1L', 'FIX', state.fix || '---', {
         action: function () { commitFix(state); }
       });
@@ -1182,20 +1228,31 @@
       put(4, 'left', '4L', 'ABEAM', '---');
       put(4, 'right', '4R', 'RANGE', '---');
       put(5, 'left', '5L', 'FIX', 'TYPE ID', { tone: 'dim' });
-      put(5, 'right', '5R', 'HOLD', 'EHOJI>', { tone: 'prompt', action: function () { openPage(state, 'hold'); } });
+      put(5, 'right', '5R', 'HOLD', holdFix + '>', { tone: 'prompt', action: function () { openPage(state, 'hold'); } });
       put(6, 'left', '6L', 'ACTIVE', route.length ? pointName(route[0]).slice(0, 12) : '---');
       put(6, 'right', '6R', 'NEXT', route.length > 1 ? pointName(route[1]).slice(0, 12) : '---');
     } else if (state.page === 'hold') {
       title = 'HOLD';
-      put(1, 'left', '1L', 'HOLD', HOLD_FIX);
-      put(1, 'right', '1R', 'INBD', '032°');
-      put(2, 'left', '2L', 'TURNS', 'LEFT');
-      put(2, 'right', '2R', 'LEG', '1.0 MIN');
-      put(3, 'left', '3L', 'ALT', '3000 FT');
-      put(3, 'right', '3R', 'SPD', '210 KT');
-      put(4, 'left', '4L', 'EXIT', '---');
-      put(4, 'right', '4R', 'STATUS', 'PUBLISHED');
-      put(5, 'left', '5L', 'FIX', 'INFO>', { tone: 'prompt', action: function () { state.fix = HOLD_FIX; openPage(state, 'fix'); } });
+      const plan = missedPlanFor(state);
+      const hold = plan && plan.hold ? plan.hold : null;
+      const holdFix = hold ? hold.fix : HOLD_FIX;
+      const inbound = hold && isNum(hold.inboundCourseMag)
+        ? String(Math.round(Number(hold.inboundCourseMag))).padStart(3, '0') + '°' : '---';
+      const outbound = hold && isNum(hold.outboundCourseMag)
+        ? String(Math.round(Number(hold.outboundCourseMag))).padStart(3, '0') + '°' : '---';
+      const turns = hold ? up(hold.turnDirection) : '---';
+      const legTime = hold && isNum(hold.legTimeMin) ? Number(hold.legTimeMin).toFixed(1) + ' MIN' : '---';
+      const alt = hold && isNum(hold.altFt) ? Math.round(Number(hold.altFt)) + ' FT' : '---';
+      const speed = hold && isNum(hold.speedKt) ? Math.round(Number(hold.speedKt)) + ' KT' : '---';
+      put(1, 'left', '1L', 'HOLD', holdFix);
+      put(1, 'right', '1R', 'INBD', inbound);
+      put(2, 'left', '2L', 'TURNS', turns);
+      put(2, 'right', '2R', 'LEG', legTime);
+      put(3, 'left', '3L', 'ALT', alt);
+      put(3, 'right', '3R', 'SPD', speed);
+      put(4, 'left', '4L', 'OUTBD', outbound);
+      put(4, 'right', '4R', 'STATUS', hold ? 'PUBLISHED' : '---');
+      put(5, 'left', '5L', 'FIX', 'INFO>', { tone: 'prompt', action: function () { state.fix = holdFix; openPage(state, 'fix'); } });
       put(5, 'right', '5R', 'PROG', 'STATUS>', { tone: 'prompt', action: function () { openPage(state, 'prog'); } });
       put(6, 'left', '6L', 'NEXT', 'HOLD', { tone: 'dim' });
       put(6, 'right', '6R', 'LEGS', 'ROUTE>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
@@ -1240,22 +1297,21 @@
     } else if (state.page === 'nav-status') {
       title = 'NAV STATUS';
       const f = state.flight || {};
-      const known = approachExpected(state);
-      const anp = known && isNum(f.anp) ? Number(f.anp) : null;
-      const warn = !!(known && state.assignment && state.assignment.isRnp && anp != null && anp > 0.3);
-      const navLabel = known && state.assignment && state.assignment.hasLoc
-        ? String(state.assignment.ident || 'LOC') + ' ' + String(state.assignment.freq || '')
-        : (known && state.assignment && state.assignment.isRnp ? 'GNSS' : '---');
-      put(1, 'left', '1L', 'ANP', known ? formatAnp(f.anp) : '---', { tone: warn ? 'amber' : '' });
-      put(1, 'right', '1R', 'RNP', known && state.assignment && state.assignment.isRnp ? '0.30 NM' : '---');
-      put(2, 'left', '2L', 'GPS', known && state.assignment && state.assignment.isRnp ? 'UPDATE ON' : '---');
+      const anp = isNum(f.anp) ? Number(f.anp) : null;
+      const warn = !!(proc.isRnp && anp != null && anp > 0.3);
+      const navLabel = proc.hasLoc && proc.ident
+        ? String(proc.ident || 'LOC') + ' ' + String(proc.freq || '')
+        : (proc.isRnp ? 'GNSS' : '---');
+      put(1, 'left', '1L', 'ANP', formatAnp(f.anp), { tone: warn ? 'amber' : '' });
+      put(1, 'right', '1R', 'RNP', proc.isRnp ? '0.30 NM' : '---');
+      put(2, 'left', '2L', 'GPS', proc.isRnp ? 'UPDATE ON' : '---');
       put(2, 'right', '2R', 'IRS', 'ALIGNED');
       put(3, 'left', '3L', 'NAV', navLabel.slice(0, 12));
-      put(3, 'right', '3R', 'SENSOR', known && state.assignment && state.assignment.isRnp ? 'GNSS' : (known && state.assignment && state.assignment.hasLoc ? 'ILS/LOC' : '---'));
+      put(3, 'right', '3R', 'SENSOR', proc.isRnp ? 'GNSS' : (proc.hasLoc ? 'ILS/LOC' : '---'));
       put(4, 'left', '4L', 'STATUS', warn ? 'ANP > RNP' : (anp == null ? 'STANDBY' : 'NORMAL'), { tone: warn ? 'amber' : '' });
       put(4, 'right', '4R', 'AIRCRAFT', '737 MAX 8');
       put(5, 'left', '5L', 'STAR', currentStar || '---');
-      put(5, 'right', '5R', 'APCH', currentVariant ? variantSummary(currentVariant) : '---');
+      put(5, 'right', '5R', 'APCH', variantSummary(currentVariant || proc.variant || '---'));
       put(6, 'left', '6L', 'RETURN', '<INIT', { tone: 'prompt', action: function () { openPage(state, 'init-ref'); } });
       put(6, 'right', '6R', 'DATA', 'CURRENT');
     }

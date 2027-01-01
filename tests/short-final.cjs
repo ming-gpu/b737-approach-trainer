@@ -76,7 +76,7 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
   if (!/3 GREEN/.test(preset.gear)) fail('Short final gear not down');
   if (preset.sb !== 'ARMED') fail('Short final spoilers not armed');
   if (preset.ab !== '3') fail('Short final autobrake not 3');
-  if (preset.fma.join('|') !== 'MCP SPD|VOR/LOC|G/S|FLARE|CMD') fail('Short final FMA wrong: ' + preset.fma.join('|'));
+  if (preset.fma.join('|') !== 'MCP SPD|VOR/LOC|G/S|FLARE|LAND 3') fail('Short final FMA wrong: ' + preset.fma.join('|'));
   if (!/^[12]\.\d$/.test(preset.dme)) fail('Short final DME not around 2 NM: ' + preset.dme);
   if (!/^\d+ ft$/.test(preset.ra) || !/^RWY \d\.\d NM$/.test(preset.rem)) fail('Short final live data missing');
 
@@ -272,7 +272,7 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
     cmdA: document.querySelector('[data-mcp="cmdA"]').classList.contains('lit'),
     cmdB: document.querySelector('[data-mcp="cmdB"]').classList.contains('lit')
   }));
-  if (preRetune.pitchArmed !== 'FLARE' || preRetune.ap !== 'CMD' || !preRetune.cmdA || !preRetune.cmdB) fail('Short final APP initial state wrong: ' + JSON.stringify(preRetune));
+  if (preRetune.pitchArmed !== 'FLARE' || preRetune.ap !== 'LAND 3' || !preRetune.cmdA || !preRetune.cmdB) fail('Short final APP initial state wrong: ' + JSON.stringify(preRetune));
   await p.locator('[data-mcp="hdgSel"]').click();
   await p.waitForTimeout(100);
   const locked = await p.evaluate(() => ({

@@ -275,10 +275,16 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   await p.waitForTimeout(60);
   if ((await attr(p, '#pfdIlsScale', 'style') || '').includes('none')) fail('Raw PFD ILS hidden when CRS mismatched');
   if (!/EHO 109.75/.test(await txt(p, '#pfdIlsId'))) fail('Raw PFD ident missing with mismatched CRS');
-  if ((await txt(p, '#fmaPitch')) === 'G/S') fail('Stale G/S stayed with mismatched course');
+  if ((await txt(p, '#fmaRoll')) !== 'VOR/LOC' || (await txt(p, '#fmaPitch')) !== 'G/S') fail('Course mismatch dropped captured LOC/G/S');
+  // Retune away then back to verify APP can arm with a tuned receiver even
+  // when the course selector differs from the approach course.
+  await p.locator('#navXfer').click();
+  await p.waitForTimeout(30);
+  await p.locator('#navXfer').click();
+  await p.waitForTimeout(30);
   await p.locator('[data-mcp="app"]').click();
   await p.waitForTimeout(40);
-  if ((await attr(p, '[data-mcp="app"]', 'class') || '').includes('lit')) fail('APP armed with mismatched course');
+  if (!(await attr(p, '[data-mcp="app"]', 'class') || '').includes('lit')) fail('APP did not arm with mismatched course and tuned NAV');
   await p.locator('#shortFinalBtn').click();
   await p.waitForTimeout(80);
   await p.locator('#pauseBtn').click();
@@ -295,7 +301,7 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   await p.locator('[data-mcp="fd"]').click();
   await p.waitForTimeout(30);
   const barsOff = await p.evaluate(() => ({ pitch: getComputedStyle(document.getElementById('fdPitchBar')).display, roll: getComputedStyle(document.getElementById('fdRollBar')).display, ap: document.getElementById('fmaAp').textContent.trim() }));
-  if (bars0 === 'none' || barsOff.pitch !== 'none' || barsOff.roll !== 'none' || barsOff.ap !== 'CMD') fail('FD switch did not hide bars independently of CMD');
+  if (bars0 === 'none' || barsOff.pitch !== 'none' || barsOff.roll !== 'none' || barsOff.ap !== 'LAND 3') fail('FD switch did not hide bars independently of A/P status');
   await p.locator('[data-mcp="fd"]').click();
 
   /* EIS N1 reference: G/A limit 95 is stable with and without A/T after G/S capture. */

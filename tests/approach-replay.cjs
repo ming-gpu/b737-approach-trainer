@@ -120,6 +120,11 @@ function replay(runway, variant, transition, short) {
       for (const short of [false, true]) {
         const f = await p.evaluate(args => window.replay(...args), [...route, short]);
         const msg = JSON.stringify({ route, short, f });
+        const chartMinimum = {
+          '03': { ILSX: 259, ILSY: 259, LOCX: 420, LOCY: 420, RNP: 333, LNAV: 420 },
+          '21': { ILSX: 246, ILSY: 246, LOCX: 500, LOCY: 500, RNP: 354, LNAV: 450 }
+        }[route[0]][route[1]];
+        assert.equal(f.minimumAlt, chartMinimum, msg);
         assert.ok(!f.invalidGuidance && Math.abs(f.crossM) < 60 && f.ias > 135 && f.ias < 165, msg);
         if (route[1] === 'RNP') assert.ok(f.baroFinal && f.mcpAlt === 2000, msg);
         if (!short) {
