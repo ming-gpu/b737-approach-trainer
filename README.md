@@ -151,6 +151,10 @@ the tab to silence the trainer. ATC controller and pilot calls are pre-rendered
 offline radio assets under `assets/atc/`, played through the same audio mixer.
 See the [recording credits and licences](assets/sounds/CREDITS.md).
 
+## License
+
+The trainer's original source code and documentation are licensed under the [MIT Non-Commercial License (MIT-NC)](LICENSE). Commercial use requires prior written permission from the copyright holder. Bundled third-party assets remain under their own licenses; see [recording credits and licences](assets/sounds/CREDITS.md).
+
 ## Files
 
 - `index.html` — cockpit, side-panel, landing-status and modal markup
