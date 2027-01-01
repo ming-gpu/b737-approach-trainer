@@ -3917,34 +3917,36 @@
       toast('<b>Runway excursion</b> — aircraft left the paved surface.', 'warn', 5000);
       return;
     }
-    if (sim.phase === 'rollout' && !sim.taxi && sim.groundSpeed < EHEHTaxi.TAXI_SPEED_KT) {
-      finishAutolandRollout();
+    if (sim.phase === 'rollout' && !sim.taxi) {
       const alongM = sim.runwayAlongNm * 1852;
       const crossM = sim.runwayCrossNm * 1852;
       const start = EHEHTaxi.runwayToChart(RUNWAY.runwayId, alongM, crossM);
-      const standId = EHEHTaxi.pickStand(Math.random);
-      const route = EHEHTaxi.buildRoute({
-        runwayId: RUNWAY.runwayId,
-        startA: start.a,
-        startC: start.c,
-        standId,
-        rng: Math.random
-      });
-      if (route) {
-        // First point where the aircraft has left the runway strip. Radio
-        // clearance gates the taxi beyond this point, not the runway exit.
-        route.vacateDistanceM = 0;
-        for (let i = 0; i < route.points.length; i++) {
-          if (Math.abs(route.points[i].c) > EHEHTaxi.RUNWAY_HALF_WIDTH_M + 4) {
-            route.vacateDistanceM = route.cum[i];
-            break;
-          }
+      const exit = EHEHTaxi.chooseExit(RUNWAY.runwayId, start.a);
+      const exitDistance = exit ? Math.hypot(exit.a - start.a, start.c) : 0;
+      const fastRunway = exitDistance >= EHEHTaxi.RUNWAY_SPEED_MIN_DISTANCE_M;
+      const readyForTaxi = sim.groundSpeed < EHEHTaxi.TAXI_SPEED_KT ||
+        (fastRunway && sim.groundSpeed <= EHEHTaxi.RUNWAY_SPEED_KT);
+      if (readyForTaxi) {
+        finishAutolandRollout();
+        const standId = EHEHTaxi.pickStand(Math.random);
+        const route = EHEHTaxi.buildRoute({
+          runwayId: RUNWAY.runwayId,
+          startA: start.a,
+          startC: start.c,
+          standId,
+          rng: Math.random
+        });
+        if (route) {
+          if (fastRunway) route.runwaySpeedKt = EHEHTaxi.RUNWAY_SPEED_KT;
+          // First point where the aircraft has left the runway strip. Radio
+          // clearance gates the taxi beyond this point, not the runway exit.
+          route.vacateDistanceM = EHEHTaxi.runwayVacateDistance(route, 4);
+          sim.taxi = route;
+          sim.taxiYawRate = 0;
+          sim.phase = 'taxi';
+          sim.touchdown.taxiing = true;
+          return;
         }
-        sim.taxi = route;
-        sim.taxiYawRate = 0;
-        sim.phase = 'taxi';
-        sim.touchdown.taxiing = true;
-        return;
       }
     }
     if (sim.groundSpeed <= 0.4) {
@@ -5138,7 +5140,11 @@
       else if (md.flareArmed) mode += ' · FLARE ARM';
     } else if (sim.phase === 'taxi' && taxi) {
       if (radioHold) mode = heldAtExit ? 'HOLD · AWAITING GROUND TAXI' : `VACATE · ${taxi.exit}`;
-      else mode = `TAXI ${Math.round(Number(taxi.speedKt) || EHEHTaxi.TAXI_SPEED_KT)} KT · VIA ${sim.radio ? ArrivalRadio.viaText(taxi) : (taxi.runwayId === '21' ? taxi.exit + ' + R2/L2' : taxi.exit)}`;
+      else {
+        const routeSpeed = taxi.runwaySpeedKt && taxi.distanceM <= (taxi.exitDistanceM || 0)
+          ? taxi.runwaySpeedKt : taxi.speedKt;
+        mode = `TAXI ${Math.round(Number(routeSpeed) || EHEHTaxi.TAXI_SPEED_KT)} KT · VIA ${sim.radio ? ArrivalRadio.viaText(taxi) : (taxi.runwayId === '21' ? taxi.exit + ' + R2/L2' : taxi.exit)}`;
+      }
     } else if (parked && taxi) {
       mode = `PARKED · ${taxi.stand}`;
     } else if (sim.phase !== 'unsafe') {

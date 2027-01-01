@@ -184,6 +184,7 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     s = await wait(x => !!x.sim.radio.pending, 'taxi call', 4000, 5);
     assert.deepEqual([s.sim.radio.stage, s.sim.radio.taxiCleared], ['taxi', false]);
     assert.ok(s.sim.taxi.distanceM <= s.sim.taxi.vacateDistanceM + 0.5, 'taxi hold at runway exit');
+    assert.ok(s.sim.taxi.vacateDistanceM <= s.sim.taxi.exitDistanceM + 40, 'taxi hold point too far past exit: ' + JSON.stringify({ vacate: s.sim.taxi.vacateDistanceM, exit: s.sim.taxi.exitDistanceM }));
     const stand = s.sim.taxi.stand;
     const via = s.sim.taxi.crossing ? `${s.sim.taxi.exit} and ${s.sim.taxi.crossing}` : s.sim.taxi.exit;
     r = await reply('taxi', new RegExp(`taxi to stand ${esc(stand)} via ${esc(via)}\\.$`)); assert.equal(r.taxiCleared, true);

@@ -58,6 +58,8 @@ async function pollToParked(page, timeout, errors) {
         parked: s.sim.taxi ? !!s.sim.taxi.parked : false,
         distanceM: s.sim.taxi ? s.sim.taxi.distanceM : null,
         lengthM: s.sim.taxi ? s.sim.taxi.lengthM : null,
+        exitDistanceM: s.sim.taxi ? s.sim.taxi.exitDistanceM : null,
+        runwaySpeedKt: s.sim.taxi && s.sim.taxi.runwaySpeedKt ? s.sim.taxi.runwaySpeedKt : null,
         targetKt: s.sim.taxi ? window.EHEHTaxi.targetSpeedKt(s.sim.taxi, s.sim.taxi.distanceM) : null,
         gs: s.sim.groundSpeed,
         t: s.sim.t,
@@ -287,6 +289,33 @@ async function expectedStandWorld(page, stand) {
     }
   }
 
+  /* 1a. Exact runway-exit hold distance and higher-speed runway taxi profile. */
+  const runwayExit = await p.evaluate(() => {
+    const T = window.EHEHTaxi;
+    const r21 = T.buildRoute({ runwayId: '21', startA: 1900, startC: 0, exitId: 'R5', standId: 'S7' });
+    const d21 = T.runwayVacateDistance(r21, 4);
+    const q21 = T.sampleRoute(r21, d21);
+    const r03 = T.buildRoute({ runwayId: '03', startA: 1817, startC: 0, exitId: 'L2', standId: 'S7' });
+    const d03 = T.runwayVacateDistance(r03, 4);
+    const q03 = T.sampleRoute(r03, d03);
+    const fast = Object.assign({}, r03, { runwaySpeedKt: T.RUNWAY_SPEED_KT });
+    return {
+      d21, c21: q21 && q21.c, exit21: r21.exitDistanceM,
+      d03, c03: q03 && q03.c, exit03: r03.exitDistanceM,
+      slowMax: T.targetSpeedKt(r03, 0), fastStart: T.targetSpeedKt(fast, 0),
+      fastNearExit: T.targetSpeedKt(fast, r03.exitDistanceM - 30),
+      runwaySpeed: T.RUNWAY_SPEED_KT, minDistance: T.RUNWAY_SPEED_MIN_DISTANCE_M
+    };
+  });
+  console.log('runway exit:', JSON.stringify(runwayExit));
+  if (!(runwayExit.d21 > runwayExit.exit21 && runwayExit.d21 < runwayExit.exit21 + 40)) fail('RWY21 vacate hold not at exact exit: ' + JSON.stringify(runwayExit));
+  if (Math.abs(Math.abs(runwayExit.c21) - (22.5 + 4)) > 0.2) fail('RWY21 vacate hold not on runway boundary: ' + runwayExit.c21);
+  if (!(runwayExit.d03 > runwayExit.exit03 && runwayExit.d03 < runwayExit.exit03 + 40)) fail('RWY03 vacate hold not at exact exit: ' + JSON.stringify(runwayExit));
+  if (Math.abs(Math.abs(runwayExit.c03) - (22.5 + 4)) > 0.2) fail('RWY03 vacate hold not on runway boundary: ' + runwayExit.c03);
+  if (runwayExit.slowMax > 25.1) fail('Default taxi speed profile exceeded 25 kt: ' + runwayExit.slowMax);
+  if (runwayExit.fastStart < 44 || runwayExit.fastStart > 45.2) fail('Fast runway profile did not keep 45 kt: ' + runwayExit.fastStart);
+  if (!(runwayExit.fastNearExit <= 22)) fail('Fast runway profile did not slow near exit: ' + runwayExit.fastNearExit);
+
   /* 1b. Deterministic route planner/controller: anticipatory turn braking,
    * straight 25 kt, smooth accel/brake and continuous yaw limits. */
   const motion = await p.evaluate(() => {
@@ -513,6 +542,16 @@ async function expectedStandWorld(page, stand) {
     if (!/^S([1-9]|1[0-4])$/.test(ft.stand || '')) fail('RWY03 invalid stand: ' + ft.stand);
     const badC = r03.samples.filter((s) => s.phase === 'taxi' && s.distanceM > 30 && s.chart && s.chart.c < -1.0);
     if (badC.length) fail('RWY03 taxi entered negative R side: ' + JSON.stringify(badC[0].chart));
+    const fastSamples = r03.samples.filter((s) => s.phase === 'taxi' && s.runwaySpeedKt && s.runwaySpeedKt > 25);
+    if (!fastSamples.length) fail('RWY03 long runway taxi did not use higher runway speed');
+    else {
+      const maxGs = Math.max(...fastSamples.map((s) => s.gs));
+      if (maxGs < 38) fail('RWY03 runway taxi speed did not stay up: ' + maxGs);
+      const nearExit = fastSamples.filter((s) => s.distanceM >= (s.exitDistanceM || 0) - 80);
+      if (!nearExit.length || Math.min(...nearExit.map((s) => s.gs)) > 20) {
+        fail('RWY03 did not reduce speed near the exit: ' + JSON.stringify(nearExit.map((s) => +s.gs.toFixed(1)).slice(0, 8)));
+      }
+    }
   }
   if (r03.final) {
     const ff = r03.final;

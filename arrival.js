@@ -192,7 +192,7 @@ window.ArrivalRadio = (() => {
       return;
     }
     if (r.stage === 'ground_handoff') {
-      if (!vacatedRunway(sim) || elapsed < 4) return;
+      if (!vacatedRunway(sim)) return;
       const via = viaText(taxi);
       transmit(sim, 'taxi', station.ground,
         `Ryanair 4821, taxi to stand ${taxi.stand} via ${via}.`,

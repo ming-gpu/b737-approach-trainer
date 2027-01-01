@@ -7,6 +7,8 @@
   'use strict';
 
   const TAXI_SPEED_KT = 25;
+  const RUNWAY_SPEED_KT = 45;
+  const RUNWAY_SPEED_MIN_DISTANCE_M = 350;
   const RUNWAY_HALF_WIDTH_M = 22.5;
   const R_PARALLEL_C = -158.6;
   const CROSSING_A = 2738.75;
@@ -220,6 +222,7 @@
       exitA: exit.a,
       stand: stand.id,
       standA: stand.a,
+      exitDistanceM: Math.hypot(exit.a - startA, startC),
       speedKt: TAXI_SPEED_KT,
       crossing: runwayId === '21' ? 'R2/L2' : null,
       via: runwayId === '21' ? exit.id + ' · R2/L2' : exit.id,
@@ -259,6 +262,24 @@
     };
   }
 
+  function runwayVacateDistance(route, marginM) {
+    if (!route || !Array.isArray(route.points) || route.points.length < 2) return 0;
+    const margin = isFinite(Number(marginM)) ? Number(marginM) : 4;
+    const limit = RUNWAY_HALF_WIDTH_M + margin;
+    const pts = route.points, cum = route.cum;
+    if (Math.abs(pts[0].c) > limit) return 0;
+    for (let i = 1; i < pts.length; i++) {
+      const c0 = Math.abs(pts[i - 1].c);
+      const c1 = Math.abs(pts[i].c);
+      if (c0 > limit) return cum[i - 1];
+      if (c1 <= limit) continue;
+      const seg = cum[i] - cum[i - 1];
+      const t = seg > 1e-9 ? clamp((limit - c0) / (c1 - c0), 0, 1) : 0;
+      return cum[i - 1] + seg * t;
+    }
+    return Number(route.lengthM) || 0;
+  }
+
   function mod(v, m) { return ((v % m) + m) % m; }
   function angleDiffDeg(target, current) { return mod(target - current + 180, 360) - 180; }
   function angleDiffRad(a, b) { return Math.atan2(Math.sin(a - b), Math.cos(a - b)); }
@@ -287,7 +308,11 @@
     const lengthM = Number(route.lengthM);
     const n = Math.max(1, Math.ceil(lengthM / TAXI_SPEED_PROFILE_STEP_M));
     const ds = lengthM / n;
-    const maxMps = TAXI_SPEED_KT * KT_TO_MPS;
+    const taxiMps = TAXI_SPEED_KT * KT_TO_MPS;
+    const fastKt = Number(route.runwaySpeedKt);
+    const fast = isFinite(fastKt) && fastKt > TAXI_SPEED_KT;
+    const runwayMps = fast ? fastKt * KT_TO_MPS : taxiMps;
+    const exitD = fast && isFinite(Number(route.exitDistanceM)) ? Number(route.exitDistanceM) : 0;
     const speedMps = new Float32Array(n + 1);
     for (let i = 0; i <= n; i++) {
       const d = i * ds;
@@ -297,8 +322,10 @@
       const th0 = sampleTangentRad(route, back, 1);
       const th1 = sampleTangentRad(route, fwd, 1);
       const kappa = span > 1e-3 ? Math.abs(angleDiffRad(th1, th0)) / span : 0;
-      let limit = maxMps;
-      if (kappa > 0.003) limit = Math.min(maxMps, Math.sqrt(TAXI_TURN_LAT_ACCEL_MPS2 / kappa));
+      // Long runway distances after landing can use a higher runway taxi speed,
+      // then the backward braking pass slows the aircraft before the exit turn.
+      let limit = fast && d <= exitD + 1 ? runwayMps : taxiMps;
+      if (kappa > 0.003) limit = Math.min(limit, Math.sqrt(TAXI_TURN_LAT_ACCEL_MPS2 / kappa));
       speedMps[i] = Math.max(2 * KT_TO_MPS, limit);
     }
     speedMps[n] = 0;
@@ -346,6 +373,8 @@
 
   const api = {
     TAXI_SPEED_KT: TAXI_SPEED_KT,
+    RUNWAY_SPEED_KT: RUNWAY_SPEED_KT,
+    RUNWAY_SPEED_MIN_DISTANCE_M: RUNWAY_SPEED_MIN_DISTANCE_M,
     RUNWAY_HALF_WIDTH_M: RUNWAY_HALF_WIDTH_M,
     R_PARALLEL_C: R_PARALLEL_C,
     CROSSING_A: CROSSING_A,
@@ -364,6 +393,7 @@
     pickStand: pickStand,
     buildRoute: buildRoute,
     sampleRoute: sampleRoute,
+    runwayVacateDistance: runwayVacateDistance,
     targetSpeedKt: targetSpeedKt,
     stepTaxiSpeed: stepTaxiSpeed,
     stepTaxiHeading: stepTaxiHeading
