@@ -44,21 +44,21 @@ const tickChunk = (page, steps) => page.evaluate(n => window.__arrivalClock.run(
 
     let r = await rows();
     assert.equal(r['1'][0], 'FIX DENUT');
-    assert.equal(r['1'][1], 'SPD/ALT ---/≤FL180');
+    assert.equal(r['1'][1], 'SPD/ALT FL180B');
 
     // Enter an at-or-below speed restriction on the pending DENUT waypoint,
     // then execute the modification and verify it becomes active.
     for (const k of ['1', '8', '0', 'B', '/']) await key(k);
     await lsk('1R');
     r = await rows();
-    assert.equal(r['1'][1], 'SPD/ALT 180B/≤FL180');
+    assert.equal(r['1'][1], 'SPD/ALT 180B/FL180B');
     let st = await snapshot(page);
     assert.equal(st.scenario.routePoints.find(p => p.name === 'DENUT').speedKt, undefined);
 
     await key('EXEC');
     assert.match(await screen(), /ACT RTE 1 LEGS/);
     r = await rows();
-    assert.equal(r['2'][1], 'SPD/ALT 180B/≤FL180');
+    assert.equal(r['2'][1], 'SPD/ALT 180B/FL180B');
     st = await snapshot(page);
     let denut = st.scenario.routePoints.find(p => p.name === 'DENUT');
     assert.equal(denut.speedKt, 180);
@@ -93,7 +93,11 @@ const tickChunk = (page, steps) => page.evaluate(n => window.__arrivalClock.run(
     await key('+/-');
     await lsk('2R');
     r = await rows();
-    assert.equal(r['2'][1], 'SPD/ALT ---/≤FL180');
+    assert.equal(r['2'][1], 'SPD/ALT FL180B');
+    st = await snapshot(page);
+    denut = st.scenario.routePoints.find(p => p.name === 'DENUT');
+    assert.equal(denut.speedKt, 180);
+    await key('EXEC');
     st = await snapshot(page);
     denut = st.scenario.routePoints.find(p => p.name === 'DENUT');
     assert.equal(denut.speedKt, undefined);

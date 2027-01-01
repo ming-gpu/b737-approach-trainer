@@ -487,8 +487,12 @@
       up(state.selTransition) !== up(state.activeTransition);
   }
 
-  function isPending(state) {
+  function routeSelectionPending(state) {
     return starPending(state) || approachPending(state);
+  }
+
+  function isPending(state) {
+    return routeSelectionPending(state) || legEditsPending(state);
   }
 
   function markerFor(selected, active, pendingDim, id) {
@@ -561,43 +565,16 @@
     return isNum(value) ? Number(value).toFixed(2) + ' NM' : '---';
   }
 
-  function formatLegAlt(leg) {
-    if (!leg || typeof leg !== 'object') return '---';
-    if (leg.chartAltFt != null && isNum(leg.chartAltFt)) {
-      const ft = Number(leg.chartAltFt);
-      let val;
-      if (ft >= 10000) val = 'FL' + String(Math.round(ft / 100)).padStart(3, '0');
-      else val = String(Math.round(ft)) + 'FT';
-      const sym = leg.chartAltRule === 'max' ? '≤' : (leg.chartAltRule === 'min' ? '≥' : '=');
-      return (sym + val).slice(0, 12);
-    }
-    const planned = leg.planAltFt != null && isNum(leg.planAltFt) ? leg.planAltFt : leg.altFt;
-    if (planned != null && isNum(planned)) {
-      const ft = Number(planned);
-      if (ft >= 10000) return ('FL' + String(Math.round(ft / 100)).padStart(3, '0')).slice(0, 12);
-      return (String(Math.round(ft)) + 'FT').slice(0, 12);
-    }
-    return '---';
+  function formatAltValue(ft) {
+    const n = Math.round(Number(ft));
+    return n >= 10000 ? 'FL' + String(Math.round(n / 100)).padStart(3, '0') : String(n);
   }
 
-  function effectiveLegSpeed(state, leg) {
-    if (!leg || typeof leg !== 'object') return null;
-    const key = up(pointName(leg));
-    if (key && Object.prototype.hasOwnProperty.call(state.speedOverrides, key)) {
-      const override = state.speedOverrides[key];
-      return override && override.speedKt != null ? Number(override.speedKt) : null;
-    }
-    return isNum(leg.speedKt) ? Number(leg.speedKt) : null;
-  }
-
-  function effectiveLegSpeedRule(state, leg) {
-    if (!leg || typeof leg !== 'object') return 'at';
-    const key = up(pointName(leg));
-    if (key && Object.prototype.hasOwnProperty.call(state.speedOverrides, key)) {
-      const entry = state.speedOverrides[key];
-      return entry && entry.rule ? entry.rule : 'at';
-    }
-    return leg.speedRule === 'max' || leg.speedRule === 'min' ? leg.speedRule : 'at';
+  function formatLegAlt(leg, state) {
+    const alt = state ? effectiveLegAlt(state, leg) : baseLegAlt(leg);
+    if (!alt || alt.ft == null) return '---';
+    const suffix = alt.rule === 'max' ? 'B' : (alt.rule === 'min' ? 'A' : '');
+    return formatAltValue(alt.ft) + suffix;
   }
 
   function formatLegSpeed(state, leg) {
@@ -608,53 +585,230 @@
     return String(Math.round(speed)) + suffix;
   }
 
+  function baseLegAlt(leg) {
+    if (!leg || typeof leg !== 'object') return null;
+    if (leg.pilotAltFt != null && isNum(leg.pilotAltFt) && !leg.altDeleted) {
+      return { ft: Number(leg.pilotAltFt), rule: leg.pilotAltRule || 'at', predicted: false };
+    }
+    if (!leg.altDeleted && leg.chartAltFt != null && isNum(leg.chartAltFt)) {
+      return { ft: Number(leg.chartAltFt), rule: leg.chartAltRule || 'at', predicted: false };
+    }
+    const planned = leg.planAltFt != null && isNum(leg.planAltFt) ? leg.planAltFt : leg.altFt;
+    return planned != null && isNum(planned)
+      ? { ft: Number(planned), rule: null, predicted: true }
+      : null;
+  }
+
+  function legacyEdit(entry) {
+    return {
+      speedTouched: false, speedKt: null, speedRule: 'at',
+      altTouched: false, altFt: null, altRule: 'at', altDeleted: false,
+      ...(entry || {})
+    };
+  }
+
+  function effectiveLegAlt(state, leg) {
+    if (!leg || typeof leg !== 'object') return null;
+    const key = up(pointName(leg));
+    if (state && key && Object.prototype.hasOwnProperty.call(state.legEdits, key)) {
+      const entry = state.legEdits[key];
+      if (entry.altTouched) {
+        if (entry.altDeleted || entry.altFt == null) {
+          const planned = leg.planAltFt != null && isNum(leg.planAltFt) ? Number(leg.planAltFt) : leg.altFt;
+          return planned != null && isNum(planned)
+            ? { ft: Number(planned), rule: null, predicted: true }
+            : null;
+        }
+        return { ft: Number(entry.altFt), rule: entry.altRule || 'at', predicted: false };
+      }
+    }
+    return baseLegAlt(leg);
+  }
+
+  function effectiveLegSpeed(state, leg) {
+    if (!leg || typeof leg !== 'object') return null;
+    const key = up(pointName(leg));
+    if (state && key && Object.prototype.hasOwnProperty.call(state.legEdits, key)) {
+      const entry = state.legEdits[key];
+      if (entry.speedTouched) return entry.speedKt != null && isNum(entry.speedKt) ? Number(entry.speedKt) : null;
+    }
+    return isNum(leg.speedKt) ? Number(leg.speedKt) : null;
+  }
+
+  function effectiveLegSpeedRule(state, leg) {
+    if (!leg || typeof leg !== 'object') return 'at';
+    const key = up(pointName(leg));
+    if (state && key && Object.prototype.hasOwnProperty.call(state.legEdits, key)) {
+      const entry = state.legEdits[key];
+      if (entry.speedTouched) return entry.speedRule === 'max' || entry.speedRule === 'min' ? entry.speedRule : 'at';
+    }
+    return leg.speedRule === 'max' || leg.speedRule === 'min' ? leg.speedRule : 'at';
+  }
+
+  function legSpeedAltText(state, leg) {
+    const speed = effectiveLegSpeed(state, leg);
+    const alt = effectiveLegAlt(state, leg);
+    const speedRule = effectiveLegSpeedRule(state, leg);
+    const speedSuffix = speed != null && speedRule === 'max' ? 'B' : (speed != null && speedRule === 'min' ? 'A' : '');
+    const speedPart = speed != null ? String(Math.round(speed)) + speedSuffix : '';
+    const altSuffix = alt && alt.rule === 'max' ? 'B' : (alt && alt.rule === 'min' ? 'A' : '');
+    const altPart = alt && alt.ft != null ? formatAltValue(alt.ft) + altSuffix : '';
+    if (speedPart && altPart) return speedPart + '/' + altPart;
+    if (speedPart) return speedPart + '/';
+    if (altPart) return altPart;
+    return '---';
+  }
+
   function formatLegSpeedAlt(state, leg) {
-    return (formatLegSpeed(state, leg) + '/' + formatLegAlt(leg)).slice(0, 12);
+    return legSpeedAltText(state, leg).slice(0, 12);
   }
 
-  function parseLegSpeedInput(raw) {
-    const text = up(raw).replace(/\s+/g, '');
-    if (!text) return { error: 'INVALID SPD' };
-    if (text === '-' || text === '---' || text === 'DEL' || text === 'DELETE') return { speedKt: null, rule: 'at' };
-    const parts = text.split('/');
-    if (parts.length > 2) return { error: 'INVALID SPD' };
-    if (parts.length === 2 && parts[1]) return { error: 'ALT READ ONLY' };
-    const speedPart = parts[0];
-    if (!speedPart || speedPart === '---') return { speedKt: null, rule: 'at' };
-    const match = speedPart.match(/^(\d{2,3})([AB])?$/i);
-    if (!match) return { error: 'INVALID SPD' };
-    const speed = Number(match[1]);
+  function scratchLegRestriction(state, leg) {
+    const speed = effectiveLegSpeed(state, leg);
+    const speedRule = effectiveLegSpeedRule(state, leg);
+    const alt = effectiveLegAlt(state, leg);
+    const speedPart = speed != null ? String(Math.round(speed)) + (speedRule === 'max' ? 'B' : (speedRule === 'min' ? 'A' : '')) : '';
+    let altPart = '';
+    if (alt && alt.ft != null && !alt.predicted) {
+      const suffix = alt.rule === 'max' ? 'B' : (alt.rule === 'min' ? 'A' : '');
+      altPart = formatAltValue(alt.ft) + suffix;
+    }
+    if (speedPart) return speedPart + '/' + altPart;
+    return altPart;
+  }
+
+  function parseSpeedEntry(token) {
+    const t = up(token);
+    if (t === '---' || t === '') return { clear: true };
+    const m = t.match(/^(\d{3})([AB])?$/);
+    if (!m) return { error: 'INVALID SPD' };
+    const speed = Number(m[1]);
     if (!Number.isInteger(speed) || speed < 100 || speed > 340) return { error: 'SPD 100-340 KT' };
-    const suffix = (match[2] || '').toUpperCase();
-    return { speedKt: speed, rule: suffix === 'B' ? 'max' : (suffix === 'A' ? 'min' : 'at') };
+    return {
+      value: speed,
+      rule: m[2] === 'B' ? 'max' : (m[2] === 'A' ? 'min' : 'at')
+    };
   }
 
-  function applySpeedOverrideToLiveRoute(state, key, override) {
+  function parseAltEntry(token) {
+    const t = up(token);
+    if (t === '---' || t === '') return { clear: true };
+    const m = t.match(/^(FL)?(\d{2,5})([AB])?$/);
+    if (!m) return { error: 'INVALID ALT' };
+    const digits = m[2];
+    const value = Number(digits);
+    if (!Number.isFinite(value)) return { error: 'INVALID ALT' };
+    let ft;
+    if (m[1]) {
+      if (digits.length > 3) return { error: 'INVALID ALT' };
+      ft = value * 100;
+    } else if (digits.length === 3) {
+      // FMC altitude entries: three digits are hundreds of feet (flight level).
+      ft = value * 100;
+    } else if (digits.length === 4 || digits.length === 5) {
+      ft = value;
+    } else {
+      return { error: 'INVALID ALT' };
+    }
+    if (ft < 0 || ft > 41000) return { error: 'ALT 0-41000 FT' };
+    return {
+      value: ft,
+      rule: m[3] === 'B' ? 'max' : (m[3] === 'A' ? 'min' : 'at')
+    };
+  }
+
+  function parseLegRestrictionInput(raw) {
+    const text = up(raw).replace(/\s+/g, '');
+    if (!text) return { error: 'INVALID ENTRY' };
+    if (text === 'DELETE' || text === 'DEL') return { clearAll: true };
+    // Legacy trainer shortcut: +/- then line select clears the speed entry only.
+    if (text === '-' || text === '---') {
+      return { speed: { touched: true, value: null, rule: 'at' }, alt: { touched: false } };
+    }
+    const parts = text.split('/');
+    if (parts.length > 2) return { error: 'INVALID ENTRY' };
+    const hasSlash = parts.length === 2;
+    const left = parts[0];
+    const right = hasSlash ? parts[1] : '';
+    const result = {
+      speed: { touched: false },
+      alt: { touched: false }
+    };
+    if (hasSlash) {
+      if (left !== '') {
+        const sp = parseSpeedEntry(left);
+        if (sp.error) return sp;
+        result.speed = sp.clear
+          ? { touched: true, value: null, rule: 'at' }
+          : { touched: true, value: sp.value, rule: sp.rule };
+      }
+      if (right !== '') {
+        const ap = parseAltEntry(right);
+        if (ap.error) return ap;
+        result.alt = ap.clear
+          ? { touched: true, value: null, rule: 'at', deleted: true }
+          : { touched: true, value: ap.value, rule: ap.rule, deleted: false };
+      }
+      if (!result.speed.touched && !result.alt.touched) {
+        // A bare slash clears the speed value.
+        result.speed = { touched: true, value: null, rule: 'at' };
+      }
+    } else {
+      const ap = parseAltEntry(left);
+      if (ap.error) return ap;
+      result.alt = ap.clear
+        ? { touched: true, value: null, rule: 'at', deleted: true }
+        : { touched: true, value: ap.value, rule: ap.rule, deleted: false };
+    }
+    if (!result.speed.touched && !result.alt.touched) return { error: 'INVALID ENTRY' };
+    return result;
+  }
+
+  function applyLegEditsToLiveRoute(state) {
+    const edits = state.legEdits || {};
+    const keys = Object.keys(edits);
+    if (!keys.length) return;
     const write = (points) => {
       if (!Array.isArray(points)) return;
       points.forEach((leg) => {
-        if (up(pointName(leg)) !== key) return;
-        if (!override || override.speedKt == null) {
-          delete leg.speedKt;
-          delete leg.speedRule;
-        } else {
-          leg.speedKt = override.speedKt;
-          leg.speedRule = override.rule || 'at';
+        const key = up(pointName(leg));
+        if (!Object.prototype.hasOwnProperty.call(edits, key)) return;
+        const entry = edits[key];
+        if (entry.speedTouched) {
+          if (entry.speedKt == null) {
+            delete leg.speedKt;
+            delete leg.speedRule;
+          } else {
+            leg.speedKt = Number(entry.speedKt);
+            leg.speedRule = entry.speedRule || 'at';
+          }
+        }
+        if (entry.altTouched) {
+          if (entry.altDeleted || entry.altFt == null) {
+            leg.altDeleted = true;
+            delete leg.pilotAltFt;
+            delete leg.pilotAltRule;
+          } else {
+            leg.altDeleted = false;
+            leg.pilotAltFt = Number(entry.altFt);
+            leg.pilotAltRule = entry.altRule || 'at';
+          }
         }
       });
     };
-    write(liveRoute(state));
+    const fresh = readFlight(state);
+    write(fresh.routePoints);
+    write(state.flight && state.flight.routePoints);
     write(state.internalRoute);
   }
 
-  function commitLegSpeed(state, leg) {
+  function commitLegRestriction(state, leg) {
     if (state.scratchError) return;
     if (!state.scratch) {
-      const current = effectiveLegSpeed(state, leg);
-      state.scratch = current != null ? String(Math.round(current)) : '';
+      state.scratch = scratchLegRestriction(state, leg);
       return;
     }
-    const parsed = parseLegSpeedInput(state.scratch);
+    const parsed = parseLegRestrictionInput(state.scratch);
     if (parsed.error) {
       setScratchError(state, parsed.error);
       return;
@@ -664,11 +818,33 @@
       setScratchError(state, 'INVALID FIX');
       return;
     }
-    const entry = parsed.speedKt == null ? null : { speedKt: parsed.speedKt, rule: parsed.rule || 'at' };
-    state.speedOverrides[key] = entry;
-    if (!isPending(state)) applySpeedOverrideToLiveRoute(state, key, entry);
+    if (parsed.clearAll) {
+      state.legEdits[key] = {
+        speedTouched: true, speedKt: null, speedRule: 'at',
+        altTouched: true, altFt: null, altRule: 'at', altDeleted: true
+      };
+    } else {
+      const entry = legacyEdit(state.legEdits[key]);
+      if (parsed.speed.touched) {
+        entry.speedTouched = true;
+        entry.speedKt = parsed.speed.value;
+        entry.speedRule = parsed.speed.rule || 'at';
+      }
+      if (parsed.alt.touched) {
+        entry.altTouched = true;
+        entry.altFt = parsed.alt.value;
+        entry.altRule = parsed.alt.rule || 'at';
+        entry.altDeleted = !!parsed.alt.deleted;
+      }
+      state.legEdits[key] = entry;
+    }
     clearScratch(state);
   }
+
+  function legEditsPending(state) {
+    return !!(state.legEdits && Object.keys(state.legEdits).length);
+  }
+
 
   function fitCell(value) {
     return String(value == null ? '' : value).slice(0, 12);
@@ -703,6 +879,7 @@
       arrPage: 0,
       transPage: 0,
       legsPage: 0,
+      vnavPage: 0,
       scratch: '',
       scratchError: false,
       weightKg: DEFAULT_WEIGHT,
@@ -719,7 +896,7 @@
       selVariant: null,
       selTransition: null,
       internalRoute: null,
-      speedOverrides: {},
+      legEdits: {},
       preExecuteLiveSig: '',
       fix: initialMissed && initialMissed.hold ? initialMissed.hold.fix : HOLD_FIX,
       brightness: 100,
@@ -775,7 +952,10 @@
       weightKg: f.weightKg,
       flaps: f.flaps,
       vref: f.vref,
-      routePoints: Array.isArray(f.routePoints) ? f.routePoints.map((p) => pointName(p) + (isNum(p.speedKt) ? ':' + p.speedKt + (p.speedRule || '') : '')) : null,
+      routePoints: Array.isArray(f.routePoints) ? f.routePoints.map((p) => pointName(p) +
+        (isNum(p.speedKt) ? ':' + p.speedKt + (p.speedRule || '') : '') +
+        (isNum(p.pilotAltFt) ? ':A' + p.pilotAltFt + (p.pilotAltRule || '') : '') +
+        (p.altDeleted ? ':D' : '')) : null,
       starId: f.starId || state.expectedStar || '',
       starActive: !!f.starActive,
       executed: !!f.executed,
@@ -850,10 +1030,12 @@
     }
     if (state.page === 'legs') {
       const pending = isPending(state);
-      const route = pending ? pendingRoute(state) : activeRoute(state);
+      const route = routeSelectionPending(state) ? pendingRoute(state) : activeRoute(state);
       const size = pending ? LEGS_MOD_PAGE_SIZE : LEGS_PAGE_SIZE;
       const pages = Math.max(1, Math.ceil(route.length / size));
       if (state.legsPage < pages - 1) state.legsPage += 1;
+    } else if (state.page === 'vnav') {
+      state.vnavPage = (state.vnavPage + 1) % 3;
     }
   }
 
@@ -869,6 +1051,8 @@
     }
     if (state.page === 'legs') {
       if (state.legsPage > 0) state.legsPage -= 1;
+    } else if (state.page === 'vnav') {
+      state.vnavPage = (state.vnavPage + 2) % 3;
     }
   }
 
@@ -876,6 +1060,7 @@
     state.selStar = state.activeStar || null;
     state.selVariant = state.activeVariant || null;
     state.selTransition = state.activeTransition || null;
+    state.legEdits = {};
     state.userDirty = false;
     clearScratch(state);
     state.legsPage = 0;
@@ -895,6 +1080,17 @@
 
     const ended = arrivalBlockedReason(state);
     if (ended) return blocked(ended);
+    const routePending = routeSelectionPending(state);
+    const editsPending = legEditsPending(state);
+    if (!routePending && !editsPending) return;
+    if (!routePending && editsPending) {
+      applyLegEditsToLiveRoute(state);
+      state.legEdits = {};
+      state.userDirty = false;
+      clearScratch(state);
+      syncFlight(state);
+      return true;
+    }
     if (!selectedStar) return blocked('SELECT STAR');
 
     let procedure = null;
@@ -903,7 +1099,7 @@
       procedure = { variant: variant, transition: transition };
     }
 
-    const pending = isPending(state);
+    const pending = true;
     const alreadyActive = !!(state.activeStar || state.activeVariant);
     if (!pending && alreadyActive && !state.userDirty) return;
 
@@ -945,9 +1141,10 @@
       return blocked(arrivalBlockedReason(state) || 'ARRIVAL ENDED');
     }
     syncFlight(state);
-    Object.keys(state.speedOverrides).forEach(function (key) {
-      applySpeedOverrideToLiveRoute(state, key, state.speedOverrides[key]);
-    });
+    if (editsPending) {
+      applyLegEditsToLiveRoute(state);
+      state.legEdits = {};
+    }
     return true;
   }
 
@@ -1020,12 +1217,15 @@
       render(state);
       return;
     }
-    if (['ATC', 'VNAV', 'FMC COMM', 'MENU', 'N1 LIMIT'].includes(k)) {
-      if (state.mode === 'mount') {
-        state.message = k + ' PAGE NOT MODELLED';
-        state.messageKind = 'info';
-        render(state);
-      }
+    if (k === 'VNAV') {
+      if (state.page === 'vnav') state.vnavPage = (state.vnavPage + 1) % 3;
+      else { state.page = 'vnav'; state.vnavPage = 0; }
+      render(state);
+      return;
+    }
+    if (['ATC', 'FMC COMM', 'MENU', 'N1 LIMIT'].includes(k)) {
+      setScratchError(state, k + ' NOT AVAILABLE');
+      render(state);
       return;
     }
     if (k === 'CLR') { clearScratch(state); render(state); return; }
@@ -1034,6 +1234,9 @@
         clearScratch(state);
       } else if (state.scratch.length) {
         state.scratch = state.scratch.slice(0, -1);
+      } else {
+        // FCOM SP.11.17: DEL enters DELETE in the scratchpad for line deletion.
+        state.scratch = 'DELETE';
       }
       render(state);
       return;
@@ -1081,6 +1284,19 @@
 
   function addRow(state, rows, item) {
     rows.push(item);
+  }
+
+  function simWpIndex(state, route) {
+    const f = state.flight || {};
+    const name = up(f.wp);
+    if (name) {
+      const idx = route.findIndex((leg) => up(pointName(leg)) === name);
+      if (idx >= 0) return idx;
+    }
+    for (let i = 0; i < route.length; i++) {
+      if (!route[i].passed) return i;
+    }
+    return 0;
   }
 
   function buildView(state) {
@@ -1228,7 +1444,8 @@
       });
       put(6, 'right', '6R', 'STATUS', pending ? 'MOD' : (state.activeTransition ? 'ACT' : 'READY'), { tone: pending ? 'amber' : '' });
     } else if (state.page === 'legs') {
-      const route = pending ? pendingRoute(state) : activeRoute(state);
+      const routePending = routeSelectionPending(state);
+      const route = routePending ? pendingRoute(state) : activeRoute(state);
       const size = pending ? LEGS_MOD_PAGE_SIZE : LEGS_PAGE_SIZE;
       const pages = Math.max(1, Math.ceil(route.length / size));
       if (state.legsPage < 0) state.legsPage = 0;
@@ -1258,10 +1475,45 @@
         });
         put(row, 'right', row + 'R', 'SPD/ALT', formatLegSpeedAlt(state, leg), {
           action: (function (legRef) {
-            return function () { commitLegSpeed(state, legRef); };
+            return function () { commitLegRestriction(state, legRef); };
           })(leg)
         });
       }
+    } else if (state.page === 'vnav') {
+      const route = activeRoute(state);
+      const f = state.flight || {};
+      const cruiseFt = route.reduce((m, leg) => Math.max(m, Number(leg.altFt) || 0), 0);
+      const fmtFL = ft => ft >= 10000 ? 'FL' + String(Math.round(ft / 100)).padStart(3, '0') : Math.round(ft) + 'FT';
+      const tgt = isNum(f.target) ? Math.round(Number(f.target)) + ' KT' : (isNum(f.ias) ? Math.round(Number(f.ias)) + ' KT' : '---');
+      const wp = f.wp || (route[simWpIndex(state, route)] ? pointName(route[simWpIndex(state, route)]) : '---');
+      const dist = isNum(f.dist) ? Number(f.dist).toFixed(1) + ' NM' : '---';
+      const page = ((state.vnavPage % 3) + 3) % 3;
+      const titleBase = page === 0 ? 'CLB' : (page === 1 ? 'CRZ' : 'DES');
+      title = 'ACT ECON ' + titleBase;
+      pageLabel = (page + 1) + '/3';
+      put(1, 'left', '1L', 'CRZ ALT', fmtFL(cruiseFt || Number(f.alt) || 0));
+      put(1, 'right', '1R', 'AT', String(wp).slice(0, 12));
+      put(2, 'left', '2L', 'TGT SPD', tgt);
+      put(2, 'right', '2R', 'TO', dist);
+      put(3, 'left', '3L', 'SPD REST', '---');
+      put(3, 'right', '3R', 'ERR', '---');
+      if (page === 0) {
+        put(4, 'left', '4L', 'N1', 'CLB');
+        put(4, 'right', '4R', 'EO', '---');
+      } else if (page === 1) {
+        put(4, 'left', '4L', 'STEP', '---');
+        put(4, 'right', '4R', 'WIND', '---');
+      } else {
+        put(4, 'left', '4L', 'E/D', route.length ? pointName(route[route.length - 1]).slice(0, 12) : '---');
+        put(4, 'right', '4R', 'DES NOW', '---');
+      }
+      put(5, 'left', '5L', 'ECON', 'ACT');
+      put(5, 'right', '5R', 'MAX RATE', '---', { tone: 'dim' });
+      put(6, 'left', '6L', 'LEGS', 'ROUTE>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
+      put(6, 'right', '6R', 'PAGE', (page === 0 ? 'CRZ>' : (page === 1 ? 'DES>' : 'CLB>')), {
+        tone: 'prompt',
+        action: function () { state.vnavPage = (page + 1) % 3; }
+      });
     } else if (state.page === 'rte') {
       const route = pending ? pendingRoute(state) : activeRoute(state);
       title = pending ? 'MOD RTE 1' : 'ACT RTE 1';

@@ -106,17 +106,37 @@
     const active = ROUTE_POINTS[sim.activeWp]?.id;
     // Keep pilot-entered speed restrictions on common waypoints when a route
     // modification or procedure switch replaces the active flight plan.
-    const speedConstraints = new Map();
+    const savedLimits = new Map();
     ROUTE_POINTS.forEach((wp) => {
       const id = String(wp.id ?? wp.name ?? '').trim().toUpperCase();
-      if (!id || wp.speedKt == null || !Number.isFinite(Number(wp.speedKt))) return;
-      speedConstraints.set(id, { speedKt: Number(wp.speedKt), speedRule: wp.speedRule || 'at' });
+      if (!id) return;
+      const saved = {};
+      let any = false;
+      if (wp.speedKt != null && Number.isFinite(Number(wp.speedKt))) {
+        saved.speedKt = Number(wp.speedKt);
+        saved.speedRule = wp.speedRule || 'at';
+        any = true;
+      }
+      if (wp.pilotAltFt != null && Number.isFinite(Number(wp.pilotAltFt))) {
+        saved.pilotAltFt = Number(wp.pilotAltFt);
+        saved.pilotAltRule = wp.pilotAltRule || 'at';
+        any = true;
+      }
+      if (wp.altDeleted) { saved.altDeleted = true; any = true; }
+      if (any) savedLimits.set(id, saved);
     });
     points.forEach((wp) => {
-      const saved = speedConstraints.get(String(wp.id ?? wp.name ?? '').trim().toUpperCase());
+      const saved = savedLimits.get(String(wp.id ?? wp.name ?? '').trim().toUpperCase());
       if (!saved) return;
-      wp.speedKt = saved.speedKt;
-      wp.speedRule = saved.speedRule;
+      if (saved.speedKt != null) {
+        wp.speedKt = saved.speedKt;
+        wp.speedRule = saved.speedRule;
+      }
+      if (saved.pilotAltFt != null) {
+        wp.pilotAltFt = saved.pilotAltFt;
+        wp.pilotAltRule = saved.pilotAltRule;
+      }
+      if (saved.altDeleted) wp.altDeleted = true;
     });
     ROUTE_POINTS = ACTIVE.routePoints = points;
     if (points[sim.activeWp]?.id !== active) {
@@ -549,7 +569,7 @@
         range: 10, ndMode: 'MAP'
       },
       mcp: {
-        spd: 210, hdg: st.hdg, alt: st.mcpAlt, vs: st.vs, at: true,
+        spd: 210, hdg: st.hdg, alt: st.mcpAlt, vs: st.vs, at: true, spdIntv: false,
         modes: {
           atMode: 'MCP SPD',
           rollMode: 'HDG SEL',
@@ -2302,9 +2322,9 @@
   function renderPFD() {
     const ias = sim.ias, alt = sim.alt, hdg = sim.hdg;
     const m = state.mcp, md = m.modes;
-    const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+    const vnavActive = isVnavMode(md.pitchMode);
     const goAround = md.pitchMode === 'TO/GA';
-    const selectedSpeed = vnavActive ? sim.fmcSpeed : (goAround ? goAroundTargetSpeed() : m.spd);
+    const selectedSpeed = vnavActive ? (m.spdIntv ? m.spd : sim.fmcSpeed) : (goAround ? goAroundTargetSpeed() : m.spd);
 
     // Moving artificial horizon (upper 278 px only; lower region is black).
     const horizonTransform = `translate(140 138) rotate(${(-sim.roll).toFixed(2)}) translate(0 ${(sim.pitch * 3.6).toFixed(1)})`;
@@ -2963,7 +2983,9 @@
     switch (key) {
       case 'n1': return md.atMode === 'N1';
       case 'speed': return md.atMode === 'MCP SPD';
-      case 'vnav': return md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+      case 'vnav': return isVnavMode(md.pitchMode);
+      case 'spdIntv': return isVnavMode(md.pitchMode) && !!state.mcp.spdIntv;
+      case 'altIntv': return false;
       case 'lvlchg': return md.pitchMode === 'MCP SPD';
       case 'hdgSel': return md.rollMode === 'HDG SEL' && !md.cws;
       case 'lnav': return md.rollMode === 'LNAV' && !md.cws;
@@ -2985,8 +3007,9 @@
 
   function renderMCP() {
     const m = state.mcp, md = m.modes;
-    const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
-    dom.mcpSpd.textContent = vnavActive || md.pitchMode === 'TO/GA' ? '' : pad(m.spd, 3);
+    const vnavActive = isVnavMode(md.pitchMode);
+    const spdShown = vnavActive ? !!m.spdIntv : md.pitchMode !== 'TO/GA';
+    dom.mcpSpd.textContent = spdShown ? pad(m.spd, 3) : '';
     dom.mcpHdg.textContent = pad(m.hdg, 3);
     dom.mcpAlt.textContent = String(m.alt);
     const vsVisible = md.pitchMode === 'V/S' || md.pitchArmed === 'V/S' || md.vsArmed;
@@ -3314,6 +3337,28 @@
     sim.dme = ACTIVE && ACTIVE.isRnp ? Math.hypot(sim.x, sim.y) : Math.hypot(sim.x - EHO_REF.x, sim.y - EHO_REF.y);
   }
 
+  function routeLegConstraint(leg) {
+    if (!leg || typeof leg !== 'object' || leg.altDeleted) return null;
+    if (leg.pilotAltFt != null && Number.isFinite(Number(leg.pilotAltFt))) {
+      return { ft: Number(leg.pilotAltFt), rule: leg.pilotAltRule || 'at' };
+    }
+    if (leg.chartAltFt != null && Number.isFinite(Number(leg.chartAltFt))) {
+      return { ft: Number(leg.chartAltFt), rule: leg.chartAltRule || 'at' };
+    }
+    return null;
+  }
+
+  function constrainedRouteAlt(leg, baseAlt) {
+    const base = Number.isFinite(Number(baseAlt)) ? Number(baseAlt) : 0;
+    if (!leg || leg.altDeleted) return base;
+    if (leg.pilotAltFt == null || !Number.isFinite(Number(leg.pilotAltFt))) return base;
+    const rule = leg.pilotAltRule || 'at';
+    const ft = Number(leg.pilotAltFt);
+    if (rule === 'max') return Math.min(base, ft);
+    if (rule === 'min') return Math.max(base, ft);
+    return ft;
+  }
+
   function updateVnavPath() {
     const last = ROUTE_POINTS.length - 1;
     const idx = clamp(sim.activeWp, 1, last);
@@ -3323,10 +3368,12 @@
     const ux = vx / len, uy = vy / len;
     const along = clamp((sim.x - prev.pos.x) * ux + (sim.y - prev.pos.y) * uy, 0, len);
     const frac = clamp(along / len, 0, 1);
-    const prevAlt = prev.altFt != null ? prev.altFt : (ACTIVE.start ? ACTIVE.start.altFt : 3000);
-    const nextAlt = next.altFt != null ? next.altFt : prevAlt;
+    const startAlt = ACTIVE.start ? ACTIVE.start.altFt : 3000;
+    const prevAlt = constrainedRouteAlt(prev, prev.altFt != null ? prev.altFt : startAlt);
+    const nextAlt = constrainedRouteAlt(next, next.altFt != null ? next.altFt : prevAlt);
     let pathAlt = prevAlt + (nextAlt - prevAlt) * frac;
     let slope = (nextAlt - prevAlt) / Math.max(0.1, len);
+    const rawSlope = slope;
     if (ACTIVE && ACTIVE.isRnp && ACTIVE.rnp === 'LNAV/VNAV' && next.runway) {
       // RNP Baro-VNAV final: published geometric 3 degree path, RDH 50 ft.
       pathAlt = RUNWAY.pathAltAt(sim.x, sim.y);
@@ -3350,19 +3397,51 @@
     // A climbing/descending VNAV path is constrained by the selected MCP
     // altitude: once the path would cross the MCP altitude, VNAV levels there
     // (VNAV ALT) instead of following the path through the selected altitude.
+    let limitedByMCP = false;
     if (state.mcp.modes.pitchMode === 'VNAV ALT') {
       pathAlt = mcpTrue;
       slope = 0;
+      limitedByMCP = true;
     } else if (!sim.baroFinal && slope < 0 && pathAlt < mcpTrue) {
       pathAlt = mcpTrue;
       slope = 0;
+      limitedByMCP = true;
     } else if (slope > 0 && pathAlt > mcpTrue) {
       pathAlt = mcpTrue;
       slope = 0;
+      limitedByMCP = true;
     }
+    sim.vnavRawSlope = rawSlope;
     sim.vnavPathAlt = pathAlt;
     sim.vnavSlope = slope;
+    sim.vnavPathLimitedByMCP = limitedByMCP;
     sim.vnavDots = (sim.alt - (baroLeg ? rawPath : pathAlt)) / 120;
+  }
+
+  function vnavPhase() {
+    const dir = state.mcp.modes && state.mcp.modes.vnavDirection;
+    if (dir === 'climb' || dir === 'descent') return dir;
+    const raw = sim.vnavRawSlope || 0;
+    if (raw > 2) return 'climb';
+    if (raw < -2) return 'descent';
+    const alt = indicatedAltFt();
+    if (state.mcp.alt > alt + 50) return 'climb';
+    if (state.mcp.alt < alt - 50) return 'descent';
+    return 'cruise';
+  }
+
+  function initialVnavDirection() {
+    const raw = sim.vnavRawSlope || 0;
+    if (raw > 2) return 'climb';
+    if (raw < -2) return 'descent';
+    const alt = indicatedAltFt();
+    if (state.mcp.alt > alt + 50) return 'climb';
+    if (state.mcp.alt < alt - 50) return 'descent';
+    return 'cruise';
+  }
+
+  function isVnavMode(mode) {
+    return mode === 'VNAV PTH' || mode === 'VNAV SPD' || mode === 'VNAV ALT';
   }
 
   function headingForTrackTrue(trackTrueDeg) {
@@ -3514,6 +3593,109 @@
       }
     }
     return valid;
+  }
+
+  function vnavConstraintMatchesSelected() {
+    const alt = indicatedAltFt();
+    if (!ROUTE_POINTS.length) return false;
+    const idx = clamp(sim.activeWp, 0, ROUTE_POINTS.length - 1);
+    for (let i = Math.max(0, idx - 1); i <= Math.min(ROUTE_POINTS.length - 1, idx + 1); i++) {
+      const c = routeLegConstraint(ROUTE_POINTS[i]);
+      if (c && (Math.abs(c.ft - alt) <= 60 || Math.abs(c.ft - state.mcp.alt) <= 60)) return true;
+    }
+    return false;
+  }
+
+  function vnavRouteConstraints() {
+    const out = [];
+    ROUTE_POINTS.forEach((leg, index) => {
+      const c = routeLegConstraint(leg);
+      if (c && c.ft > 100) out.push({ leg, index, ft: c.ft, rule: c.rule, name: leg.name || leg.id || '' });
+    });
+    return out;
+  }
+
+  function deleteOneVnavConstraint(direction) {
+    const list = vnavRouteConstraints();
+    if (!list.length) return null;
+    const rangeStart = Math.max(0, sim.activeWp - 1);
+    const candidates = list.filter((item) => item.index >= rangeStart &&
+      (direction === 'climb'
+        ? (item.ft >= sim.alt - 80 && item.ft < state.mcp.alt - 5)
+        : (item.ft > state.mcp.alt + 5 && item.ft <= Math.max(sim.alt, indicatedAltFt()) + 120)));
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => direction === 'climb' ? a.ft - b.ft : b.ft - a.ft);
+    const chosen = candidates[0];
+    chosen.leg.altDeleted = true;
+    delete chosen.leg.pilotAltFt;
+    delete chosen.leg.pilotAltRule;
+    return chosen;
+  }
+
+  function vnavDescentAtMode() {
+    const target = state.mcp.spdIntv ? state.mcp.spd : sim.fmcSpeed;
+    const need = requiredN1(sim.ias, sim.vs, sim.alt);
+    if (sim.ias < target - 6 || need > idleN1ForConfig() + 1.5) return 'FMC SPD';
+    return 'RETARD';
+  }
+
+  function resumeVnavClimb(md, m) {
+    md.pitchMode = 'VNAV SPD';
+    md.vnavDirection = 'climb';
+    md.altHoldAlt = null;
+    md.vnavAltMCP = null;
+    sim.vnavAltHintUntil = 0;
+    if (m.at) md.atMode = 'N1';
+  }
+
+  function resumeVnavDescent(md, m, speedDescent) {
+    md.pitchMode = speedDescent ? 'VNAV SPD' : 'VNAV PTH';
+    md.vnavDirection = 'descent';
+    md.altHoldAlt = null;
+    md.vnavAltMCP = null;
+    sim.vnavAltHintUntil = 0;
+    if (m.at) md.atMode = speedDescent ? 'RETARD' : vnavDescentAtMode();
+  }
+
+  function syncVnavModes(md, m) {
+    if (!isVnavMode(md.pitchMode)) {
+      state.mcp.spdIntv = false;
+      return;
+    }
+    if (!m.at) return;
+    if (md.pitchMode === 'VNAV ALT') {
+      md.atMode = 'FMC SPD';
+      return;
+    }
+    const phase = vnavPhase();
+    if (state.mcp.spdIntv) {
+      if (phase === 'cruise') {
+        if (md.pitchMode !== 'VNAV PTH') md.pitchMode = 'VNAV PTH';
+        md.atMode = 'MCP SPD';
+      } else {
+        if (md.pitchMode !== 'VNAV SPD') md.pitchMode = 'VNAV SPD';
+        md.atMode = phase === 'climb' ? 'N1' : 'RETARD';
+      }
+      return;
+    }
+    if (phase === 'climb') {
+      md.atMode = 'N1';
+    } else if (phase === 'descent') {
+      if (md.pitchMode === 'VNAV PTH') {
+        const want = vnavDescentAtMode();
+        if (md.atMode === 'FMC SPD' && want === 'RETARD' && sim.ias >= (sim.fmcSpeed || 0) - 1) {
+          md.atMode = 'RETARD';
+        } else if (md.atMode !== 'FMC SPD' && want === 'FMC SPD') {
+          md.atMode = 'FMC SPD';
+        } else if (md.atMode !== 'FMC SPD' && md.atMode !== 'RETARD' && md.atMode !== 'ARM') {
+          md.atMode = want;
+        }
+      } else if (md.atMode !== 'RETARD' && md.atMode !== 'ARM') {
+        md.atMode = 'RETARD';
+      }
+    } else if (md.pitchMode === 'VNAV PTH' && md.atMode === 'N1') {
+      md.atMode = 'FMC SPD';
+    }
   }
 
   function updateModeLogic() {
@@ -3688,25 +3870,33 @@
         if (m.at && md.atMode !== 'MCP SPD') md.atMode = 'MCP SPD';
       }
     }
-    if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD') {
-      if (!sim.baroFinal && absDiff <= 25 && Math.abs(sim.vs) <= 120) {
+    if (md.pitchMode === 'VNAV SPD' && !sim.baroFinal) {
+      const movingToward = (diff > 0 && sim.vs > 20) || (diff < 0 && sim.vs < -20);
+      const band = clamp(Math.abs(sim.vs) * 0.25, 150, 500);
+      if (movingToward && absDiff <= band && absDiff > 5) {
         md.pitchMode = 'VNAV ALT';
+        md.vnavDirection = 'level';
         md.altHoldAlt = selTrue;
         md.vnavAltMCP = m.alt;
         sim.vnavAltHintUntil = sim.t + 14;
+        if (m.at) md.atMode = 'FMC SPD';
+      }
+    }
+    if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD') {
+      if (!sim.baroFinal && absDiff <= 25 && Math.abs(sim.vs) <= 120) {
+        md.pitchMode = 'VNAV ALT';
+        md.vnavDirection = 'level';
+        md.altHoldAlt = selTrue;
+        md.vnavAltMCP = m.alt;
+        sim.vnavAltHintUntil = sim.t + 14;
+        if (m.at) md.atMode = 'FMC SPD';
       }
     }
     if (md.pitchMode === 'VNAV ALT') {
       if (md.altHoldAlt == null) md.altHoldAlt = selTrue;
       if (md.vnavAltMCP == null) md.vnavAltMCP = m.alt;
-      if (Math.abs(m.alt - md.vnavAltMCP) > 50) {
-        md.pitchMode = 'VNAV PTH';
-        md.altHoldAlt = null;
-        md.vnavAltMCP = null;
-        sim.vnavAltHintUntil = 0;
-        if (m.at) md.atMode = 'FMC SPD';
-      }
     }
+    syncVnavModes(md, m);
     if (md.pitchMode !== 'ALT HOLD') md.altHoldMCP = null;
     if (md.pitchMode !== 'VNAV ALT') md.vnavAltMCP = null;
     if (md.atMode === 'RETARD' && sim.n1 <= idleN1ForConfig() + 1) md.atMode = 'ARM';
@@ -3734,6 +3924,7 @@
     md.flareArmed = false; md.flareEngaged = false;
     md.rolloutArmed = false; md.rolloutActive = false; md.secondCoupled = false;
     md.altHoldAlt = null; md.altHoldMCP = null; md.vnavAltMCP = null; md.vsArmed = false;
+    state.mcp.spdIntv = false;
   }
 
   function finishAutolandRollout() {
@@ -4132,12 +4323,15 @@
       updateRouteProgress();
       return;
     }
-    updateModeLogic();
-    // Non-legacy VNAV managed speed schedule: 210 -> 180 approaching the
-    // terminal area -> 151 with landing flaps, limited by LEGS speed constraints.
-    if (!ACTIVE.legacy && m.at && (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT')) {
-      sim.fmcSpeed = vnavSpeedTarget(managedVnavSpeed());
+    // Non-legacy VNAV managed speed schedule: climb at 250/280, descent 210 ->
+    // 180 approaching the terminal area -> 151 with landing flaps, limited by
+    // LEGS speed and altitude restrictions.
+    if (!ACTIVE.legacy && m.at && isVnavMode(md.pitchMode)) {
+      const phase = vnavPhase();
+      const base = phase === 'climb' ? (sim.alt < 10000 ? 250 : 280) : managedVnavSpeed();
+      sim.fmcSpeed = vnavSpeedTarget(base);
     }
+    updateModeLogic();
 
     // Dual-channel autoland flare: arm below 1500 ft RA, engage at ~50 ft RA.
     if (md.gsCaptured && md.pitchMode === 'G/S' && md.flareArmed && isDualCmd(md) &&
@@ -4213,9 +4407,22 @@
         const sinGammaEq = clamp((tNow - dNow) / weightN, -0.35, 0.35);
         const vsEq = sinGammaEq * Math.max(60, sim.gs) * 101.27;
         cmdVs = clamp(vsEq + (sim.ias - m.spd) * 80, -4000, 3000);
-      } else if (pm === 'VNAV PTH' || pm === 'VNAV SPD') {
+      } else if (pm === 'VNAV PTH') {
         hasPitch = true;
         cmdVs = vnavTargetVs();
+      } else if (pm === 'VNAV SPD') {
+        hasPitch = true;
+        const target = state.mcp.spdIntv ? m.spd : (sim.fmcSpeed || m.spd);
+        const weightN = aircraftWeightKg() * G0;
+        const tNow = thrustFromN1(sim.n1, sim.alt);
+        const dNow = dragForceN(sim.ias, sim.alt);
+        const sinGammaEq = clamp((tNow - dNow) / weightN, -0.35, 0.35);
+        const vsEq = sinGammaEq * Math.max(60, sim.gs) * 101.27;
+        if (vnavPhase() === 'climb') {
+          cmdVs = clamp(vsEq + (sim.ias - target) * 35, 300, 3500);
+        } else {
+          cmdVs = clamp(vsEq + (sim.ias - target) * 80, -4000, 3000);
+        }
       } else if (pm === 'VNAV ALT') {
         hasPitch = true;
         const hold = md.altHoldAlt != null ? md.altHoldAlt : selectedAltTrue();
@@ -6371,6 +6578,7 @@
     if (paused) return;
     const m = state.mcp;
     const mdNow = m.modes;
+    if (!sim.missed) m.spdIntv = false;
     if (sim.missed && sim.phase === 'air') {
       // Second TO/GA push during go-around: advance to full go-around N1
       // after the A/T has reached the reduced go-around setting.
@@ -6950,8 +7158,8 @@
 
   function setMcpValue(key, value) {
     const m = state.mcp, md = m.modes;
-    const vnavActive = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
-    if (key === 'spd' && vnavActive) return; // MCP IAS/MACH selector is inoperative while the window is blank
+    const vnavActive = isVnavMode(md.pitchMode);
+    if (key === 'spd' && vnavActive && !m.spdIntv) return; // MCP IAS/MACH selector is inoperative while the window is blank
     let v;
     if (key === 'spd') v = clamp(Math.round(value), 100, 340);
     else if (key === 'hdg') v = mod(Math.round(value), 360);
@@ -7005,6 +7213,8 @@
         md.vsArmed = false;
         m.vs = roundVs(sim.vs);
         if (m.at) md.atMode = 'MCP SPD';
+      } else if (md.pitchMode === 'VNAV ALT' && Math.abs(v - oldAlt) >= 100) {
+        sim.vnavAltHintUntil = sim.t + 14;
       }
       sound.click();
       renderMCP();
@@ -7047,6 +7257,62 @@
   /* ------------------------------------------------------------------------
      MCP buttons, NAV receiver actions
      ------------------------------------------------------------------------ */
+  function pressAltIntv() {
+    const m = state.mcp, md = m.modes;
+    if (!isVnavMode(md.pitchMode)) {
+      sound.invalid();
+      toast('<b>ALT INTV</b> — VNAV must be engaged.', 'warn', 2400);
+      return;
+    }
+    const ind = indicatedAltFt();
+    const selTrue = selectedAltTrue();
+    let direction = null;
+    if (selTrue > sim.alt + 50 && m.alt > ind + 50) direction = 'climb';
+    else if (selTrue < sim.alt - 50 && m.alt < ind - 50) direction = 'descent';
+    else if (m.alt > ind + 50) direction = 'climb';
+    else if (m.alt < ind - 50) direction = 'descent';
+    if (!direction) {
+      toast('<b>ALT INTV</b> — set a new MCP altitude above or below current altitude first.', 'info', 2800);
+      return;
+    }
+    const wasAlt = md.pitchMode === 'VNAV ALT';
+    if (wasAlt) {
+      if (direction === 'climb' && selTrue <= sim.alt + 50) {
+        toast('<b>ALT INTV</b> — MCP altitude must be above current altitude to resume climb.', 'warn', 2800);
+        return;
+      }
+      if (direction === 'descent' && selTrue >= sim.alt - 50) {
+        toast('<b>ALT INTV</b> — MCP altitude must be below current altitude to resume descent.', 'warn', 2800);
+        return;
+      }
+    }
+    const deleted = deleteOneVnavConstraint(direction);
+    if (direction === 'climb') {
+      if (wasAlt) resumeVnavClimb(md, m);
+      else {
+        md.pitchMode = 'VNAV SPD';
+        md.vnavDirection = 'climb';
+        md.altHoldAlt = null;
+        md.vnavAltMCP = null;
+        if (m.at) md.atMode = 'N1';
+      }
+      sim.vnavAltHintUntil = 0;
+    } else {
+      const remaining = vnavRouteConstraints().length;
+      if (wasAlt) resumeVnavDescent(md, m, remaining === 0);
+      else {
+        md.pitchMode = remaining === 0 ? 'VNAV SPD' : 'VNAV PTH';
+        md.vnavDirection = 'descent';
+        md.altHoldAlt = null;
+        md.vnavAltMCP = null;
+        if (m.at) md.atMode = remaining === 0 ? 'RETARD' : vnavDescentAtMode();
+      }
+      sim.vnavAltHintUntil = 0;
+    }
+    if (deleted) toast(`<b>ALT INTV</b> — ${deleted.name || 'waypoint'} altitude constraint deleted.`, 'info', 2600);
+    else toast(`<b>ALT INTV</b> — VNAV ${direction} resumed.`, 'info', 2200);
+  }
+
   function pressMcpMode(key) {
     const m = state.mcp, md = m.modes;
     const ilsTuned = ilsApproachConfigured();
@@ -7072,7 +7338,10 @@
     const keepGsArmed = (val) => (md.pitchArmed === 'G/S' ? 'G/S' : val);
     const fallbackPitch = () => {
       md.pitchMode = apOn ? 'CWS P' : null;
+      md.vnavDirection = null;
       md.altHoldAlt = null;
+      md.vnavAltMCP = null;
+      state.mcp.spdIntv = false;
       md.vsArmed = false;
       if (md.pitchArmed === 'V/S') md.pitchArmed = md.app && !md.gsCaptured ? 'G/S' : null;
       if (m.at) md.atMode = 'ARM';
@@ -7108,17 +7377,70 @@
         break;
       }
       case 'vnav': {
-        const active = md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT';
+        const active = isVnavMode(md.pitchMode);
         if (active) {
           fallbackPitch();
         } else {
           if (md.gsCaptured) { sound.invalid(); toast('<b>VNAV</b> — terminated by glideslope capture.', 'warn', 2400); return; }
-          md.pitchMode = 'VNAV PTH';
+          md.vnavDirection = initialVnavDirection();
+          const phase = md.vnavDirection;
+          state.mcp.spdIntv = false;
+          md.pitchMode = phase === 'climb' ? 'VNAV SPD' : 'VNAV PTH';
           md.altHoldAlt = null;
+          md.vnavAltMCP = null;
           md.vsArmed = false;
           md.pitchArmed = keepGsArmed(null);
-          if (m.at) md.atMode = 'FMC SPD';
+          if (m.at) {
+            if (phase === 'climb') md.atMode = 'N1';
+            else if (phase === 'descent') md.atMode = vnavDescentAtMode();
+            else md.atMode = 'FMC SPD';
+          }
         }
+        break;
+      }
+      case 'spdIntv': {
+        if (!isVnavMode(md.pitchMode)) {
+          sound.invalid();
+          toast('<b>SPD INTV</b> — VNAV must be engaged.', 'warn', 2400);
+          return;
+        }
+        if (!m.spdIntv) {
+          m.spd = clamp(Math.round(sim.fmcSpeed || sim.ias), 100, 340);
+          m.spdIntv = true;
+          const phase = vnavPhase();
+          if (md.pitchMode !== 'VNAV ALT') {
+            if (phase === 'descent') md.pitchMode = 'VNAV SPD';
+            else if (phase === 'climb') md.pitchMode = 'VNAV SPD';
+            else md.pitchMode = 'VNAV PTH';
+          }
+          if (m.at) {
+            if (md.pitchMode === 'VNAV ALT') md.atMode = 'FMC SPD';
+            else if (phase === 'climb') md.atMode = 'N1';
+            else if (phase === 'descent') md.atMode = 'RETARD';
+            else md.atMode = 'MCP SPD';
+          }
+        } else {
+          m.spdIntv = false;
+          const phase = vnavPhase();
+          if (md.pitchMode !== 'VNAV ALT') {
+            if (phase === 'descent') {
+              md.pitchMode = 'VNAV PTH';
+              if (m.at) md.atMode = vnavDescentAtMode();
+            } else if (phase === 'climb') {
+              md.pitchMode = 'VNAV SPD';
+              if (m.at) md.atMode = 'N1';
+            } else {
+              md.pitchMode = 'VNAV PTH';
+              if (m.at) md.atMode = 'FMC SPD';
+            }
+          } else if (m.at) {
+            md.atMode = 'FMC SPD';
+          }
+        }
+        break;
+      }
+      case 'altIntv': {
+        pressAltIntv();
         break;
       }
       case 'lvlchg': {
@@ -7369,6 +7691,7 @@
       md.rolloutArmed = false; md.rolloutActive = false; md.secondCoupled = false;
       md.rollMode = null; md.pitchMode = null;
     }
+    if (!isVnavMode(md.pitchMode)) state.mcp.spdIntv = false;
     syncFlareValidity(md);
     sound.click();
     renderMCP();
@@ -7702,8 +8025,11 @@
         if (m.alt > sim.alt + 50) md.atMode = 'N1';
         else if (m.alt < sim.alt - 50) md.atMode = 'RETARD';
         else md.atMode = 'MCP SPD';
-      } else if (md.pitchMode === 'VNAV PTH' || md.pitchMode === 'VNAV SPD' || md.pitchMode === 'VNAV ALT') {
-        md.atMode = 'FMC SPD';
+      } else if (isVnavMode(md.pitchMode)) {
+        if (md.pitchMode === 'VNAV ALT') md.atMode = 'FMC SPD';
+        else if (state.mcp.spdIntv) md.atMode = vnavPhase() === 'climb' ? 'N1' : (vnavPhase() === 'cruise' ? 'MCP SPD' : 'RETARD');
+        else if (md.pitchMode === 'VNAV SPD') md.atMode = vnavPhase() === 'climb' ? 'N1' : 'RETARD';
+        else md.atMode = vnavDescentAtMode();
       } else if (md.pitchMode === 'V/S' || md.pitchMode === 'ALT HOLD' || md.pitchMode === 'ALT ACQ' || md.pitchMode === 'G/S') {
         md.atMode = 'MCP SPD';
       } else {

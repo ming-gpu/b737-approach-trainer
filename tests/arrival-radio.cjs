@@ -126,9 +126,11 @@ function replay(skipApproach, landFull, options) {
           pressMcpMode('vnav');
         } else if (stage === 'expect') {
           setMcpValue('alt', 7000);
+          if (state.mcp.modes.pitchMode === 'VNAV ALT') pressMcpMode('altIntv');
         } else if (stage === 'clearance' && !skipApproach) {
           execute(true);
           setMcpValue('alt', 2000);
+          if (state.mcp.modes.pitchMode === 'VNAV ALT') pressMcpMode('altIntv');
           if (ACTIVE.hasLoc) { pressXfer(); setCrs(activeCrs()); }
         } else if (stage === 'landing') {
           if (landFull) callLand();

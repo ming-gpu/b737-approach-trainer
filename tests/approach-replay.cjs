@@ -57,6 +57,8 @@ function replay(runway, variant, transition, short) {
           pressMcpMode('vsMode');
           setMcpValue('spd', 151);
           setMcpValue('vs', -Math.round(sim.gs * 5.31 / 50) * 50);
+        } else if (state.mcp.modes.pitchMode === 'VNAV ALT') {
+          pressMcpMode('altIntv');
         }
       }
       if (sim.baroFinal && state.mcp.alt === 300) setMcpValue('alt', 2000);

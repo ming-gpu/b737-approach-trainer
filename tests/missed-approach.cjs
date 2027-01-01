@@ -240,9 +240,9 @@ async function checkCdu(browser, base) {
     await key('NEXT');
   }
   assert.match(legsText, /EH558/);
-  assert.match(legsText, /2000FT/);
+  assert.match(legsText, /SPD\/ALT\s+2000/);
   assert.match(legsText, /EHOJI/);
-  assert.match(legsText, /3000FT/);
+  assert.match(legsText, /SPD\/ALT\s+3000/);
   await page.click('#arrivalClose');
   assert.deepEqual(errors, []);
   await page.close();
