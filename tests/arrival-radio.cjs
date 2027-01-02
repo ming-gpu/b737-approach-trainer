@@ -33,8 +33,16 @@ function replay(skipApproach, landFull, options) {
   }
   function readback() {
     if (!document.getElementById('arrivalDialog').open) click('#atcBtn');
+    const stage = sim.radio ? sim.radio.stage : null;
     click('[data-radio="readback"]');
     click('#arrivalClose');
+    const next = stage === 'handoff' ? ArrivalRadio.frequency.arrival
+      : stage === 'tower' ? ArrivalRadio.frequency.tower
+        : stage === 'vacate' ? ArrivalRadio.frequency.ground : null;
+    if (next) {
+      state.com.active = next;
+      ArrivalRadio.comChanged(sim);
+    }
   }
   function execute(approach) {
     const r = sim.radio;

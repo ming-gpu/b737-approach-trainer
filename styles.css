@@ -4179,3 +4179,13 @@ body .weather-badge { color: #a8adb0; }
   .glareshield .mcp-col:nth-of-type(2) .mcp-cap::before { font-size: 5px; }
   .glareshield .mcp-col:nth-of-type(2) .mcp-cap::before { content: none; }
 }
+
+/* COM radio handoff prompt */
+.com-panel.waiting #comActive { border-color: #ffcf70; }
+.com-panel.waiting[data-com-action="xfer"] #comXfer,
+.com-panel.waiting[data-com-action="tune"] #comTune {
+  border-color: #ffcf70; color: #fff3d6;
+  box-shadow: 0 0 10px rgba(255, 182, 72, .35), inset 0 1px 0 rgba(255, 255, 255, .15);
+  animation: comPrompt .8s ease-in-out infinite alternate;
+}
+@keyframes comPrompt { from { opacity: .72; } to { opacity: 1; } }

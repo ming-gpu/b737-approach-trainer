@@ -53,7 +53,10 @@
   const activeFreq = () => (ACTIVE ? ACTIVE.freq : '109.75');
   const activeIdent = () => (ACTIVE ? ACTIVE.ident : 'EHO');
   const defaultNav2 = () => ({ active: '113.60', standby: '109.75' });
-  const defaultCom = () => ({ active: '124.530', standby: '121.930' });
+  const defaultCom = () => {
+    if (window.ArrivalRadio && typeof ArrivalRadio.initialCom === 'function') return ArrivalRadio.initialCom();
+    return { active: '125.750', standby: '124.530' };
+  };
   const activeWindDir = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.windDir : 250);
   function activeWindSpd(t = sim.t) {
     const w = ACTIVE.weather;
@@ -251,7 +254,7 @@
   const THRUST_RHO_EXP = 1.1452;
   const GEAR_CD0_DELTA = 0.0126;
   const GEAR_INDUCED_DELTA = 0.0047;
-  const SPEEDBRAKE_CD0_DELTA = 0.0115;
+  const SPEEDBRAKE_CD0_DELTA = 0.0200;
   const FLIGHT_IDLE_N1 = 30;
   const APPROACH_IDLE_N1 = 45;
   const REDUCED_GA_N1 = 90;
@@ -914,6 +917,8 @@
   function manualControlsVisible() {
     const md = state.mcp.modes;
     const cwsAxis = !!(md.cws || md.rollMode === 'CWS R' || md.pitchMode === 'CWS P');
+    const cat1TakingOver = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
+    if (cat1TakingOver) return false;
     return !!(ACTIVE && sim.phase === 'air' &&
       (cwsAxis || (ACTIVE.procedural && !md.cmdA && !md.cmdB)));
   }
@@ -4581,12 +4586,18 @@
     if (isIanApproach(md)) return false;
     if (md.cws || isDualCmd(md)) return false;
     if (!ilsApproachConfigured()) return false;
-    if (!(md.locCaptured && md.gsCaptured)) return false;
-    if (!(md.rollMode === 'VOR/LOC' || md.rolloutActive)) return false;
-    if (!(md.pitchMode === 'G/S' || md.pitchMode === 'FLARE')) return false;
     if (!CHECKS.gear(state)) return false;
     if (!landingFlapsSet()) return false;
-    return true;
+    const captured = md.locCaptured && md.gsCaptured &&
+      (md.rollMode === 'VOR/LOC' || md.rolloutActive) && (md.pitchMode === 'G/S' || md.pitchMode === 'FLARE');
+    if (captured) return true;
+    // Manual takeover fallback: the pilot disconnected the A/P on a tuned ILS
+    // final with landing configuration set, even if G/S was not captured yet.
+    const onIlsFinal = !md.cmdA && !md.cmdB;
+    const finalSegment = sim.ilsAlong > 0 && sim.ilsAlong <= 12 && runwayRa() <= 2000 && runwayRa() > 0;
+    const takeover = !!(sim.landingAssist && (sim.landingAssist.pendingDisconnect ||
+      (sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active)));
+    return !!(onIlsFinal && finalSegment && takeover);
   }
 
   function dualAutolandGuidanceActive(md = state.mcp.modes) {
@@ -5446,6 +5457,12 @@
     dom.comStandby.textContent = c.standby;
     dom.comActive.setAttribute('aria-label', `COM active frequency ${c.active} megahertz; open keypad`);
     dom.comStandby.setAttribute('aria-label', `COM standby frequency ${c.standby} megahertz; open keypad`);
+    const need = sim && sim.radio && sim.radio.waitingCom;
+    if (dom.comPanel) {
+      dom.comPanel.classList.toggle('waiting', !!need);
+      dom.comPanel.dataset.comAction = !need ? '' : (c.active === need ? 'tuned' : (c.standby === need ? 'xfer' : 'tune'));
+      dom.comPanel.title = need ? `Set COM active to ${need} to continue with ${sim.radio.waitingStation || 'the next controller'}` : '';
+    }
   }
 
   function renderAutoBrake() {
@@ -6706,6 +6723,7 @@
     if (sim.radio && !sim.missed && !sim.touchdown) {
       const r = sim.radio;
       if (r.pending) text = `${r.station} · ${r.log.at(-1).text}`;
+      else if (r.waitingCom) text = `Set COM ${r.waitingCom} · ${String(r.waitingStation || 'next controller').split(' · ')[0]}`;
       else if (r.routeEnd) text = r.bypass ? 'End of route · EHOJI' : 'End of route · STAR not loaded';
       else if (r.bypass) text = 'Continue STAR to EHOJI';
       else if (!r.expected) text = r.stage === 'star' && !r.starActive ? `FL100 · Load ${r.starName} in ATC / CDU` : `${r.station} · ${r.starActive ? 'FL100 · ' + r.starName : 'Monitoring'}`;
@@ -9069,6 +9087,7 @@
         assistActive ? 'Autopilot disconnected — CAT I manual landing, assist active.' :
           (state.fd.capt ? 'Autopilot disconnected — flight director guidance remains.' : 'Autopilot disconnected — flight director off.'),
         'ap-disconnect', { audio: assistActive ? 'ap-disconnect-cat1' : 'ap-disconnect' });
+      if (assistActive) toast('<b>Manual takeover</b> — CAT I assist is flying LOC/G/S, flare and rollout.', 'info', 3200);
     }
     if (!isVnavMode(md.pitchMode)) state.mcp.spdIntv = false;
     syncFlareValidity(md);
@@ -9158,6 +9177,7 @@
     const target = comEntry.target === 'active' ? 'active' : 'standby';
     state.com[target] = freq;
     sound.toggle();
+    if (window.ArrivalRadio && typeof ArrivalRadio.comChanged === 'function') ArrivalRadio.comChanged(sim);
     toast(`<b>COM ${target === 'active' ? 'active' : 'standby'}</b> — set to ${freq} MHz.${target === 'standby' ? ' Press XFER to make it active.' : ''}`, 'info', 2600);
     renderComRadio();
     closeComKeypad();
@@ -9170,6 +9190,7 @@
     c.active = c.standby;
     c.standby = tmp;
     sound.toggle();
+    if (window.ArrivalRadio && typeof ArrivalRadio.comChanged === 'function') ArrivalRadio.comChanged(sim);
     toast(`<b>COM transfer</b> — active ${c.active}, standby ${c.standby}.`, 'info', 2200);
     renderComRadio();
   }
@@ -9311,10 +9332,13 @@
     sound.lever();
     if (pos === 'FLT') {
       if (!speedbrakeGroundMode()) {
-        let msg = '<b>Speed brake</b> — FLIGHT DETENT: flight spoilers add drag, so N1 must rise to hold speed.';
+        let msg = '<b>Speed brake</b> — FLIGHT DETENT: flight spoilers add drag and N1 rises to hold speed.';
+        if (state.mcp.at && (state.mcp.modes.atMode === 'MCP SPD' || state.mcp.modes.atMode === 'FMC SPD')) {
+          msg += ` A/T is holding ${state.mcp.modes.atMode === 'MCP SPD' ? 'MCP ' + state.mcp.spd : 'FMC ' + Math.round(sim.fmcSpeed)} kt; lower MCP speed or disarm A/T to decelerate.`;
+        }
         if (flapDisplayValue() >= 15) msg += ' FCTM: retract with flaps 15 or greater.';
         if (sim.alt - RUNWAY.surfaceElevFt(sim.runwayAlongNm) < 1000) msg += ' Do not use below 1,000 ft AGL.';
-        toast(msg, 'warn', 3400);
+        toast(msg, 'warn', 4200);
       }
     } else if (pos === 'UP') {
       toast('<b>Speed brake</b> — UP: all flight and ground spoilers deployed. UP is for ground use only.', 'info', 2600);
@@ -10299,6 +10323,7 @@
       restart: () => restartCurrentRun(true),
       voice: (paths) => sound.playRadio(paths),
       invalid: () => sound.invalid(),
+      comActive: () => (state.com || defaultCom()).active,
       revealApproach,
       groundStatus,
       refresh: renderAll,

@@ -4,16 +4,42 @@ window.ArrivalRadio = (() => {
   const el = id => document.getElementById(id);
   const dialog = el('arrivalDialog'), setupDialog = el('setupDialog');
   const button = el('atcBtn'), rate = el('arrivalRate');
+  const frequency = {
+    control: '125.750',
+    arrival: '124.530',
+    tower: '131.005',
+    ground: '121.930'
+  };
   const station = {
-    control: 'Amsterdam Control',
-    arrival: 'Eindhoven Arrival · 124.530',
-    tower: 'Eindhoven Tower · 131.005',
-    ground: 'Eindhoven Ground · 121.930'
+    control: `Amsterdam Control · ${frequency.control}`,
+    arrival: `Eindhoven Arrival · ${frequency.arrival}`,
+    tower: `Eindhoven Tower · ${frequency.tower}`,
+    ground: `Eindhoven Ground · ${frequency.ground}`
   };
   const stationRole = from => from === station.control ? 'control'
     : from === station.arrival ? 'arrival'
       : from === station.tower ? 'tower'
         : from === station.ground ? 'ground' : 'arrival';
+  const stageStation = stage => {
+    if (stage === 'inbound' || stage === 'star') return station.control;
+    if (stage === 'handoff' || stage === 'checkin' || stage === 'expect' || stage === 'clearance') return station.arrival;
+    if (stage === 'tower' || stage === 'final' || stage === 'vacate' || stage === 'landing') return station.tower;
+    if (stage === 'ground_handoff' || stage === 'taxi' || stage === 'parked') return station.ground;
+    return null;
+  };
+  const freqForStation = label => {
+    if (label === station.control) return frequency.control;
+    if (label === station.arrival) return frequency.arrival;
+    if (label === station.tower) return frequency.tower;
+    if (label === station.ground) return frequency.ground;
+    return null;
+  };
+  const initialCom = () => ({ active: frequency.control, standby: frequency.arrival });
+  const comActive = () => {
+    if (!api || typeof api.comActive !== 'function') return null;
+    const v = api.comActive();
+    return v == null ? null : String(v).trim();
+  };
   let api, cdu, route, assignment, lastRadio, lastPaused, lastCduSig, displayedSecond, speed = 1;
   let setupWasRunning = false, setupCanCancel = false;
   const setup = {
@@ -74,7 +100,7 @@ window.ArrivalRadio = (() => {
       approachCleared: false, taxiCleared: false, landingViolation: false,
       routeEnd: false, bypass: false,
       log: [], pending: null, suggestions: [], correctReply: null,
-      callText: '', changed: 0,
+      callText: '', changed: 0, waitingCom: null, waitingStation: null,
       entryIndex: route.entryIndex, toEntry: null, chimes: 0
     };
   }
@@ -101,6 +127,8 @@ window.ArrivalRadio = (() => {
     r.callText = text;
     r.pending = correct || null;
     r.correctReply = correct || null;
+    r.waitingCom = null;
+    r.waitingStation = null;
     r.suggestions = correct ? [{ text: correct, correct: true }] : [];
     r.log.push({ time: sim.t, station: from, text });
     r.chimes = (r.chimes || 0) + 1;
@@ -133,11 +161,11 @@ window.ArrivalRadio = (() => {
     clearPending(r);
     r.changed = sim.t;
     speak(AtcVoice.replyClips({ stage, p: api.current().p, route, taxi: sim.taxi }));
-    if (stage === 'handoff') r.station = station.arrival;
-    else if (stage === 'tower') r.station = station.tower;
+    if (stage === 'handoff') { r.waitingCom = frequency.arrival; r.waitingStation = station.arrival; }
+    else if (stage === 'tower') { r.waitingCom = frequency.tower; r.waitingStation = station.tower; }
     else if (stage === 'clearance') r.approachCleared = true;
     else if (stage === 'landing') r.cleared = true;
-    else if (stage === 'vacate') { r.stage = 'ground_handoff'; r.station = station.ground; }
+    else if (stage === 'vacate') { r.stage = 'ground_handoff'; r.waitingCom = frequency.ground; r.waitingStation = station.ground; }
     else if (stage === 'taxi') { r.taxiCleared = true; r.stage = 'taxi'; }
     else if (stage === 'parked') { r.stage = 'complete'; }
     else if (stage === 'missed_ack') { r.stage = 'missed_done'; }
@@ -155,6 +183,33 @@ window.ArrivalRadio = (() => {
     if (!taxi) return false;
     return (Number(taxi.distanceM) || 0) >= (Number(taxi.vacateDistanceM) || 0) - 1e-6;
   }
+  // The next controller call waits until the pilot has retuned the COM radio
+  // to that controller's frequency. Reading back a handoff does not retune it.
+  function checkComFrequency(sim, r) {
+    const target = stageStation(r.stage);
+    if (!target) return true;
+    const need = freqForStation(target);
+    const active = comActive();
+    if (active == null || active === need) {
+      if (r.waitingCom) {
+        r.waitingCom = null;
+        r.waitingStation = null;
+        r.changed = sim.t;
+        if (['handoff', 'tower', 'ground_handoff'].includes(r.stage)) r.station = target;
+        paint();
+        api.refresh();
+      }
+      return true;
+    }
+    if (r.waitingCom !== need || r.waitingStation !== target) {
+      r.waitingCom = need;
+      r.waitingStation = target;
+      paint();
+      api.refresh();
+    }
+    return false;
+  }
+
   function step(p, sim) {
     const r = sim.radio;
     if (!r) return;
@@ -184,7 +239,9 @@ window.ArrivalRadio = (() => {
       api.refresh();
     }
     const taxi = sim.taxi;
-    if (!taxi || r.pending || elapsed < 3) return;
+    if (!taxi || r.pending) return;
+    if (!checkComFrequency(sim, r)) return;
+    if (sim.t - r.changed < 3) return;
     if (sim.phase === 'taxi' && !['vacate', 'ground_handoff', 'taxi'].includes(r.stage)) {
       transmit(sim, 'vacate', station.tower,
         `Ryanair 4821, vacate via ${taxi.exit}, contact Ground 121.930.`,
@@ -228,7 +285,9 @@ window.ArrivalRadio = (() => {
         'Continue EHOJI, maintain flight level 70, Ryanair 4821.');
       return;
     }
-    if (r.pending || elapsed < 4) return;
+    if (r.pending) return;
+    if (!checkComFrequency(sim, r)) return;
+    if (sim.t - r.changed < 4) return;
     const rw = p.runwayId;
     switch (r.stage) {
       case 'inbound': {
@@ -348,7 +407,7 @@ window.ArrivalRadio = (() => {
     button.title = r.pending ? (r.callText || 'Incoming ATC call') : 'Radio log and flight management computer';
     renderNotice();
     if (!dialog.open) return;
-    el('arrivalStation').textContent = r.station;
+    el('arrivalStation').textContent = r.waitingCom ? `${r.station} · set COM ${r.waitingCom}` : r.station;
     el('arrivalWeather').textContent = atisText(p, true);
     el('arrivalPlate').hidden = false;
     el('arrivalPlate').href = p.officialPdf;
@@ -367,14 +426,16 @@ window.ArrivalRadio = (() => {
   function cduStateSig(sim) {
     const r = sim.radio || {};
     return [r.stage, !!r.starIssued, !!r.expected, !!r.approachCleared, !!r.starActive,
-      !!r.executed, !!r.bypass, !!r.routeEnd, !!r.pending, !!sim.missed, sim.phase, !!sim.onGround].join('|');
+      !!r.executed, !!r.bypass, !!r.routeEnd, !!r.pending, r.waitingCom || '', !!sim.missed, sim.phase, !!sim.onGround].join('|');
   }
   function updatePosition() {
     const { sim } = api.current();
     const f = api.progress();
     displayedSecond = Math.floor(sim.t);
     lastCduSig = cduStateSig(sim);
-    el('arrivalPosition').textContent = sim.onGround
+    el('arrivalPosition').textContent = sim.radio.waitingCom
+      ? `Set COM ${sim.radio.waitingCom} · ${String(sim.radio.waitingStation || 'next controller').split(' · ')[0]}`
+      : sim.onGround
       ? `${api.groundStatus().title} · GS ${Math.round(sim.gs)} kt`
       : sim.radio.routeEnd ? 'End of route · restart or choose a new arrival'
       : `${f.wp || '—'} · ${f.dist?.toFixed(1) ?? '—'} NM · ${Math.round(f.alt)} ft · ${Math.round(f.ias)} kt`;
@@ -706,5 +767,9 @@ window.ArrivalRadio = (() => {
     };
     bindSetup();
   }
-  return { bind, reset, points, step, update, open, openSetup, viaText, vacatedRunway, rate: () => speed };
+  function comChanged(sim) {
+    const r = sim && sim.radio;
+    if (r) checkComFrequency(sim, r);
+  }
+  return { bind, reset, points, step, update, open, openSetup, viaText, vacatedRunway, rate: () => speed, frequency, initialCom, comChanged };
 })();

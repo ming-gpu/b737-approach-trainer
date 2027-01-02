@@ -40,6 +40,11 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const s = await snap(); assert.fail(`timeout ${label}: t=${s.sim.t} wp=${s.sim.activeWp} phase=${s.sim.phase} radio=${s.sim.radio?.stage}`);
     };
     const seen = [];
+    async function tuneCom(freq) {
+      await page.locator('#comActive').click();
+      for (const d of String(freq).replace(/[^0-9]/g, '')) await page.locator(`[data-com-key="${d}"]`).click();
+      await page.locator('#comEntryStore').click();
+    }
     async function reply(stage, re) {
       const r = (await snap()).sim.radio;
       assert.equal(r.stage, stage); assert.match(r.callText, re);
@@ -50,6 +55,8 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const btn = page.locator('#atcNotice [data-atc-reply="0"]');
       assert.equal((await btn.innerText()).trim(), r.pending);
       await btn.click();
+      const next = stage === 'handoff' ? '124.530' : stage === 'tower' ? '131.005' : stage === 'vacate' ? '121.930' : null;
+      if (next) await tuneCom(next);
       const a = (await snap()).sim.radio; assert.equal(a.pending, null);
       assert.deepEqual([a.log.at(-1).station, a.log.at(-1).text, a.chimes], ['Ryanair 4821', r.pending, r.chimes]);
       return a;
@@ -68,6 +75,8 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     assert.deepEqual([s.scenario.arrivalConfig.mode, s.scenario.arrivalConfig.starId, s.scenario.arrivalConfig.runwayId, s.scenario.arrivalConfig.variantId, s.scenario.arrivalConfig.transitionId], ['manual', 'DENU2E', '21', 'ILSX', 'IPTAS2F']);
     assert.deepEqual([s.scenario.weather.sourceType, s.scenario.weather.qnh, s.scenario.weather.windDir, s.scenario.weather.ceilingFt, s.scenario.weather.visibilityM], ['metar', 1015, 207, 30000, 10000]);
     assert.deepEqual([s.sim.radio.stage, s.sim.radio.log.length, s.sim.radio.chimes, s.scenario.routePoints.map(p => p.name)], ['inbound', 0, 0, ['PPOS', 'DENUT']]);
+    assert.equal(s.state.com.active, '125.750');
+    assert.match(s.sim.radio.station, /Amsterdam Control.*125\.750/);
     await wait(x => !!x.sim.radio.pending, 'STAR call', 8000);
     await reply('star', /DENUT 2E arrival, runway 21, descend flight level 100\.$/);
     await page.click('#atcBtn'); await key('DEP ARR'); assert.match(await cdu(), /ARRIVALS EHEH ARR>/);

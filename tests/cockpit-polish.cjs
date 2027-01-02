@@ -23,8 +23,8 @@ const text = async (p, sel) => ((await p.locator(sel).first().textContent()) || 
       p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
       await p.goto(URL + (URL.includes('?') ? '&' : '?') + 'legacy=1', { waitUntil: 'networkidle' });
       await p.waitForTimeout(120);
-      assert.equal(await text(p, '#comActive'), '124.530');
-      assert.equal(await text(p, '#comStandby'), '121.930');
+      assert.equal(await text(p, '#comActive'), '125.750');
+      assert.equal(await text(p, '#comStandby'), '124.530');
       assert.equal(await p.locator('#comKnob').count(), 0, 'COM must not use a tuning knob');
 
       await p.locator('#comTune').click();
@@ -35,10 +35,10 @@ const text = async (p, sel) => ((await p.locator(sel).first().textContent()) || 
       await p.locator('#comEntryStore').click();
       assert.equal(await p.locator('#comDialog').evaluate(d => d.open), false);
       assert.equal(await text(p, '#comStandby'), '126.030');
-      assert.equal(await text(p, '#comActive'), '124.530');
+      assert.equal(await text(p, '#comActive'), '125.750');
       await p.locator('#comXfer').click();
       assert.equal(await text(p, '#comActive'), '126.030');
-      assert.equal(await text(p, '#comStandby'), '124.530');
+      assert.equal(await text(p, '#comStandby'), '125.750');
       assert.equal((await p.evaluate(() => window.__trainerSnapshot().state.com.active)), '126.030');
 
       // Clicking the active display targets ACTIVE entry; keyboard digits and Enter work.
@@ -61,8 +61,8 @@ const text = async (p, sel) => ((await p.locator(sel).first().textContent()) || 
 
       await p.locator('#resetBtn').click();
       await p.waitForTimeout(120);
-      assert.equal(await text(p, '#comActive'), '124.530');
-      assert.equal(await text(p, '#comStandby'), '121.930');
+      assert.equal(await text(p, '#comActive'), '125.750');
+      assert.equal(await text(p, '#comStandby'), '124.530');
       assert.deepEqual(errors, []);
       await ctx.close();
     }

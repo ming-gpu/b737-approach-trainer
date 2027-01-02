@@ -39,11 +39,27 @@ async function settle(page) {
   await tickChunk(page, 1);
 }
 
-async function reply(page) {
+async function tuneCom(page, freq) {
+  const current = ((await page.locator('#comActive').textContent()) || '').trim();
+  if (current === freq) return;
+  await page.evaluate(() => document.getElementById('comActive').click());
+  const digits = String(freq).replace(/[^0-9]/g, '');
+  for (const d of digits) await page.locator(`[data-com-key="${d}"]`).click();
+  await page.locator('#comEntryStore').click();
+}
+
+async function reply(page, options) {
+  const opts = options || {};
+  const before = await snapshot(page);
+  const stage = before.sim.radio && before.sim.radio.stage;
   const open = await page.locator('#arrivalDialog').evaluate(dialog => dialog.open);
   if (!open) await page.click('#atcBtn');
   await page.locator('[data-radio="readback"]').click();
   if (!open) await page.click('#arrivalClose');
+  if (opts.tune !== false) {
+    const next = stage === 'handoff' ? '124.530' : stage === 'tower' ? '131.005' : stage === 'vacate' ? '121.930' : null;
+    if (next) await tuneCom(page, next);
+  }
 }
 
 async function advanceUntil(page, predicate, options) {
@@ -80,6 +96,11 @@ async function advanceToPending(page, stage, options) {
       await reply(page);
       continue;
     }
+    if (radio && radio.waitingCom && opts.autoTune !== false) {
+      await tuneCom(page, radio.waitingCom);
+      await settle(page);
+      continue;
+    }
     const ran = await tickChunk(page, 100);
     if (!ran) break;
     steps += ran;
@@ -92,5 +113,6 @@ module.exports = {
   snapshot,
   advanceUntil,
   advanceToPending,
-  reply
+  reply,
+  tuneCom
 };
