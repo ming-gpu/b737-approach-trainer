@@ -918,6 +918,22 @@
                 <div class="xpdr-modes" id="xpdrModes"></div>
           </div>
 
+          <!-- COM radio (pedestal radio stack) -->
+          <div class="ctrl-panel com-panel" id="comPanel" data-control="com">
+            <span class="screw tl"></span><span class="screw tr"></span>
+            <div class="panel-title">COM <span>1</span></div>
+            <div class="com-act">
+              <span class="com-tag">ACT</span>
+              <button class="seg-display com-freq" id="comActive" type="button" title="Enter COM active frequency with the keypad" aria-haspopup="dialog">124.530</button>
+            </div>
+            <div class="com-stby">
+              <span class="com-tag">STBY</span>
+              <button class="com-freq" id="comStandby" type="button" title="Enter COM standby frequency with the keypad" aria-haspopup="dialog">121.930</button>
+            </div>
+            <button class="mini-btn com-xfer" id="comXfer" type="button" title="Transfer COM active / standby frequency">XFER <span>⇄</span></button>
+            <button class="mini-btn com-tune" id="comTune" type="button" title="Enter COM frequency with the keypad" aria-haspopup="dialog">TUNE</button>
+          </div>
+
           <!-- NAV / ILS receiver (pedestal radio stack) -->
           <div class="ctrl-panel nav-panel" id="navPanel" data-control="nav">
             <span class="screw tl"></span><span class="screw tr"></span>
@@ -1161,6 +1177,28 @@
       <div id="rnpReview"></div>
       <div class="dialog-actions"><button type="button" class="btn ghost" data-close="rnpDialog">Back to controls</button>
         <button type="button" class="btn primary" id="verifyRnp">Verify approach</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="comDialog" class="trainer-dialog com-dialog" aria-labelledby="comDialogTitle">
+    <div class="dialog-card com-card">
+      <div class="dialog-head"><div><p class="eyebrow">COM RADIO · KEYPAD TUNING</p><h2 id="comDialogTitle">Set COM frequency</h2></div>
+        <button type="button" class="dialog-close" data-close="comDialog" aria-label="Close COM frequency keypad">×</button></div>
+      <div class="com-entry">
+        <div class="com-entry-target">COM 1 · <span id="comEntryTarget">STANDBY</span></div>
+        <output id="comEntryDisplay" class="seg-display" aria-live="polite">---.---</output>
+        <p id="comEntryHint" class="com-entry-hint">Enter 5 digits, e.g. 12603 = 126.030 MHz. Range 118.000–136.975 MHz.</p>
+      </div>
+      <div class="com-numpad" id="comNumpad" role="group" aria-label="COM frequency keypad">
+        <button type="button" data-com-key="1">1</button><button type="button" data-com-key="2">2</button><button type="button" data-com-key="3">3</button>
+        <button type="button" data-com-key="4">4</button><button type="button" data-com-key="5">5</button><button type="button" data-com-key="6">6</button>
+        <button type="button" data-com-key="7">7</button><button type="button" data-com-key="8">8</button><button type="button" data-com-key="9">9</button>
+        <button type="button" data-com-key="clear" class="com-key-fn">CLR</button><button type="button" data-com-key="0">0</button><button type="button" data-com-key="back" class="com-key-fn" aria-label="Delete last digit">⌫</button>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close="comDialog">Cancel</button>
+        <button type="button" class="btn primary" id="comEntryStore" disabled>Set standby</button>
+      </div>
     </div>
   </dialog>
 

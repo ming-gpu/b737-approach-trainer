@@ -59,10 +59,10 @@ In an arrival, use the checklist to confirm an indication. Cockpit controls alwa
 
 The trainer groups the captain’s controls into a compact, single-screen layout.
 
-- **Forward overhead (P5)**: left and right landing light switches; engine 1 and 2 start selectors with four positions `GRD / OFF / CONT / FLT` (`GRD` is spring-loaded back to `OFF`).
+- **Forward overhead (P5)**: left and right landing light switches; engine 1 and 2 start selectors with four positions `GRD / OFF / CONT / FLT` (`GRD` is spring-loaded back to `OFF`). On desktop, tablet and phone the two pods are narrowed at the windshield corners so the central outside view stays open.
 - **Glareshield**: linked BARO and CRS on the left, MINS and navigation display selectors on the right, and the MCP in the middle (F/D, A/T ARM, N1, SPEED, VNAV, LVL CHG, LNAV, HDG SEL, VOR LOC, APP, ALT HLD, V/S, CMD A/B, CWS A/B, and the speed / heading / altitude / vertical-speed selectors).
 - **Center forward panel (P2)**: landing gear lever and three green lights, autobrake selector in the real clockwise order `OFF / 1 / 2 / 3 / MAX / RTO` (RTO is rejected-takeoff only and will not arm in flight; MAX is the pulled-out setting), analog flap position gauge with all nine detents.
-- **Center pedestal**: speed brake lever marked `DOWN / ARMED / FLIGHT DETENT` with a ground-only `UP` deployment position (`DOWN` is internal `OFF`), flap lever with nine detents `UP / 1 / 2 / 5 / 10 / 15 / 25 / 30 / 40`, transponder mode selector, and two independent NAV receivers, NAV1 and NAV2, each with ACT/STBY displays and XFER. NAV1 is the only AFDS, APP, LOC/GS, PFD and ND guidance source; NAV2 is a monitor receiver and swapping it never changes capture, CMD B or RNP/GNSS logic. On RNP, the panel subtitle shows `GNSS` with a compact `RNP 0.3` / `GPS UPDATE ON` status block, and NAV transfers remain monitor-only. There is no NAV IDENT pushbutton: the transponder IDENT switch is for ATC identification, while the ILS station Morse ident is monitored through receiver audio.
+- **Center pedestal**: speed brake lever marked `DOWN / ARMED / FLIGHT DETENT` with a ground-only `UP` deployment position (`DOWN` is internal `OFF`), flap lever with nine detents `UP / 1 / 2 / 5 / 10 / 15 / 25 / 30 / 40`, transponder mode selector, COM1 radio with ACT/STBY displays, XFER and TUNE, and two independent NAV receivers, NAV1 and NAV2, each with ACT/STBY displays and XFER. The COM radio has no tuning knob: click TUNE or either frequency to open the keypad dialog, enter five digits (for example `12603` displays `126.030`) or six digits for thousandths, and set the standby or active frequency within 118.000–136.975 MHz; XFER swaps active and standby. NAV1 is the only AFDS, APP, LOC/GS, PFD and ND guidance source; NAV2 is a monitor receiver and swapping it never changes capture, CMD B or RNP/GNSS logic. On RNP, the panel subtitle shows `GNSS` with a compact `RNP 0.3` / `GPS UPDATE ON` status block, and NAV transfers remain monitor-only. There is no NAV IDENT pushbutton: the transponder IDENT switch is for ATC identification, while the ILS station Morse ident is monitored through receiver audio.
 
 Interaction:
 
@@ -76,7 +76,7 @@ Across knobs, switches, dials and levers, horizontal drag/swipe or wheel right i
   - Moving the lever to `DOWN` during autobrake rollout disarms automatic braking and lights AUTO BRAKE DISARM. Selecting autobrake OFF clears the lamp.
 - **Engine start switches**: click to toggle CONT/FLT, drag/swipe or scroll through all four positions, or use arrow keys. Selecting GRD runs the starter sound and springs back to OFF.
 - **MCP**: click mode switches to engage, arm, or deselect per FCOM logic (see below); drag/swipe or scroll the four selectors to set speed, heading, altitude and V/S. The V/S thumbwheel steps by 50 fpm below 1,000 fpm magnitude and by 100 fpm beyond that boundary. A/T ARM is a separate switch.
-- **Switches and buttons**: click landing lights, A/T ARM, NAV1/NAV2 XFER, and transponder modes; landing lights and A/T ARM also respond to drag/swipe/scroll (right/up turns on, left/down turns off).
+- **Switches and buttons**: click landing lights, A/T ARM, COM XFER/TUNE, NAV1/NAV2 XFER, and transponder modes; landing lights and A/T ARM also respond to drag/swipe/scroll (right/up turns on, left/down turns off). In the COM keypad, click the on-screen keys or type digits, Backspace to delete, Delete/CLR to clear, and Enter to store.
 
 ## Instrument displays
 
@@ -177,6 +177,7 @@ The trainer's original source code and documentation are licensed under the [MIT
 - `tests/fmc-forecast.cjs` — CDU descent forecast pre-final path vs final RNP/ILS invariance
 - `tests/cdu-legs.cjs` — CDU LEGS restrictions and descent forecast page
 - `tests/energy-layout.cjs` — compact console, pause and energy regression checks
+- `tests/cockpit-polish.cjs` — MCP column/button geometry, narrowed overhead pods and COM keypad tuning
 - `tests/short-final.cjs` — deterministic short-final, pause, stop, reset, single-channel CAT I assist and unsafe-touchdown checks
 - `tests/checklist-flow.cjs` — procedural flow vs FCOM 3+5 checklist state verification, invalidation, classic 9+4 preservation
 - `tests/cati-landing.cjs` — CAT I A/P-disconnect manual assist vs dual autoland vs invalid config/capture/missed/non-ILS cases

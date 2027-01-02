@@ -53,6 +53,7 @@
   const activeFreq = () => (ACTIVE ? ACTIVE.freq : '109.75');
   const activeIdent = () => (ACTIVE ? ACTIVE.ident : 'EHO');
   const defaultNav2 = () => ({ active: '113.60', standby: '109.75' });
+  const defaultCom = () => ({ active: '124.530', standby: '121.930' });
   const activeWindDir = () => (ACTIVE && ACTIVE.weather ? ACTIVE.weather.windDir : 250);
   function activeWindSpd(t = sim.t) {
     const w = ACTIVE.weather;
@@ -761,6 +762,7 @@
       start: { eng1: 'FLT', eng2: 'FLT' },
       lights: { left: false, right: false },
       transponder: 'TA/RA',
+      com: defaultCom(),
       fd: { capt: true },
       efis: {
         minsMode: 'RADIO', minsActive: false, minsRadio: 200, minsBaro: 1000, minsAck: false, minsAlert: false,
@@ -1016,6 +1018,7 @@
     'xpdrKnob', 'xpdrModes', 'baroCapt', 'baroCaptKnob',
     'navPanel', 'navPanelMode', 'navRnpStatus', 'navRnpValue', 'navGpsUpdate',
     'navActive', 'navStandby', 'navXfer', 'nav2Active', 'nav2Standby', 'nav2Xfer', 'navCrsReadout', 'navCrsKnob',
+    'comPanel', 'comActive', 'comStandby', 'comXfer', 'comTune', 'comDialog', 'comEntryDisplay', 'comEntryTarget', 'comEntryHint', 'comNumpad', 'comEntryStore',
     'sbArmedLabel', 'sbDownLabel', 'sbFltLabel', 'sbUpLabel', 'sbHandle', 'sbStatus',
     'flapReadout', 'flapHandle', 'flapDetents', 'flapNeedle', 'flapGaugeValue',
     'toastStack', 'captionText', 'drawerToggle', 'drawerLabel', 'drawerClose', 'drawerScrim', 'sidePanel',
@@ -5433,6 +5436,16 @@
     dom.navCrsKnob.setAttribute('aria-valuenow', String(n.crs));
     dom.navCrsKnob.setAttribute('aria-valuetext', `Course ${pad(n.crs, 3)} degrees`);
     dom.navCrsKnob.style.setProperty('--rot', n.crs.toFixed(1) + 'deg');
+    renderComRadio();
+  }
+
+  function renderComRadio() {
+    if (!dom.comActive || !dom.comStandby) return;
+    const c = state.com || defaultCom();
+    dom.comActive.textContent = c.active;
+    dom.comStandby.textContent = c.standby;
+    dom.comActive.setAttribute('aria-label', `COM active frequency ${c.active} megahertz; open keypad`);
+    dom.comStandby.setAttribute('aria-label', `COM standby frequency ${c.standby} megahertz; open keypad`);
   }
 
   function renderAutoBrake() {
@@ -8103,7 +8116,8 @@
     const appDlg = document.getElementById('approachDialog');
     const plateDlg = document.getElementById('plateDialog');
     const rnpDlg = document.getElementById('rnpDialog');
-    [appDlg, plateDlg, rnpDlg].forEach(setupDialog);
+    const comDlg = document.getElementById('comDialog');
+    [appDlg, plateDlg, rnpDlg, comDlg].forEach(setupDialog);
     dom.navRnpStatus.addEventListener('click', reviewRnp);
     document.getElementById('verifyRnp').addEventListener('click', () => {
       if (!ACTIVE.isRnp || !rnpReady(state)) return;
@@ -9064,6 +9078,102 @@
     syncManualControls();
   }
 
+  const COM_MIN_MHZ = 118;
+  const COM_MAX_MHZ = 136.975;
+  let comEntry = { digits: '', target: 'standby' };
+
+  function comEntryText(digits) {
+    if (!digits) return '---.---';
+    if (digits.length <= 3) return digits.padEnd(3, '-') + '.---';
+    if (digits.length === 4) return digits.slice(0, 3) + '.' + digits[3] + '--';
+    if (digits.length === 5) return digits.slice(0, 3) + '.' + digits.slice(3) + '0';
+    return digits.slice(0, 3) + '.' + digits.slice(3);
+  }
+
+  function parseComDigits(digits) {
+    if (!/^\d{5,6}$/.test(digits)) return null;
+    const fraction = digits.length === 5 ? digits.slice(3) + '0' : digits.slice(3);
+    const mhz = Number(digits.slice(0, 3)) + Number(fraction) / 1000;
+    if (!Number.isFinite(mhz) || mhz < COM_MIN_MHZ || mhz > COM_MAX_MHZ) return null;
+    return mhz.toFixed(3);
+  }
+
+  function renderComEntry() {
+    if (!dom.comEntryDisplay) return;
+    const text = comEntryText(comEntry.digits);
+    const valid = parseComDigits(comEntry.digits);
+    const targetLabel = comEntry.target === 'active' ? 'ACTIVE' : 'STANDBY';
+    dom.comEntryDisplay.textContent = valid && comEntry.digits.length >= 5 ? valid : text;
+    dom.comEntryDisplay.classList.toggle('invalid', comEntry.digits.length >= 5 && !valid);
+    dom.comEntryTarget.textContent = targetLabel;
+    if (dom.comEntryHint) {
+      dom.comEntryHint.textContent = comEntry.digits.length >= 5 && !valid
+        ? 'Out of range. Enter 118.000–136.975 MHz (5 or 6 digits).'
+        : 'Enter 5 digits, e.g. 12603 = 126.030 MHz. Range 118.000–136.975 MHz.';
+    }
+    if (dom.comEntryStore) {
+      dom.comEntryStore.disabled = !valid;
+      dom.comEntryStore.textContent = `Set ${targetLabel.toLowerCase()}`;
+    }
+  }
+
+  function openComKeypad(target) {
+    if (!dom.comDialog) return;
+    comEntry = { digits: '', target: target === 'active' ? 'active' : 'standby' };
+    renderComEntry();
+    if (typeof dom.comDialog.showModal === 'function') {
+      if (!dom.comDialog.open) dom.comDialog.showModal();
+    } else {
+      dom.comDialog.setAttribute('open', '');
+    }
+  }
+
+  function closeComKeypad() {
+    if (!dom.comDialog) return;
+    if (typeof dom.comDialog.close === 'function') {
+      if (dom.comDialog.open) dom.comDialog.close();
+    } else {
+      dom.comDialog.removeAttribute('open');
+    }
+  }
+
+  function comKeypress(key) {
+    if (key >= '0' && key <= '9') {
+      if (comEntry.digits.length < 6) comEntry.digits += key;
+    } else if (key === 'back') {
+      comEntry.digits = comEntry.digits.slice(0, -1);
+    } else if (key === 'clear') {
+      comEntry.digits = '';
+    } else if (key === 'store') {
+      storeComEntry();
+      return;
+    }
+    renderComEntry();
+  }
+
+  function storeComEntry() {
+    const freq = parseComDigits(comEntry.digits);
+    if (!freq) { sound.invalid(); renderComEntry(); return; }
+    if (!state.com) state.com = defaultCom();
+    const target = comEntry.target === 'active' ? 'active' : 'standby';
+    state.com[target] = freq;
+    sound.toggle();
+    toast(`<b>COM ${target === 'active' ? 'active' : 'standby'}</b> — set to ${freq} MHz.${target === 'standby' ? ' Press XFER to make it active.' : ''}`, 'info', 2600);
+    renderComRadio();
+    closeComKeypad();
+  }
+
+  function pressComXfer() {
+    if (!state.com) state.com = defaultCom();
+    const c = state.com;
+    const tmp = c.active;
+    c.active = c.standby;
+    c.standby = tmp;
+    sound.toggle();
+    toast(`<b>COM transfer</b> — active ${c.active}, standby ${c.standby}.`, 'info', 2200);
+    renderComRadio();
+  }
+
   function pressNav2Xfer() {
     const n = state.nav;
     if (!n.nav2) n.nav2 = defaultNav2();
@@ -9434,6 +9544,27 @@
 
     dom.navXfer.addEventListener('click', pressXfer);
     if (dom.nav2Xfer) dom.nav2Xfer.addEventListener('click', pressNav2Xfer);
+    if (dom.comXfer) dom.comXfer.addEventListener('click', pressComXfer);
+    if (dom.comTune) dom.comTune.addEventListener('click', () => openComKeypad('standby'));
+    if (dom.comActive) dom.comActive.addEventListener('click', () => openComKeypad('active'));
+    if (dom.comStandby) dom.comStandby.addEventListener('click', () => openComKeypad('standby'));
+    if (dom.comNumpad) {
+      dom.comNumpad.addEventListener('click', (e) => {
+        const key = e.target.closest('[data-com-key]');
+        if (key) { comKeypress(key.dataset.comKey); return; }
+        if (e.target.closest('#comEntryStore')) storeComEntry();
+      });
+    }
+    if (dom.comEntryStore) dom.comEntryStore.addEventListener('click', storeComEntry);
+    if (dom.comDialog) {
+      dom.comDialog.addEventListener('keydown', (e) => {
+        if (!dom.comDialog.open) return;
+        if (/^[0-9]$/.test(e.key)) { e.preventDefault(); comKeypress(e.key); }
+        else if (e.key === 'Backspace') { e.preventDefault(); comKeypress('back'); }
+        else if (e.key === 'Delete') { e.preventDefault(); comKeypress('clear'); }
+        else if (e.key === 'Enter') { e.preventDefault(); storeComEntry(); }
+      });
+    }
 
     $$('.start-switch').forEach((btn) => {
       const eng = btn.dataset.start;
