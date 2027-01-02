@@ -361,11 +361,13 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
       hidden: document.getElementById('eng1Bug').style.display,
       tat: document.getElementById('eisTat').textContent.trim(),
       sat: s.scenario.weather.tempC ?? 15,
-      onGround: s.sim.onGround
+      onGround: s.sim.onGround,
+      vsdHidden: getComputedStyle(document.getElementById('ndVsd')).display === 'none'
     };
   });
   if (groundRef.ref !== '' || groundRef.label !== '' || groundRef.hidden !== 'none') fail('EIS reference not blank on ground: ' + JSON.stringify(groundRef));
   if (!groundRef.onGround || groundRef.tat !== `${groundRef.sat}°C`) fail('Ground EIS TAT not equal OAT/SAT: ' + JSON.stringify(groundRef));
+  if (!groundRef.vsdHidden) fail('VSD visible on ground');
 
   /* LNAV/APP capture from the original EH594 start. */
   await p.locator('#resetBtn').click();
@@ -384,6 +386,94 @@ async function waitFor(p, fn, timeout = 15000, interval = 25) {
   await p.locator('[data-mcp="hdgSel"]').click();
   await p.waitForTimeout(50);
   if ((await txt(p, '#fmaRoll')) !== 'VOR/LOC') fail('APP lockout failed after LOC+GS capture');
+
+  /* Dual-channel capture: NAV2 swap stays monitor-only; NAV1 retune clears capture. */
+  await p.locator('#shortFinalBtn').click();
+  await p.waitForTimeout(80);
+  await p.locator('#pauseBtn').click();
+  await p.waitForTimeout(60);
+  const beforeNav2 = await p.evaluate(() => {
+    const s = window.__trainerSnapshot();
+    return {
+      nav: s.state.nav,
+      modes: s.state.mcp.modes,
+      fma: [document.getElementById('fmaRoll').textContent.trim(), document.getElementById('fmaPitch').textContent.trim(), document.getElementById('fmaAp').textContent.trim()]
+    };
+  });
+  if (!beforeNav2.nav.nav2 || beforeNav2.nav.nav2.active !== '113.60' || beforeNav2.nav.nav2.standby !== '109.75') fail('NAV2 defaults wrong: ' + JSON.stringify(beforeNav2.nav));
+  if ((await txt(p, '#nav2Active')) !== '113.60' || (await txt(p, '#nav2Standby')) !== '109.75') fail('NAV2 panel not rendered');
+  if (!beforeNav2.modes.locCaptured || !beforeNav2.modes.gsCaptured || !beforeNav2.modes.cmdA || !beforeNav2.modes.cmdB) fail('Short-final dual capture baseline wrong');
+  await p.locator('#nav2Xfer').click();
+  await p.waitForTimeout(50);
+  const afterNav2 = await p.evaluate(() => {
+    const s = window.__trainerSnapshot();
+    return {
+      nav: s.state.nav,
+      modes: s.state.mcp.modes,
+      fma: [document.getElementById('fmaRoll').textContent.trim(), document.getElementById('fmaPitch').textContent.trim(), document.getElementById('fmaAp').textContent.trim()],
+      nav2Text: [document.getElementById('nav2Active').textContent.trim(), document.getElementById('nav2Standby').textContent.trim()]
+    };
+  });
+  if (!afterNav2.nav.nav2 || afterNav2.nav.nav2.active !== '109.75' || afterNav2.nav.nav2.standby !== '113.60') fail('NAV2 did not swap independently: ' + JSON.stringify(afterNav2.nav.nav2));
+  if (afterNav2.nav2Text[0] !== '109.75' || afterNav2.nav2Text[1] !== '113.60') fail('NAV2 panel did not update after swap');
+  if (afterNav2.nav.active !== beforeNav2.nav.active || afterNav2.nav.standby !== beforeNav2.nav.standby || afterNav2.nav.crs !== beforeNav2.nav.crs) fail('NAV2 swap changed NAV1 tuning');
+  if (JSON.stringify(afterNav2.modes) !== JSON.stringify(beforeNav2.modes)) fail('NAV2 swap changed AFDS/APP/CMD state');
+  if (JSON.stringify(afterNav2.fma) !== JSON.stringify(beforeNav2.fma)) fail('NAV2 swap changed FMA');
+  await p.locator('#navXfer').click();
+  await p.waitForTimeout(50);
+  const afterNav1Retune = await p.evaluate(() => {
+    const s = window.__trainerSnapshot();
+    return { nav: s.state.nav, modes: s.state.mcp.modes, pitch: document.getElementById('fmaPitch').textContent.trim() };
+  });
+  if (afterNav1Retune.nav.active !== '113.60' || afterNav1Retune.nav.standby !== '109.75') fail('NAV1 retune did not swap');
+  if (afterNav1Retune.modes.locCaptured || afterNav1Retune.modes.gsCaptured || afterNav1Retune.modes.cmdB || afterNav1Retune.modes.app) fail('NAV1 retune did not clear APP capture/CMD B: ' + JSON.stringify(afterNav1Retune.modes));
+  if (afterNav1Retune.pitch === 'G/S') fail('NAV1 retune left stale G/S FMA');
+  if (!afterNav1Retune.nav.nav2 || afterNav1Retune.nav.nav2.active !== '109.75' || afterNav1Retune.nav.nav2.standby !== '113.60') fail('NAV1 retune changed NAV2 tuning');
+
+  // VSD hides during missed approach.
+  await p.locator('#shortFinalBtn').click();
+  await p.waitForTimeout(80);
+  const goEnabled = await waitFor(p, async () => !(await p.locator('#goAroundBtn').isDisabled()), 3000, 20);
+  if (!goEnabled) fail('TO/GA not enabled on short final');
+  await p.locator('#goAroundBtn').click();
+  await p.waitForTimeout(80);
+  const missedVsd = await p.evaluate(() => ({
+    missed: window.__trainerSnapshot().sim.missed,
+    hidden: getComputedStyle(document.getElementById('ndVsd')).display === 'none'
+  }));
+  if (!missedVsd.missed) fail('TO/GA did not enter missed approach');
+  if (!missedVsd.hidden) fail('VSD visible during missed approach');
+
+  // RNP transfers remain monitor-only for guidance state.
+  const rnpPage = await ctx.newPage();
+  rnpPage.on('pageerror', e => errors.push('RNP pageerror: ' + e.message));
+  await rnpPage.goto(URL, { waitUntil: 'networkidle' });
+  await rnpPage.waitForTimeout(100);
+  await rnpPage.locator('#approachBtn').click();
+  await rnpPage.selectOption('#selVariant', 'RNP');
+  await rnpPage.selectOption('#selWeather', 'clear');
+  await rnpPage.locator('#startApproach').click();
+  await rnpPage.waitForTimeout(100);
+  if ((await rnpPage.locator('#pauseBtn').getAttribute('aria-pressed')) !== 'true') await rnpPage.locator('#pauseBtn').click();
+  await rnpPage.waitForTimeout(40);
+  const rnpBefore = await rnpPage.evaluate(() => {
+    const s = window.__trainerSnapshot();
+    return { nav: s.state.nav, modes: s.state.mcp.modes, efis: s.state.efis, variant: s.scenario.variant, isRnp: s.scenario.isRnp };
+  });
+  if (!rnpBefore.isRnp || rnpBefore.variant !== 'RNP') fail('RNP scenario not started');
+  await rnpPage.locator('#nav2Xfer').click();
+  await rnpPage.waitForTimeout(40);
+  let rnpAfter = await rnpPage.evaluate(() => window.__trainerSnapshot().state);
+  if (rnpAfter.nav.active !== rnpBefore.nav.active || rnpAfter.nav.standby !== rnpBefore.nav.standby || rnpAfter.nav.crs !== rnpBefore.nav.crs) fail('RNP NAV2 swap changed NAV1 tuning');
+  if (!rnpAfter.nav.nav2 || rnpAfter.nav.nav2.active !== rnpBefore.nav.nav2.standby) fail('RNP NAV2 swap did not swap NAV2');
+  if (rnpAfter.nav.anpNm !== rnpBefore.nav.anpNm || rnpAfter.nav.verified !== rnpBefore.nav.verified || JSON.stringify(rnpAfter.mcp.modes) !== JSON.stringify(rnpBefore.modes) || rnpAfter.efis.ndMode !== rnpBefore.efis.ndMode) fail('RNP NAV2 swap changed guidance state');
+  await rnpPage.locator('#navXfer').click();
+  await rnpPage.waitForTimeout(40);
+  rnpAfter = await rnpPage.evaluate(() => window.__trainerSnapshot().state);
+  if (rnpAfter.nav.active !== rnpBefore.nav.standby || rnpAfter.nav.standby !== rnpBefore.nav.active) fail('RNP NAV1 XFER did not swap monitor frequencies');
+  if (rnpAfter.nav.anpNm !== rnpBefore.nav.anpNm || rnpAfter.nav.verified !== rnpBefore.nav.verified || JSON.stringify(rnpAfter.mcp.modes) !== JSON.stringify(rnpBefore.modes) || rnpAfter.efis.ndMode !== rnpBefore.efis.ndMode) fail('RNP transfer altered guidance logic');
+  if ((await rnpPage.locator('#navPanelMode').textContent()) !== 'GNSS' || !(await rnpPage.locator('#navRnpStatus').isVisible())) fail('RNP panel lost after monitor transfers');
+  await rnpPage.close();
 
   /* 4. Mobile zoom/control smoke. */
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

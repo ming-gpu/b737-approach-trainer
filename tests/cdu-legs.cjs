@@ -52,6 +52,71 @@ const { installArrivalClock, snapshot } = require('./helpers/arrival-clock.cjs')
     await key('VNAV');
     assert.match(await screen(), /ACT ECON DES/);
 
+    // VNAV DES 5R opens the descent temperature forecast page. Entry commits
+    // on the LSK with no EXEC, clamps to -30..+30 C, rejects invalid text and
+    // clears with '-' or a blank scratchpad.
+    assert.equal(await page.getAttribute('#arrivalCDU [data-key="EXEC"]', 'data-lit'), 'false');
+    await lsk('5R');
+    assert.match(await screen(), /DES FORECAST/);
+    for (const ch of ['I', 'S', 'A', '+/-', '1', '0']) await key(ch);
+    await lsk('1L');
+    let fc = await rows();
+    assert.equal(fc['1'][0], 'ISA DEV ISA-10');
+    assert.equal(fc['2'][0], 'PATH FCTR 0.965');
+    let fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, -10);
+    assert.equal(await page.getAttribute('#arrivalCDU [data-key="EXEC"]', 'data-lit'), 'false');
+
+    // Input clamps to the documented range.
+    await key('CLR');
+    for (const ch of ['I', 'S', 'A', '+/-', '+/-', '9', '9']) await key(ch);
+    await lsk('1L');
+    fc = await rows();
+    assert.equal(fc['1'][0], 'ISA DEV ISA+30');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, 30);
+
+    // Invalid input uses the existing scratchpad error and keeps the value.
+    await key('CLR');
+    await type('ISAX');
+    await lsk('1L');
+    assert.match(await screen(), /ISA DEV -30\.\.\+30/);
+    fc = await rows();
+    assert.equal(fc['1'][0], 'ISA DEV ISA+30');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, 30);
+    await key('CLR');
+
+    // Positive ISA entry and clearing with either '-' or blank scratch.
+    for (const ch of ['I', 'S', 'A', '+/-', '+/-', '5']) await key(ch);
+    await lsk('1L');
+    fc = await rows();
+    assert.equal(fc['1'][0], 'ISA DEV ISA+5');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, 5);
+    await key('CLR');
+    await key('+/-');
+    await lsk('1L');
+    fc = await rows();
+    assert.equal(fc['1'][0], 'ISA DEV ---');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, null);
+    await key('+/-');
+    await key('5');
+    await lsk('1L');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, -5, 'bare signed value -5');
+    await key('CLR');
+    await lsk('1L');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, null, 'blank scratch clears forecast');
+
+    // Keep a forecast through the pending route replacement below.
+    for (const ch of ['I', 'S', 'A', '+/-', '1', '0']) await key(ch);
+    await lsk('1L');
+    fcState = await snapshot(page);
+    assert.equal(fcState.state.fmcForecast.isaDevC, -10);
+
     await key('DEP ARR');
     await lsk('2R');
     await lsk('2L');
@@ -89,6 +154,7 @@ const { installArrivalClock, snapshot } = require('./helpers/arrival-clock.cjs')
     await key('EXEC');
     assert.match(await screen(), /ACT RTE 1 LEGS/);
     st = await snapshot(page);
+    assert.equal(st.state.fmcForecast.isaDevC, -10, 'route replacement preserves per-flight forecast');
     let denut = st.scenario.routePoints.find(p => p.name === 'DENUT');
     assert.equal(denut.speedKt, 190);
     assert.equal(denut.speedRule, 'min');
@@ -130,8 +196,14 @@ const { installArrivalClock, snapshot } = require('./helpers/arrival-clock.cjs')
     assert.equal(rimbu.speedRule, 'max');
     assert.equal(rimbu.pilotAltFt, undefined);
 
+    // Reset starts a fresh flight and clears the per-flight forecast.
+    await page.evaluate(() => document.getElementById('resetBtn').click());
+    await page.waitForTimeout(80);
+    st = await snapshot(page);
+    assert.equal(st.state.fmcForecast.isaDevC, null, 'reset clears forecast');
+
     assert.deepEqual(errors, []);
-    console.log('CDU LEGS speed/altitude restrictions, MOD/EXEC and DELETE passed');
+    console.log('CDU LEGS restrictions, VNAV descent forecast and reset passed');
     await page.close();
   } finally {
     await browser.close();

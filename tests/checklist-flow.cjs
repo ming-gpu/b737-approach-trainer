@@ -1,4 +1,4 @@
-// Deterministic procedural checklist flow coverage for the EHEH arrival.
+// Deterministic procedural checklist/flow coverage for the EHEH arrival.
 // Freezes requestAnimationFrame and exposes a small test-only harness so
 // radio readiness, system travel and ground/missed states are deterministic.
 const assert = require('node:assert/strict');
@@ -20,24 +20,36 @@ const harness = `
         qnh: targetQnh(),
         state: JSON.parse(JSON.stringify(state)),
         guided: {
-          mode: guided.mode, phase: guided.phase, focusId: guided.focusId,
+          mode: guided.mode, phase: guided.phase, focusId: guided.focusId, focusKind: guided.focusKind,
           done: { ...guided.done }, verified: { ...guided.verified },
+          flow: JSON.parse(JSON.stringify(guided.flow)),
           finished: guided.finished, hintCount: guided.hintCount
         },
+        flight: { phase: flight.phase, event: flight.event, transitions: flight.transitions.slice() },
+        callouts: JSON.parse(JSON.stringify({ epoch: pmCallouts.epoch, events: pmCallouts.events, active: pmCallouts.active })),
         sim: { phase: sim.phase, onGround: sim.onGround, missed: sim.missed },
         focusText: document.getElementById('focusCard')?.innerText || '',
         rows: Array.from(document.querySelectorAll('#checklistList .check-row')).map((b) => ({
           id: b.dataset.item, disabled: b.disabled, done: b.classList.contains('done'),
+          note: b.classList.contains('note'),
+          label: b.querySelector('.check-label')?.textContent || '',
           state: b.querySelector('.check-state')?.textContent || '',
           expect: b.querySelector('.check-expect')?.textContent || '',
           text: b.innerText
         })),
+        flowRows: Array.from(document.querySelectorAll('#flowList .flow-row')).map((r) => ({
+          id: r.dataset.flow, done: r.classList.contains('done'), active: r.classList.contains('active'),
+          text: r.innerText
+        })),
+        flowCount: document.getElementById('flowCount')?.textContent.trim() || '',
+        checklistCount: document.getElementById('checklistCount')?.textContent.trim() || '',
         sideOpen: document.getElementById('sidePanel').classList.contains('open'),
         drawerExpanded: document.getElementById('drawerToggle').getAttribute('aria-expanded'),
         sideSub: document.getElementById('sideSub').textContent,
         progress: document.getElementById('progressCount').textContent.trim(),
         modalOpen: !document.getElementById('completeModal').hidden,
-        toasts: Array.from(document.querySelectorAll('#toastStack .toast')).map((x) => x.innerText)
+        toasts: Array.from(document.querySelectorAll('#toastStack .toast')).map((x) => x.innerText),
+        pmText: document.getElementById('pmCalloutText')?.textContent || ''
       };
     },
     activateApproach() {
@@ -46,6 +58,7 @@ const harness = `
       sim.radio.starActive = true;
       sim.radio.approachCleared = sim.radio.executed = true;
       replaceArrivalRoute(ArrivalRadio.points(sim.radio));
+      handleChange();
       return true;
     },
     advanceSystems(ms) {
@@ -73,6 +86,11 @@ const harness = `
         sim.decision = null;
       }
       renderAll();
+    },
+    classicLandingRows() {
+      guided.phase = 'landing';
+      renderAll();
+      return Array.from(document.querySelectorAll('#checklistList .check-row')).map((r) => r.dataset.item);
     }
   };
 `;
@@ -90,12 +108,13 @@ async function newPage(browser) {
   }));
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   return { context, page, errors };
 }
 
 (async () => {
   const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH,
+    executablePath: process.env.CHROMIUM_PATH || '/snap/bin/chromium',
     args: ['--no-sandbox']
   });
   const errors = [];
@@ -133,50 +152,58 @@ async function newPage(browser) {
     assert.equal(s.plan.weightKg, 60000);
     assert.equal(s.plan.flaps, 40);
     assert.equal(s.plan.autobrake, '2');
+    assert.equal(s.flight.phase, 'ARRIVAL');
 
-    // Simulate the ATC clearance state that reveals the sidebar checklist.
+    // Clearing/executing the approach exposes the procedural FCOM checklist.
     assert.equal(await page.evaluate(() => window.__flow.activateApproach()), true);
     s = await snap();
     assert.equal(s.guided.phase, 'approach');
-    assert.equal(s.progress, '0 / 5');
-    assert.deepEqual(s.rows.map((r) => r.id), ['baro', 'nav', 'autobrake', 'lights', 'transponder']);
-    assert.equal(s.rows.some((r) => ['start', 'speedbrake', 'gear', 'flaps'].includes(r.id)), false);
-    assert.match(s.focusText, /Confirm QNH/);
-    assert.doesNotMatch(s.focusText, /click/i);
-    assert.doesNotMatch(s.sideSub, /click/i);
+    assert.equal(s.flight.phase, 'APPROACH');
+    assert.equal(s.progress, '0 / 2');
+    assert.equal(s.rows.length, 3);
+    assert.deepEqual(s.rows.map((r) => r.id), ['altimeters', 'rwy_autobrake', 'runway_inhibit']);
+    assert.deepEqual(s.rows.map((r) => r.label), ['ALTIMETERS SET and X-CKD', 'RWY / AUTOBRAKE', 'RUNWAY INHIBIT']);
+    assert.equal(s.rows[2].note, true);
+    assert.equal(s.rows.some((r) => r.note && r.done), false);
+    assert.deepEqual(s.flowRows.map((r) => r.id), ['baro', 'nav', 'autobrake', 'lights', 'transponder']);
+    assert.equal(s.flowRows.find((r) => r.id === 'transponder').done, true);
+    assert.equal(s.guided.focusKind, 'flow');
+    assert.match(s.focusText, /FLOW 1 \/ 5/);
+    assert.doesNotMatch(s.focusText, /Confirm QNH/);
 
-    // Explicit confirmation is required, and sequence is enforced with feedback.
-    await click('#focusCard [data-action="confirm"]');
+    // Checklist verification requires actual state; a note row never blocks.
+    await click('#checklistList [data-item="altimeters"]');
     s = await snap();
-    assert.equal(s.guided.done.baro, undefined);
-    assert.match(s.toasts.join(' '), /not ready.*QNH/i);
-    await click('#checklistList [data-item="lights"]');
+    assert.equal(s.guided.done.altimeters, undefined);
+    assert.match(s.toasts.join(' '), /Altimeters.*not ready/i);
+    await click('#checklistList [data-item="runway_inhibit"]');
     s = await snap();
-    assert.equal(s.guided.done.lights, undefined);
-    assert.equal(s.guided.focusId, 'baro');
-    assert.match(s.toasts.join(' '), /Next check: Altimeters/i);
+    assert.equal(s.guided.done.runway_inhibit, undefined);
+    assert.equal(s.guided.focusKind, 'flow');
 
-    // No checklist actions on missed approach or on the ground.
+    // Missed approach and pre-landing ground state remain blocked.
     await page.evaluate(() => window.__flow.setMissed(true));
     s = await snap();
     assert.equal(s.rows.length, 0);
-    assert.match(s.focusText, /climb/i);
+    assert.equal(s.flight.phase, 'MISSED');
+    assert.match(s.focusText, /climb|missed/i);
     assert.equal(await page.locator('#focusCard [data-action="confirm"]:not([disabled])').count(), 0);
-    assert.equal(s.guided.done.baro, undefined);
+    assert.equal(s.guided.done.altimeters, undefined);
     await page.evaluate(() => window.__flow.setMissed(false));
     await page.evaluate(() => window.__flow.setGround(true));
     s = await snap();
     assert.equal(s.rows.every((r) => r.disabled), true);
     assert.match(s.focusText, /Checklist unavailable on the ground/i);
     assert.equal(await page.locator('#focusCard [data-action="confirm"]:not([disabled])').count(), 0);
-    await page.locator('#checklistList [data-item="baro"]').evaluate((el) => el.click());
+    await page.locator('#checklistList [data-item="altimeters"]').evaluate((el) => el.click());
     s = await snap();
-    assert.equal(s.guided.done.baro, undefined);
+    assert.equal(s.guided.done.altimeters, undefined);
     await page.evaluate(() => window.__flow.setGround(false));
     s = await snap();
     assert.equal(s.rows.some((r) => r.disabled), false);
+    assert.equal(s.flight.phase, 'APPROACH');
 
-    // BARO: set QNH, then confirm explicitly with the focus button.
+    // Flow actions are tracked separately from checklist verification.
     const qnh = s.qnh;
     const qnhStart = s.state.baro.prevCapt;
     await page.locator('#baroCaptKnob').focus();
@@ -188,39 +215,41 @@ async function newPage(browser) {
     s = await snap();
     assert.equal(s.state.baro.capt, qnh);
     assert.equal(s.state.baro.captStd, false);
-    assert.equal(s.guided.done.baro, undefined);
-    await click('#focusCard [data-action="confirm"]');
-    s = await snap();
-    assert.equal(s.guided.done.baro, true);
-    assert.equal(s.guided.focusId, 'nav');
-    assert.equal(s.progress, '1 / 5');
-    assert.equal(s.rows.find((r) => r.id === 'baro').state, 'CONFIRMED');
+    assert.equal(s.guided.flow.approach.baro, true);
+    assert.equal(s.guided.done.altimeters, undefined, 'flow completion must not mark checklist verified');
 
-    // NAV ILS tuning, then confirm by clicking the checklist row.
     await click('#navXfer');
     await page.locator('#navCrsKnob').focus();
     for (let i = 0; i < 132; i++) await page.keyboard.press('ArrowRight');
     s = await snap();
     assert.equal(s.state.nav.active, '109.75');
     assert.equal(s.state.nav.crs, 212);
-    await click('#checklistList [data-item="nav"]');
-    s = await snap();
-    assert.equal(s.guided.done.nav, true);
-    assert.equal(s.guided.focusId, 'autobrake');
-    assert.equal(s.progress, '2 / 5');
+    assert.equal(s.guided.flow.approach.nav, true);
 
-    // Autobrake 2 from the dynamic plan, confirmed with the button.
     await click('[data-ab="2"]');
+    await click('.light-switch[data-light="left"]');
+    await click('.light-switch[data-light="right"]');
     s = await snap();
     assert.equal(s.state.autobrake, '2');
-    assert.match(s.focusText, /autobrake 2/i);
+    assert.equal(s.guided.flow.approach.autobrake, true);
+    assert.equal(s.guided.flow.approach.lights, true);
+    assert.equal(s.guided.flow.approach.transponder, true);
+    assert.equal(s.flowCount, '5 / 5');
+    assert.equal(s.checklistCount, '0 / 2');
+    assert.equal(s.guided.focusKind, 'check');
+    assert.equal(s.guided.focusId, 'altimeters');
+    assert.match(s.focusText, /CHECK 1 \/ 2/);
+    assert.match(s.focusText, /Confirm QNH/);
+
+    // Confirm altimeters against real QNH state.
     await click('#focusCard [data-action="confirm"]');
     s = await snap();
-    assert.equal(s.guided.done.autobrake, true);
-    assert.equal(s.guided.focusId, 'lights');
-    assert.equal(s.progress, '3 / 5');
+    assert.equal(s.guided.done.altimeters, true);
+    assert.equal(s.guided.focusId, 'rwy_autobrake');
+    assert.equal(s.progress, '1 / 2');
+    assert.equal(s.rows.find((r) => r.id === 'altimeters').state, 'VERIFIED');
 
-    // Dynamic plan change invalidates the confirmed autobrake and gives feedback.
+    // Dynamic plan change invalidates readiness for RWY / AUTOBRAKE until state matches.
     await click('#atcBtn');
     await openCharts();
     await click('#arrivalBrake [data-brake="3"]');
@@ -228,143 +257,91 @@ async function newPage(browser) {
     s = await snap();
     assert.equal(s.plan.autobrake, '3');
     assert.equal(s.state.autobrake, '2');
-    assert.equal(s.guided.done.autobrake, false);
+    assert.equal(s.guided.flow.approach.autobrake, false);
+    assert.equal(s.guided.focusKind, 'flow');
     assert.equal(s.guided.focusId, 'autobrake');
-    assert.equal(s.progress, '2 / 5');
-    assert.match(s.toasts.join(' '), /Autobrake.*check reset/i);
     await click('[data-ab="3"]');
+    s = await snap();
+    assert.equal(s.guided.flow.approach.autobrake, true);
+    assert.equal(s.guided.focusKind, 'check');
+    assert.equal(s.guided.focusId, 'rwy_autobrake');
     await click('#focusCard [data-action="confirm"]');
     s = await snap();
-    assert.equal(s.guided.done.autobrake, true);
-    assert.equal(s.guided.focusId, 'lights');
-    assert.equal(s.progress, '3 / 5');
+    assert.equal(s.guided.done.rwy_autobrake, true);
+    assert.equal(s.guided.phase, 'landing');
+    assert.equal(s.flight.phase, 'LANDING');
+    assert.equal(s.sideOpen, false);
 
-    // Lights are confirmed by row; changing a light invalidates and refocuses.
-    await click('.light-switch[data-light="left"]');
-    await click('.light-switch[data-light="right"]');
-    s = await snap();
-    assert.equal(s.guided.done.lights, undefined);
-    await click('#checklistList [data-item="lights"]');
-    s = await snap();
-    assert.equal(s.guided.done.lights, true);
-    assert.equal(s.guided.focusId, 'transponder');
-    assert.equal(s.progress, '4 / 5');
-    await click('.light-switch[data-light="left"]');
-    s = await snap();
-    assert.equal(s.guided.done.lights, false);
-    assert.equal(s.guided.focusId, 'lights');
-    assert.equal(s.progress, '3 / 5');
-    assert.match(s.toasts.join(' '), /Landing lights.*check reset/i);
-    await click('.light-switch[data-light="left"]');
-    await click('#focusCard [data-action="confirm"]');
-    s = await snap();
-    assert.equal(s.guided.done.lights, true);
-    assert.equal(s.guided.focusId, 'transponder');
-    assert.equal(s.progress, '4 / 5');
-
-    // Open the real drawer layout before the final approach confirmation.
+    // Drawer stays open across approach -> landing.
     await page.setViewportSize({ width: 1024, height: 768 });
     await click('#drawerToggle');
     s = await snap();
     assert.equal(s.sideOpen, true);
     assert.equal(s.drawerExpanded, 'true');
-    await click('#focusCard [data-action="confirm"]');
-    s = await snap();
-    assert.equal(s.guided.phase, 'landing');
-    assert.equal(s.sideOpen, true, 'drawer closed on approach -> landing transition');
-    assert.equal(s.drawerExpanded, 'true');
-    assert.equal(s.progress, '0 / 4');
-    assert.deepEqual(s.rows.map((r) => r.id), ['start', 'speedbrake', 'gear', 'flaps']);
-    assert.match(s.focusText, /Engine start switches/);
-    assert.doesNotMatch(s.focusText, /click/i);
-    assert.match(s.sideSub, /row or confirmation button/i);
+
+    // Landing checklist has the five FCOM rows; flow is separate.
+    assert.equal(s.progress, '0 / 5');
+    assert.equal(s.rows.length, 5);
+    assert.deepEqual(s.rows.map((r) => r.id), ['start', 'altimeters', 'speedbrake', 'gear', 'flaps']);
+    assert.deepEqual(s.rows.map((r) => r.label), [
+      'ENG START SWS CONT', 'ALTIMETERS SET AND X-CHECKED', 'SPEEDBRAKE ARMED',
+      'LANDING GEAR DOWN', 'FLAP GREEN LT'
+    ]);
+    assert.deepEqual(s.flowRows.map((r) => r.id), ['start', 'speedbrake', 'gear', 'flaps']);
+    assert.equal(s.flowCount, '0 / 4');
+    assert.equal(s.guided.focusKind, 'flow');
+    assert.match(s.focusText, /FLOW 1 \/ 4/);
     await page.setViewportSize({ width: 1280, height: 900 });
 
-    // An approach check invalidated during landing returns to the approach phase.
-    await click('.light-switch[data-light="left"]');
-    s = await snap();
-    assert.equal(s.guided.phase, 'approach');
-    assert.equal(s.guided.focusId, 'lights');
-    assert.equal(s.guided.done.lights, false);
-    assert.equal(s.progress, '4 / 5');
-    assert.match(s.toasts.join(' '), /Landing lights.*approach check reset/i);
-    assert.equal(s.sideOpen, true);
-    await click('.light-switch[data-light="left"]');
-    await click('#checklistList [data-item="lights"]');
-    s = await snap();
-    assert.equal(s.guided.phase, 'landing');
-    assert.equal(s.progress, '0 / 4');
-    assert.equal(s.sideOpen, true);
-
-    // Landing: explicit confirmation, sequence and not-ready feedback.
-    await click('#focusCard [data-action="confirm"]');
-    s = await snap();
-    assert.equal(s.guided.verified.start, undefined);
-    assert.match(s.toasts.join(' '), /Engine start switches.*not ready/i);
-    await click('#checklistList [data-item="gear"]');
-    s = await snap();
-    assert.equal(s.guided.verified.gear, undefined);
-    assert.equal(s.guided.focusId, 'start');
-    assert.match(s.toasts.join(' '), /Next check: Engine start switches/i);
-
-    // No landing checklist actions on the ground.
-    await page.evaluate(() => window.__flow.setGround(true));
-    s = await snap();
-    assert.equal(s.rows.length, 4);
-    assert.equal(s.rows.every((r) => r.disabled), true);
-    assert.match(s.focusText, /Checklist unavailable on the ground/i);
-    assert.equal(await page.locator('#focusCard [data-action="confirm"]:not([disabled])').count(), 0);
-    await page.locator('#checklistList [data-item="start"]').evaluate((el) => el.click());
-    s = await snap();
-    assert.equal(s.guided.verified.start, undefined);
-    await page.evaluate(() => window.__flow.setGround(false));
-    s = await snap();
-    assert.equal(s.rows.some((r) => r.disabled), false);
-
-    // Start switches -> speed brake -> gear -> flaps 40 from the plan.
+    // Landing flow actions: start switches, speedbrake, gear, flaps.
     await click('.start-switch[data-start="eng1"]');
     await click('.start-switch[data-start="eng2"]');
-    s = await snap();
-    assert.equal(s.state.start.eng1, 'CONT');
-    assert.equal(s.state.start.eng2, 'CONT');
-    assert.equal(s.guided.verified.start, undefined);
-    await click('#focusCard [data-action="confirm"]');
-    s = await snap();
-    assert.equal(s.guided.verified.start, true);
-    assert.equal(s.guided.focusId, 'speedbrake');
-    assert.equal(s.progress, '1 / 4');
-
     await click('#sbHandle');
-    s = await snap();
-    assert.equal(s.state.speedbrake, 'ARMED');
-    await click('#checklistList [data-item="speedbrake"]');
-    s = await snap();
-    assert.equal(s.guided.verified.speedbrake, true);
-    assert.equal(s.guided.focusId, 'gear');
-    assert.equal(s.progress, '2 / 4');
-
     await click('#gearHandle');
-    await page.evaluate(() => window.__flow.advanceSystems(2300));
-    s = await snap();
-    assert.equal(s.state.gear.handle, 'down');
-    assert.equal(s.state.gear.position, 'down');
-    await click('#focusCard [data-action="confirm"]');
-    s = await snap();
-    assert.equal(s.guided.verified.gear, true);
-    assert.equal(s.guided.focusId, 'flaps');
-    assert.equal(s.progress, '3 / 4');
-
     await click('.flap-detent[data-flap="40"]');
     await page.evaluate(() => window.__flow.advanceSystems(30000));
     s = await snap();
+    assert.equal(s.state.start.eng1, 'CONT');
+    assert.equal(s.state.start.eng2, 'CONT');
+    assert.equal(s.state.speedbrake, 'ARMED');
+    assert.equal(s.state.gear.position, 'down');
     assert.equal(s.state.flaps, 40);
-    assert.match(s.focusText, /Flaps 40/i);
-    assert.match(s.focusText, /Confirm 40/);
-    await click('#focusCard [data-action="hint"]');
-    s = await snap();
-    assert.match(s.focusText, /APPROACH REF: 40/);
-    assert.doesNotMatch(s.focusText, /click/i);
+    assert.equal(s.guided.flow.landing.start, true);
+    assert.equal(s.guided.flow.landing.speedbrake, true);
+    assert.equal(s.guided.flow.landing.gear, true);
+    assert.equal(s.guided.flow.landing.flaps, true);
+    assert.equal(s.guided.verified.start, undefined, 'flow completion must not verify checklist');
+    assert.equal(s.flowCount, '4 / 4');
+    assert.equal(s.guided.focusKind, 'check');
+    assert.equal(s.guided.focusId, 'start');
+
+    // Verify start row; changing state invalidates both flow and verification.
     await click('#focusCard [data-action="confirm"]');
+    s = await snap();
+    assert.equal(s.guided.verified.start, true);
+    assert.equal(s.progress, '1 / 5');
+    await click('.start-switch[data-start="eng1"]');
+    s = await snap();
+    assert.equal(s.state.start.eng1, 'FLT');
+    assert.equal(s.guided.verified.start, false);
+    assert.equal(s.guided.flow.landing.start, false);
+    assert.match(s.toasts.join(' '), /Engine start switches.*verification reset/i);
+    assert.equal(s.guided.focusKind, 'flow');
+    assert.equal(s.guided.focusId, 'start');
+    await click('.start-switch[data-start="eng1"]');
+    s = await snap();
+    assert.equal(s.state.start.eng1, 'CONT');
+    assert.equal(s.guided.flow.landing.start, true);
+
+    // Complete the five landing checklist rows in order.
+    for (const id of ['start', 'altimeters', 'speedbrake', 'gear', 'flaps']) {
+      await click('#focusCard [data-action="confirm"]');
+      s = await snap();
+      assert.equal(s.guided.verified[id], true, `landing ${id}`);
+      assert.equal(s.rows.find((r) => r.id === id).state, 'VERIFIED');
+    }
+    assert.equal(s.progress, '5 / 5');
+    await page.evaluate(() => { document.getElementById('toastStack').innerHTML = ''; });
     await page.waitForFunction(() => window.__flow.snapshot().guided.finished, null, { polling: 50, timeout: 3000 });
     s = await snap();
     assert.equal(s.guided.finished, true);
@@ -372,9 +349,11 @@ async function newPage(browser) {
     assert.match(s.focusText, /Checklist complete/i);
     assert.doesNotMatch(s.focusText, /Practice again|Free play|landed/i);
     assert.equal(await page.locator('#focusCard [data-action="reset"], #focusCard [data-action="free"]').count(), 0);
+    assert.equal(s.toasts.length, 0, 'checklist completion raised a toast');
     assert.equal(s.sideOpen, true, 'drawer closed on procedural checklist completion');
+    assert.ok(s.callouts.events.some((e) => e.name === 'landing-complete'), 'PM landing complete callout missing');
 
-    // Changing the planned flaps after completion invalidates the verified check.
+    // Changing planned flaps after completion invalidates flow and verification.
     await click('#atcBtn');
     await click('#arrivalCDU [data-key="INIT REF"]');
     await click('#arrivalCDU [data-lsk="5L"]');
@@ -387,10 +366,9 @@ async function newPage(browser) {
     assert.equal(s.guided.phase, 'landing');
     assert.equal(s.guided.finished, false);
     assert.equal(s.guided.verified.flaps, false);
-    assert.equal(s.guided.focusId, 'flaps');
-    assert.equal(s.progress, '3 / 4');
-    assert.match(s.focusText, /Flaps 30/i);
-    assert.match(s.toasts.join(' '), /Flaps.*verification reset/i);
+    assert.equal(s.guided.flow.landing.flaps, false);
+    assert.equal(s.guided.focusKind, 'flow');
+    assert.match(s.toasts.join(' '), /Flap green light.*verification reset/i);
     assert.equal(s.sideOpen, true);
 
     await click('.flap-detent[data-flap="30"]');
@@ -400,12 +378,11 @@ async function newPage(browser) {
     s = await snap();
     assert.equal(s.guided.finished, true);
     assert.equal(s.state.flaps, 30);
-    assert.equal(s.progress, '4 / 4');
+    assert.equal(s.progress, '5 / 5');
     assert.match(s.focusText, /Checklist complete/i);
-    assert.doesNotMatch(s.focusText, /Practice again|Free play|landed/i);
     assert.equal(s.modalOpen, false);
 
-    // Classic guided flow still uses all nine approach rows and no explicit confirm button.
+    // Classic guided flow still uses all nine approach rows and four landing rows.
     const classic = await newPage(browser);
     await classic.page.goto(base + '?legacy=1');
     const classicSnap = await classic.page.evaluate(() => window.__flow.snapshot());
@@ -413,12 +390,16 @@ async function newPage(browser) {
     assert.equal(classicSnap.rows.length, 9);
     assert.deepEqual(classicSnap.rows.map((r) => r.id), ['baro', 'nav', 'autobrake', 'gear', 'flaps', 'speedbrake', 'start', 'lights', 'transponder']);
     assert.equal(await classic.page.locator('#focusCard [data-action="confirm"]').count(), 0);
+    assert.equal(await classic.page.locator('#flowBlock').isHidden(), true);
+    // Classic landing keeps the original four rows.
+    const classicLanding = await classic.page.evaluate(() => window.__flow.classicLandingRows());
+    assert.deepEqual(classicLanding, ['start', 'speedbrake', 'gear', 'flaps']);
 
     errors.push(...pageErrors, ...classic.errors);
     assert.deepEqual(errors, []);
     await classic.context.close();
     await context.close();
-    console.log('Procedural checklist 5+4 flow, dynamic plan invalidation, drawer continuity, ground/missed guards and classic 9+4 preservation passed');
+    console.log('Procedural FCOM 3+5 flow/checklists, real-state verification, invalidation, drawer continuity, guards and classic 9+4 preservation passed');
   } catch (err) {
     console.error(err);
     process.exitCode = 1;

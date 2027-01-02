@@ -40,6 +40,8 @@ T(h)   = 288.15 − 0.0019812 h        (h in feet)
 
 The model uses the equivalent/indicated speed (`KIAS × 0.514444 m/s`) in the calibrated drag polar so it reproduces the FCOM tables directly in KIAS.
 
+The actual atmosphere ratio used for aircraft altitude and altimetry is `(273.15 + surface OAT)/288.15`. The CDU **DES FORECAST** ISA deviation stores a per-flight forecast and applies `(288.15 + ISA deviation)/288.15` only to pre-final VNAV route path altitude and slope, which changes the target vertical speed and PFD VDEV. Final RNP Baro-VNAV and ILS geometric paths remain independent of the forecast, and aircraft altitude/altimetry continue to use actual weather. With no forecast entry, path behavior is identical to the baseline. Independent NAV2 receiver tuning has no flight-model or guidance effect.
+
 ## Drag polar
 
 ```text

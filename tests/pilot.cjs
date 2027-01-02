@@ -140,13 +140,14 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     s = await wait(x => x.state.gear.position === 'down' && !x.state.gear.transit && Math.abs(x.state.flapPos - 23) < 1e-4, 'gear/flaps', 700, 10);
     assert.equal(s.state.mcp.modes.gsCaptured, false);
     let list = await rows();
-    assert.deepEqual(list.map(r => r[0]), ['baro', 'nav', 'autobrake', 'lights', 'transponder']);
-    for (const id of list.map(r => r[0])) {
+    assert.deepEqual(list.map(r => r[0]), ['altimeters', 'rwy_autobrake', 'runway_inhibit']);
+    assert.deepEqual(list.map(r => r[1]), [false, false, false]);
+    for (const id of ['altimeters', 'rwy_autobrake']) {
       await page.locator(`#checklistList .check-row[data-item="${id}"]`).click();
       assert.equal((await snap()).guided.done[id], true, `approach ${id}`);
     }
     list = await rows();
-    assert.deepEqual(list.map(r => r[0]), ['start', 'speedbrake', 'gear', 'flaps']);
+    assert.deepEqual(list.map(r => r[0]), ['start', 'altimeters', 'speedbrake', 'gear', 'flaps']);
     assert.equal((await snap()).guided.phase, 'landing');
     for (const id of list.map(r => r[0])) {
       await page.locator(`#checklistList .check-row[data-item="${id}"]`).click();
@@ -202,7 +203,7 @@ const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     await page.click('#atcBtn');
     assert.equal(await txt('#arrivalPosition'), `Parked · ${stand} · GS 0 kt`);
     assert.deepEqual(errors, [], `page errors: ${errors.join(' | ')}`);
-    console.log(`PASS: manual procedural DENU2E ILSX 21; strict 5+4; 9 calls/chimes; dual ILS; taxi hold; parked ${stand}`);
+    console.log(`PASS: manual procedural DENU2E ILSX 21; FCOM flow + 3/5 checklists; 9 calls/chimes; dual ILS; taxi hold; parked ${stand}`);
   } finally {
     await browser.close();
   }

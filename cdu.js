@@ -2,7 +2,7 @@
  *
  * Public API:
  *   window.ArrivalCDU.mount(el, {
- *     assignment, star, getFlight, onExecute, onReference
+ *     assignment, star, getFlight, onExecute, onReference, onForecast
  *   }) -> { destroy(), refresh() }
  *
  * TEST SELECTORS
@@ -29,6 +29,8 @@
   const LEGS_PAGE_SIZE = 6;
   const LEGS_MOD_PAGE_SIZE = 5;
   const MAX_SCRATCH = 24;
+  const ISA_MIN_C = -30;
+  const ISA_MAX_C = 30;
 
   const STARS = [
     {
@@ -435,11 +437,44 @@
   function readFlight(state) {
     if (typeof state.getFlight !== 'function') return {};
     try {
-      const f = state.getFlight();
-      return f && typeof f === 'object' ? f : {};
+      const raw = state.getFlight();
+      const f = raw && typeof raw === 'object' ? Object.assign({}, raw) : {};
+      const forecast = f.fmcForecast && typeof f.fmcForecast === 'object' ? f.fmcForecast : null;
+      const rawIsa = forecast && Object.prototype.hasOwnProperty.call(forecast, 'isaDevC')
+        ? forecast.isaDevC
+        : (Object.prototype.hasOwnProperty.call(f, 'isaDevC') ? f.isaDevC : null);
+      const isa = rawIsa == null || rawIsa === '' || !Number.isFinite(Number(rawIsa))
+        ? null
+        : Math.max(ISA_MIN_C, Math.min(ISA_MAX_C, Math.round(Number(rawIsa))));
+      f.fmcForecast = { isaDevC: isa };
+      return f;
     } catch (err) {
       return {};
     }
+  }
+
+  function forecastIsaDev(state) {
+    const f = state.flight || {};
+    const forecast = f.fmcForecast;
+    if (!forecast || typeof forecast !== 'object') return null;
+    const n = Number(forecast.isaDevC);
+    return forecast.isaDevC == null || !Number.isFinite(n) ? null : Math.round(n);
+  }
+
+  function formatIsaDev(value) {
+    if (value == null || !Number.isFinite(Number(value))) return '---';
+    const n = Math.round(Number(value));
+    return 'ISA' + (n >= 0 ? '+' : '') + n;
+  }
+
+  function parseIsaDevInput(raw) {
+    const text = up(raw).replace(/\s+/g, '');
+    if (!text || text === '-' || text === '---' || text === 'DEL' || text === 'DELETE') return { clear: true };
+    const match = text.match(/^(?:ISA)?([+-]?\d{1,3})$/);
+    if (!match) return { error: 'ISA DEV -30..+30' };
+    const n = Number(match[1]);
+    if (!Number.isFinite(n)) return { error: 'ISA DEV -30..+30' };
+    return { value: Math.max(ISA_MIN_C, Math.min(ISA_MAX_C, Math.round(n))) };
   }
 
   function routeSig(points) {
@@ -872,6 +907,7 @@
       getFlight: typeof opts.getFlight === 'function' ? opts.getFlight : null,
       onExecute: typeof opts.onExecute === 'function' ? opts.onExecute : null,
       onReference: typeof opts.onReference === 'function' ? opts.onReference : null,
+      onForecast: typeof opts.onForecast === 'function' ? opts.onForecast : null,
       root: null,
       timer: null,
       destroyed: false,
@@ -949,6 +985,7 @@
       alt: f.alt,
       ias: f.ias,
       anp: f.anp,
+      isaDevC: f.fmcForecast ? f.fmcForecast.isaDevC : null,
       weightKg: f.weightKg,
       flaps: f.flaps,
       vref: f.vref,
@@ -1010,6 +1047,11 @@
   }
 
   function nextPage(state) {
+    if (state.page === 'descent-forecast') {
+      state.page = 'vnav';
+      state.vnavPage = 2;
+      return;
+    }
     if (state.page === 'arrivals') {
       const variants = variantList(state);
       const both = !!(state.selVariant && (state.selStar || !state.expectedStar));
@@ -1040,6 +1082,11 @@
   }
 
   function prevPage(state) {
+    if (state.page === 'descent-forecast') {
+      state.page = 'vnav';
+      state.vnavPage = 2;
+      return;
+    }
     if (state.page === 'arrivals') {
       if (state.arrPage > 0) state.arrPage -= 1;
       return;
@@ -1184,6 +1231,41 @@
     notifyReference(state);
   }
 
+  function notifyForecast(state, isaDevC) {
+    if (typeof state.onForecast !== 'function') return;
+    try {
+      state.onForecast(isaDevC);
+    } catch (err) {
+      if (global.console && typeof global.console.error === 'function') {
+        global.console.error('ArrivalCDU onForecast error:', err);
+      }
+    }
+  }
+
+  function commitForecast(state) {
+    if (state.scratchError) return;
+    const parsed = parseIsaDevInput(state.scratch);
+    if (parsed.error) {
+      setScratchError(state, parsed.error);
+      return;
+    }
+    const isaDevC = parsed.clear ? null : parsed.value;
+    if (!state.flight || typeof state.flight !== 'object') state.flight = {};
+    state.flight.fmcForecast = { isaDevC: isaDevC };
+    notifyForecast(state, isaDevC);
+    clearScratch(state);
+    syncFlight(state);
+  }
+
+  function clearForecast(state) {
+    if (state.scratchError) clearScratch(state);
+    if (!state.flight || typeof state.flight !== 'object') state.flight = {};
+    state.flight.fmcForecast = { isaDevC: null };
+    notifyForecast(state, null);
+    clearScratch(state);
+    syncFlight(state);
+  }
+
   function commitFix(state) {
     if (state.scratchError) return;
     const value = up(state.scratch);
@@ -1245,11 +1327,13 @@
     if (k === '+/-') {
       if (state.scratchError) { clearScratch(state); }
       else if (state.scratch.charAt(0) === '-') state.scratch = state.scratch.slice(1);
+      else if (state.scratch.endsWith('-')) state.scratch = state.scratch.slice(0, -1) + '+';
+      else if (state.scratch.endsWith('+')) state.scratch = state.scratch.slice(0, -1);
       else appendScratch(state, '-');
       render(state);
       return;
     }
-    if (k.length === 1 && /[A-Z0-9./-]/.test(k)) {
+    if (k.length === 1 && /[A-Z0-9./+-]/.test(k)) {
       appendScratch(state, k);
       render(state);
     }
@@ -1508,12 +1592,44 @@
         put(4, 'right', '4R', 'DES NOW', '---');
       }
       put(5, 'left', '5L', 'ECON', 'ACT');
-      put(5, 'right', '5R', 'MAX RATE', '---', { tone: 'dim' });
+      if (page === 2) {
+        const isa = forecastIsaDev(state);
+        put(5, 'right', '5R', 'ISA FCST', isa == null ? 'DES>' : formatIsaDev(isa), {
+          tone: 'prompt',
+          action: function () { openPage(state, 'descent-forecast'); }
+        });
+      } else {
+        put(5, 'right', '5R', 'MAX RATE', '---', { tone: 'dim' });
+      }
       put(6, 'left', '6L', 'LEGS', 'ROUTE>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
       put(6, 'right', '6R', 'PAGE', (page === 0 ? 'CRZ>' : (page === 1 ? 'DES>' : 'CLB>')), {
         tone: 'prompt',
         action: function () { state.vnavPage = (page + 1) % 3; }
       });
+    } else if (state.page === 'descent-forecast') {
+      title = 'DES FORECAST';
+      const isa = forecastIsaDev(state);
+      const factor = isa == null ? null : (288.15 + isa) / 288.15;
+      put(1, 'left', '1L', 'ISA DEV', formatIsaDev(isa), {
+        action: function () { commitForecast(state); }
+      });
+      put(1, 'right', '1R', 'RANGE', '-30..+30', { tone: 'dim' });
+      put(2, 'left', '2L', 'PATH FCTR', factor == null ? '---' : factor.toFixed(3));
+      put(2, 'right', '2R', 'TEMP', isa == null ? '---' : ((isa >= 0 ? '+' : '') + isa + '°C'));
+      put(3, 'left', '3L', 'APPLIES', 'PRE-FINAL', { tone: 'dim' });
+      put(3, 'right', '3R', 'FINAL PATH', 'FIXED', { tone: 'dim' });
+      put(4, 'left', '4L', 'CLEAR', '---', {
+        tone: 'prompt',
+        action: function () { clearForecast(state); }
+      });
+      put(4, 'right', '4R', 'STATUS', isa == null ? 'NONE' : 'SET');
+      put(5, 'left', '5L', 'COMMIT', '1L', { tone: 'prompt', action: function () { commitForecast(state); } });
+      put(5, 'right', '5R', 'DES NOW', '---', { tone: 'dim' });
+      put(6, 'left', '6L', 'RETURN', '<DES', {
+        tone: 'prompt',
+        action: function () { state.vnavPage = 2; openPage(state, 'vnav'); }
+      });
+      put(6, 'right', '6R', 'LEGS', 'ROUTE>', { tone: 'prompt', action: function () { openPage(state, 'legs'); } });
     } else if (state.page === 'rte') {
       const route = pending ? pendingRoute(state) : activeRoute(state);
       title = pending ? 'MOD RTE 1' : 'ACT RTE 1';

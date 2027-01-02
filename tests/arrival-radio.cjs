@@ -21,6 +21,9 @@ function replay(skipApproach, landFull, options) {
       focusTitle: (document.querySelector('#focusCard .focus-title')?.textContent || '').trim(),
       checklistHidden: document.getElementById('checklistList').hidden,
       checklistText: text('checklistList'),
+      checklistRows: Array.from(document.querySelectorAll('#checklistList .check-row')).map(r => ({
+        id: r.dataset.item, disabled: r.disabled, done: r.classList.contains('done')
+      })),
       caption: text('captionText'),
       fpTitle: text('fpPhase'), fpMode: text('fpMode'), fpRemaining: text('fpRemaining'), fpStats: text('fpStats'),
       fpHidden: document.getElementById('flightPanel').hidden,
@@ -39,6 +42,7 @@ function replay(skipApproach, landFull, options) {
     r.executed = approach;
     replaceArrivalRoute(ArrivalRadio.points(r));
   }
+  const flightPhases = new Set();
   function advance() {
     sim.t += 0.1;
     tickGear(100);
@@ -46,6 +50,7 @@ function replay(skipApproach, landFull, options) {
     tickFlight(100);
     checkDecisionPoint();
     ArrivalRadio.step(ACTIVE, sim);
+    flightPhases.add(flight.phase);
   }
   const r = sim.radio;
   const fixes = new Set();
@@ -172,7 +177,7 @@ function replay(skipApproach, landFull, options) {
   }
   const finalUi = captureUi();
   return {
-    log, fixes: [...fixes], cleared: r.cleared, stage: r.stage,
+    log, fixes: [...fixes], flightPhases: [...flightPhases], cleared: r.cleared, stage: r.stage,
     parked, phase: sim.phase, stand: sim.taxi ? sim.taxi.stand : null,
     parkedFlag: sim.touchdown ? !!sim.touchdown.parked : false,
     route: ROUTE_POINTS.map(q => q.name),
@@ -245,25 +250,34 @@ async function startManual(page, star, runway, variant) {
         assert.equal(result.parkedFlag, true);
         assert.equal(result.stand, taxi.stand);
         assert.equal(result.phase, 'stopped');
-        assert.equal(result.touchdownUi.checklistHidden, true);
+        for (const ph of ['APPROACH', 'ROLLOUT', 'TAXI', 'PARKED']) {
+          assert.ok(result.flightPhases.includes(ph), 'shared flight phase missing ' + ph + ': ' + JSON.stringify(result.flightPhases));
+        }
+        assert.equal(result.touchdownUi.checklistHidden, false, 'after-landing checklist should stay visible during rollout');
+        assert.match(result.touchdownUi.checklistText, /AUTOBRAKE OFF/);
+        assert.match(result.touchdownUi.checklistText, /SPEEDBRAKE DOWN/);
+        assert.deepEqual(result.touchdownUi.checklistRows.map(x => x.id), ['autobrake_off', 'speedbrake_down', 'flaps_up', 'lights_off']);
+        assert.equal(result.touchdownUi.checklistRows.some(x => x.disabled), false);
         assert.doesNotMatch(result.touchdownUi.sideText, /Landing checklist|Approach checklist|Verify each item/);
         assert.equal(result.touchdownUi.restartLabel, 'Restart arrival');
         assert.equal(result.touchdownUi.restartVisible, true);
         assert.match(vacate.ui.sideTitle, new RegExp(`Vacate via ${vacate.exit}`));
-        assert.equal(vacate.ui.checklistHidden, true);
+        assert.equal(vacate.ui.checklistHidden, false);
+        assert.match(vacate.ui.checklistText, /FLAPS UP/);
         assert.match(taxi.ui.sideTitle, new RegExp(`Hold at ${taxi.exit}`));
         assert.match(taxi.ui.sideSub, /Ground|taxi|Hold/);
-        assert.equal(taxi.ui.checklistHidden, true);
-        assert.equal(parked.ui.checklistHidden, true);
+        assert.equal(taxi.ui.checklistHidden, false);
+        assert.equal(parked.ui.checklistHidden, false);
+        assert.match(parked.ui.checklistText, /LANDING LIGHTS OFF/);
         assert.match(parked.ui.sideSub, /Ground|Stand|read back/i);
-        assert.equal(result.finalUi.checklistHidden, true);
+        assert.equal(result.finalUi.checklistHidden, false);
         assert.equal(result.finalUi.sideEyebrow, 'FLIGHT COMPLETE');
         assert.equal(result.finalUi.sideTitle, `Parked · ${taxi.stand}`);
         assert.match(result.finalUi.sideSub, /Welcome to Eindhoven/);
         assert.equal(result.finalUi.caption, `Parked ${taxi.stand}`);
         assert.equal(result.finalUi.restartLabel, 'Restart arrival');
         for (const m of [vacate, taxi, parked]) {
-          assert.equal(m.ui.checklistHidden, true);
+          assert.equal(m.ui.checklistHidden, false);
           assert.doesNotMatch(m.ui.sideText, /Landing checklist|Approach checklist|Verify each item/);
         }
         await page.locator('#landingRestart').click();
@@ -315,6 +329,9 @@ async function startManual(page, star, runway, variant) {
     assert.ok(Math.abs(holdResult.hold.after.distanceM - holdResult.hold.before.distanceM) < 0.05);
     assert.match(holdResult.hold.after.ui.fpTitle, /^HOLD · /);
     assert.match(holdResult.hold.after.ui.sideTitle, /^Hold at /);
+    assert.equal(holdResult.hold.after.ui.checklistHidden, false);
+    assert.deepEqual(holdResult.hold.after.ui.checklistRows.map(x => x.id), ['autobrake_off', 'speedbrake_down', 'flaps_up', 'lights_off']);
+    assert.equal(holdResult.hold.after.ui.checklistRows.some(x => x.disabled), false);
 
     // Landing without acknowledging clearance records a violation but never fakes clearance or dead-ends ground flow.
     await page.goto(url);
@@ -330,7 +347,8 @@ async function startManual(page, star, runway, variant) {
     assert.deepEqual(noClear.log.map(m => m.stage), ['star', 'handoff', 'expect', 'clearance', 'tower', 'landing', 'vacate', 'taxi', 'parked']);
     assert.ok(noClear.log.filter(m => ['vacate', 'taxi', 'parked'].includes(m.stage)).every(m => m.cleared === false));
     assert.match(noClear.touchdownUi.sideSub, /landing clearance not acknowledged/i);
-    assert.equal(noClear.touchdownUi.checklistHidden, true);
+    assert.equal(noClear.touchdownUi.checklistHidden, false);
+    assert.match(noClear.touchdownUi.checklistText, /AUTOBRAKE OFF/);
     assert.doesNotMatch(noClear.touchdownUi.sideText, /Landing checklist|Approach checklist|Verify each item/);
 
     // Go-around reports and receives acknowledgment on the current station, with missed guidance replacing checklist prompts.

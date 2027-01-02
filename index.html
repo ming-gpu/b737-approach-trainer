@@ -506,6 +506,18 @@
                   <polygon id="ndOwnship" points="123,212 132,239 123,234 114,239" fill="#000000" stroke="#f2f2f2" stroke-width="1.35" stroke-linejoin="round"/>
                 </g>
 
+                <!-- Vertical situation display (MAP only, compact overlay band) -->
+                <g id="ndVsd" style="display:none" pointer-events="none">
+                  <rect id="ndVsdBg" x="36" y="252" width="174" height="48" rx="2" fill="#000000" fill-opacity=".74" stroke="#3c4c5c" stroke-width=".7"/>
+                  <text id="ndVsdLabel" x="40" y="260" fill="#38d9f5" font-size="5.2" font-weight="700">VSD</text>
+                  <text id="ndVsdNext" x="206" y="260" fill="#f2f2f2" font-size="5.2" font-weight="700" text-anchor="end"></text>
+                  <line id="ndVsdMcp" x1="48" y1="280" x2="194" y2="280" stroke="#ffb648" stroke-width=".75" stroke-dasharray="3 2"/>
+                  <text id="ndVsdMcpLabel" x="206" y="298" fill="#ffb648" font-size="4.6" font-weight="700" text-anchor="end"></text>
+                  <line id="ndVsdNextTick" x1="194" y1="270" x2="194" y2="290" stroke="#f2f2f2" stroke-width=".7"/>
+                  <polyline id="ndVsdPath" points="" fill="none" stroke="#50ff46" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>
+                  <path id="ndVsdAircraft" d="M2 0 L-4 -3 L-4 3 Z" fill="#f2f2f2" stroke="#000000" stroke-width=".5" transform="translate(50 280)"/>
+                </g>
+
                 <!-- MAP top data block -->
                 <text id="ndGs" x="6" y="11" fill="#f2f2f2" font-size="7.2" font-weight="700">GS 238</text>
                 <text id="ndTas" x="40" y="11" fill="#f2f2f2" font-size="7.2" font-weight="700">TAS 226</text>
@@ -910,9 +922,16 @@
           <div class="ctrl-panel nav-panel" id="navPanel" data-control="nav">
             <span class="screw tl"></span><span class="screw tr"></span>
             <div class="panel-title">NAV <span id="navPanelMode">ILS</span></div>
-                <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="navActive">113.60</span></div>
-                <div class="nav-stby"><span class="nav-tag">STBY</span><span id="navStandby">109.75</span></div>
-                <button class="mini-btn nav-xfer" id="navXfer" type="button" title="Transfer active / standby frequency">XFER <span>⇄</span></button>
+                <div class="nav-rx nav-rx1" aria-label="NAV1 receiver">
+                  <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="navActive">113.60</span></div>
+                  <div class="nav-stby"><span class="nav-tag">STBY</span><span id="navStandby">109.75</span></div>
+                  <button class="mini-btn nav-xfer" id="navXfer" type="button" title="Transfer NAV1 active / standby frequency">XFER <span>⇄</span></button>
+                </div>
+                <div class="nav-rx nav-rx2" aria-label="NAV2 monitor receiver">
+                  <div class="nav-act"><span class="nav-tag">ACT</span><span class="seg-display" id="nav2Active">113.60</span></div>
+                  <div class="nav-stby"><span class="nav-tag">STBY</span><span id="nav2Standby">109.75</span></div>
+                  <button class="mini-btn nav-xfer nav2-xfer" id="nav2Xfer" type="button" title="Transfer NAV2 active / standby frequency">XFER <span>⇄</span></button>
+                </div>
                 <button type="button" class="nav-rnp" id="navRnpStatus" aria-haspopup="dialog" title="Review and verify RNP approach" hidden>
                   <span id="navRnpValue">RNP 0.3</span>
                   <span id="navGpsUpdate">GPS UPDATE ON</span>
@@ -932,6 +951,10 @@
         <button class="flight-action" type="button" id="goAroundBtn" title="Start missed approach · trainer preset (G)" aria-keyshortcuts="G" disabled>TO/GA</button>
         <span id="captionText">Configure the aircraft for landing</span>
         <button class="fp-toggle" id="fpToggle" type="button" aria-expanded="false" hidden>Flight ▾</button>
+      </div>
+
+      <div class="pm-callout" id="pmCallout" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <span class="pm-callout-role">PM</span><span id="pmCalloutText"></span>
       </div>
 
       <div class="flight-panel" id="flightPanel" hidden aria-live="polite">
@@ -995,6 +1018,11 @@
       <div class="side-body" id="sideBody">
         <div class="focus-card" id="focusCard"></div>
         <div class="free-card" id="freeCard" hidden></div>
+        <div class="flow-block" id="flowBlock" hidden>
+          <div class="list-head"><span>FLOW · ACTIONS</span><b id="flowCount">0 / 0</b></div>
+          <ul class="flow-list" id="flowList"></ul>
+          <div class="list-head checklist-head"><span>CHECKLIST · VERIFY</span><b id="checklistCount">0 / 0</b></div>
+        </div>
         <ul class="checklist" id="checklistList"></ul>
         <div class="side-note" id="sideNote">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 17h2v-6h-2v6zm1-15a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm-1-11h2V7h-2v2z"/></svg>

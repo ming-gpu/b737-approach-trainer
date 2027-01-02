@@ -74,3 +74,24 @@ static. They are synthetic voices, not recordings of real controllers or real
 radio traffic. The callsign, airports, frequencies and weather are training
 scenario data. Radio phraseology assets are not affiliated with or endorsed by
 The Boeing Company, Ryanair, LVNL or any air navigation service provider.
+
+Synthetic voice IDs:
+
+| Role | Voice ID |
+| --- | --- |
+| Amsterdam Control | `voice_t3pmp5gqydw8` |
+| Eindhoven Arrival | `voice_sdvcsdf5zt5o` |
+| Eindhoven Tower | `voice_3uflvbvdciap` |
+| Eindhoven Ground | `voice_ywhx4zazisz8` |
+| Pilot | `voice_tjhal8h8yp4a` |
+| PM callouts | `voice_6265797et28b` |
+
+## Synthetic PM callout voices
+
+The pre-rendered PM callout clips under `assets/sounds/pm/` were generated
+offline with Google Gemini 3.8 Flash TTS using the synthetic voice ID
+`voice_6265797et28b`, then high-pass/low-pass filtered, lightly compressed and
+encoded to mono 24 kHz MP3. They are synthetic voices, not recordings of real
+crew members. The trainer plays these offline clips alongside PM callout text
+and does not call a cloud TTS service at runtime. PM callout assets are not
+affiliated with or endorsed by The Boeing Company, Ryanair or any airline.

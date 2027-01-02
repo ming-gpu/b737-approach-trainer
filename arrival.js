@@ -442,7 +442,12 @@ window.ArrivalRadio = (() => {
         paint();
         return true;
       },
-      onReference(ref) { api.reference(ref); paint(); }
+      onReference(ref) { api.reference(ref); paint(); },
+      onForecast(isaDevC) {
+        if (typeof api.setForecast === 'function') api.setForecast(isaDevC);
+        else if (typeof api.reference === 'function') api.reference({ isaDevC });
+        paint();
+      }
     });
     paint();
     dialog.scrollTop = 0;

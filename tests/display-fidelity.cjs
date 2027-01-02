@@ -45,12 +45,35 @@ async function waitFor(p, fn, timeout = 15000, interval = 20) {
     const b = document.getElementById('pitchLadder').getBBox();
     const screenAfter = getComputedStyle(document.getElementById('pfdSvg').closest('.display-screen'), '::after').content;
     const ringRadii = Array.from(document.querySelectorAll('#ndRings circle')).map(c => +c.getAttribute('r'));
-    return { pitchMid: b.x + b.width / 2, pitchW: b.width, pitchH: b.height, screenAfter, ringRadii };
+    const nd = document.getElementById('ndSvg');
+    const vsd = document.getElementById('ndVsd');
+    const pts = (document.getElementById('ndVsdPath').getAttribute('points') || '').trim().split(/\s+/).filter(Boolean)
+      .map(pair => pair.split(',').map(Number));
+    return {
+      pitchMid: b.x + b.width / 2, pitchW: b.width, pitchH: b.height, screenAfter, ringRadii,
+      ndViewBox: nd.getAttribute('viewBox'),
+      vsdVisible: !!vsd && getComputedStyle(vsd).display !== 'none',
+      vsdParts: ['ndVsdBg', 'ndVsdPath', 'ndVsdAircraft', 'ndVsdMcp', 'ndVsdNext'].every(id => !!document.getElementById(id)),
+      vsdPoints: pts,
+      vsdNext: (document.getElementById('ndVsdNext').textContent || '').trim()
+    };
   });
   console.log('geometry:', JSON.stringify(geom));
   if (Math.abs(geom.pitchMid) > 1 || geom.pitchW < 50 || geom.pitchH < 100) fail('pitch ladder not centered/visible');
   if (geom.screenAfter && geom.screenAfter !== 'none' && geom.screenAfter !== 'normal') fail('decorative display scanline overlay still present');
   if (geom.ringRadii.length !== 2 || Math.abs(geom.ringRadii[0] - 56) > 0.5 || Math.abs(geom.ringRadii[1] - 112) > 0.5) fail('ND range ring geometry wrong');
+  if (geom.ndViewBox !== '0 0 246 374') fail('ND viewBox changed: ' + geom.ndViewBox);
+  if (!geom.vsdVisible || !geom.vsdParts) fail('MAP VSD missing/hidden: ' + JSON.stringify(geom));
+  if (geom.vsdPoints.length < 2 || geom.vsdPoints.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) fail('MAP VSD path geometry not finite');
+  if (!geom.vsdNext) fail('MAP VSD next-waypoint label blank');
+
+  // VSD is MAP-only; EFIS APP hides it without changing the AFDS or ring geometry.
+  await p.locator('#ndAppBtn').click();
+  await p.waitForTimeout(40);
+  if (await p.locator('#ndVsd').isVisible()) fail('VSD visible in APP display');
+  await p.locator('#ndMapBtn').click();
+  await p.waitForTimeout(40);
+  if (!await p.locator('#ndVsd').isVisible()) fail('VSD not restored in MAP display');
 
   // FMA structure: three mode columns + separate AFDS status field
   const fma = await p.evaluate(() => ({

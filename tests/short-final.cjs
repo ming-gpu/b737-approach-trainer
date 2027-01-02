@@ -297,7 +297,8 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
   await p.locator('#resetBtn').click();
   await p.waitForTimeout(120);
 
-  /* 5. Single-channel contrast: no FLARE arming/engagement, no successful touchdown. */
+  /* 5. Single-channel / CAT I manual: honest FMA (no dual/FLARE) with automatic
+   *    manual landing assist; touchdown succeeds. */
   await p.locator('#shortFinalBtn').click();
   await p.waitForTimeout(90);
   await p.locator('[data-mcp="cmdB"]').click();
@@ -307,24 +308,36 @@ async function waitFor(p, fn, timeout = 20000, interval = 25) {
   const single = await p.evaluate(() => {
     const t = (id) => (document.getElementById(id)?.textContent || '').trim();
     const fp = document.getElementById('flightPanel');
-    return { fma: [t('fmaAt'), t('fmaRoll'), t('fmaPitch'), t('fmaPitchArmed'), t('fmaAp')], mode: t('fpMode'), flare: fp.dataset.flare };
+    const s = window.__trainerSnapshot();
+    return {
+      fma: [t('fmaAt'), t('fmaRoll'), t('fmaPitch'), t('fmaPitchArmed'), t('fmaAp')],
+      mode: t('fpMode'), flare: fp.dataset.flare, assist: s.landingAssist
+    };
   });
   console.log('single:', JSON.stringify(single));
-  if (single.fma[4] !== 'SINGLE CH') fail('Single channel not annunciated: ' + single.fma.join('|'));
+  if (!/SINGLE CH|NO AUTOLAND/.test(single.fma[4])) fail('Single channel not annunciated honestly: ' + single.fma.join('|'));
+  if (/LAND [23]|FLARE/.test(single.fma[4])) fail('CAT I single channel synthesized dual/autoland status: ' + single.fma[4]);
   if (single.fma[2] !== 'G/S') fail('Single channel left G/S mode');
-  if (single.fma[3] !== '' || single.flare !== 'false' || /FLARE/.test(single.mode)) fail('Single channel armed or displayed FLARE');
+  if (single.fma[3] !== '' || single.flare !== 'false' || /FLARE/.test(single.mode)) fail('CAT I manual synthesized FLARE annunciation');
+  if (!single.assist || single.assist.mode !== 'CAT1_MANUAL' || !single.assist.active) fail('CAT I manual landing assist not active: ' + JSON.stringify(single.assist));
   const tdSingle = await waitFor(p, async () => ['rollout', 'taxi', 'stopped', 'unsafe'].includes(await attr(p, '#flightPanel', 'data-phase')), 15000);
-  if (!tdSingle) fail('Single-channel approach did not reach touchdown');
+  if (!tdSingle) fail('CAT I manual approach did not reach touchdown');
   await p.waitForTimeout(80);
   const singleTd = await p.evaluate(() => {
     const t = (id) => (document.getElementById(id)?.textContent || '').trim();
     const fp = document.getElementById('flightPanel');
-    return { phase: fp.dataset.phase, success: fp.dataset.success, flare: fp.dataset.flare, title: t('fpPhase'), stats: t('fpStats') };
+    const s = window.__trainerSnapshot();
+    return {
+      phase: fp.dataset.phase, success: fp.dataset.success, flare: fp.dataset.flare,
+      title: t('fpPhase'), stats: t('fpStats'),
+      td: s.sim.touchdown ? { success: s.sim.touchdown.success, flareUsed: s.sim.touchdown.flareUsed, cat1Assist: s.sim.touchdown.cat1Assist, reason: s.sim.touchdown.reason } : null
+    };
   });
   console.log('single touchdown:', JSON.stringify(singleTd));
-  if (singleTd.success !== 'false' || singleTd.flare !== 'false') fail('Single channel touchdown reported as flare/success');
-  if (!/FLARE NO/.test(singleTd.stats) || !/NO FLARE/.test(singleTd.stats)) fail('Single channel stats missing NO FLARE: ' + singleTd.stats);
-  if (!/NOT SUCCESSFUL/.test(singleTd.title)) fail('Single channel title not unsuccessful: ' + singleTd.title);
+  if (singleTd.success !== 'true' || singleTd.flare !== 'true') fail('CAT I manual assisted touchdown not successful/flared: ' + JSON.stringify(singleTd));
+  if (!singleTd.td || !singleTd.td.success || !singleTd.td.flareUsed || !singleTd.td.cat1Assist || singleTd.td.reason) fail('CAT I touchdown/assist state wrong: ' + JSON.stringify(singleTd.td));
+  if (/NO FLARE|NOT SUCCESSFUL/.test(singleTd.stats + ' ' + singleTd.title)) fail('CAT I assisted touchdown reported NO FLARE/unsuccessful: ' + singleTd.stats + ' / ' + singleTd.title);
+  if (!/FLARE YES/.test(singleTd.stats)) fail('CAT I touchdown stats missing FLARE YES: ' + singleTd.stats);
 
   /* 6. Gear-up touchdown is detected as unsafe and restart returns to short final. */
   await p.locator('#resetBtn').click();
