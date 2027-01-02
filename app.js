@@ -842,6 +842,16 @@
     if (!sim) return;
     sim.landingAssist = freshLandingAssist();
   }
+  const MANUAL_ASSIST_MODES = new Set(['CAT1_MANUAL', 'MANUAL_TAKEOVER']);
+  function manualAssistActive() {
+    return !!(sim && sim.landingAssist && sim.landingAssist.active &&
+      MANUAL_ASSIST_MODES.has(sim.landingAssist.mode));
+  }
+  function manualTakeoverTargetIas() {
+    const flaps = state ? state.flaps : 30;
+    const base = ACTIVE && ACTIVE.plan ? targetSpeedFor(flaps) : vrefFor(flaps) + 5;
+    return clamp(base, 110, 220);
+  }
 
   const sim = {
     t: 0,
@@ -917,8 +927,7 @@
   function manualControlsVisible() {
     const md = state.mcp.modes;
     const cwsAxis = !!(md.cws || md.rollMode === 'CWS R' || md.pitchMode === 'CWS P');
-    const cat1TakingOver = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
-    if (cat1TakingOver) return false;
+    if (manualAssistActive()) return false;
     return !!(ACTIVE && sim.phase === 'air' &&
       (cwsAxis || (ACTIVE.procedural && !md.cmdA && !md.cmdB)));
   }
@@ -4594,9 +4603,9 @@
     // Manual takeover fallback: the pilot disconnected the A/P on a tuned ILS
     // final with landing configuration set, even if G/S was not captured yet.
     const onIlsFinal = !md.cmdA && !md.cmdB;
-    const finalSegment = sim.ilsAlong > 0 && sim.ilsAlong <= 12 && runwayRa() <= 2000 && runwayRa() > 0;
-    const takeover = !!(sim.landingAssist && (sim.landingAssist.pendingDisconnect ||
-      (sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active)));
+    const continuing = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
+    const finalSegment = continuing || (sim.ilsAlong > 0 && sim.ilsAlong <= 12 && runwayRa() <= 2000 && runwayRa() > 0);
+    const takeover = !!(sim.landingAssist && (sim.landingAssist.pendingDisconnect || continuing));
     return !!(onIlsFinal && finalSegment && takeover);
   }
 
@@ -4606,16 +4615,28 @@
       (md.flareArmed || md.flareEngaged || md.rolloutArmed || md.rolloutActive));
   }
 
+  function manualTakeoverEligible(md = state.mcp.modes) {
+    if (!ACTIVE || !(ACTIVE.hasLoc || ACTIVE.isRnp)) return false;
+    if (sim.phase !== 'air' || sim.onGround || sim.missed || sim.visualAssist) return false;
+    if (md.cmdA || md.cmdB || md.cws) return false;
+    if (state.mcp.at) return false;
+    if (!CHECKS.gear(state) || !landingFlapsSet()) return false;
+    const continuing = !!(sim.landingAssist && sim.landingAssist.mode === 'MANUAL_TAKEOVER' && sim.landingAssist.active);
+    const finalSegment = continuing || (sim.ilsAlong > 0 && sim.ilsAlong <= 12 && runwayRa() <= 3000 && runwayRa() > 0);
+    if (!finalSegment) return false;
+    return !!(sim.landingAssist && (sim.landingAssist.pendingDisconnect || continuing));
+  }
+
   function updateLandingAssist() {
     if (!sim.landingAssist) sim.landingAssist = freshLandingAssist();
     const assist = sim.landingAssist;
     const md = state.mcp.modes;
     if (sim.phase !== 'air' || sim.onGround || sim.missed) {
-      if (assist.mode === 'CAT1_MANUAL' && sim.phase === 'air') clearLandingAssist();
+      if (manualAssistActive() && sim.phase === 'air') clearLandingAssist();
       return;
     }
     if (sim.visualAssist) {
-      if (assist.mode === 'CAT1_MANUAL') clearLandingAssist();
+      if (manualAssistActive()) clearLandingAssist();
       return;
     }
     if (dualAutolandGuidanceActive(md)) {
@@ -4630,34 +4651,44 @@
     }
     if (md.flareEngaged) pmModeCallout('flare', 'FLARE.', 'state');
     if (state.mcp.at && md.atMode === 'RETARD') pmModeCallout('retard', 'RETARD', 'state');
-    const eligible = cat1AssistEligible(md);
+    const cat1 = cat1AssistEligible(md);
+    const takeover = !cat1 && manualTakeoverEligible(md);
+    const eligible = cat1 || takeover;
     assist.eligible = eligible;
     if (!eligible) {
-      if (assist.active || assist.mode === 'CAT1_MANUAL') {
+      if (assist.active || MANUAL_ASSIST_MODES.has(assist.mode)) {
         const pending = !!assist.pendingDisconnect;
         Object.assign(assist, freshLandingAssist());
         assist.pendingDisconnect = pending;
       }
       return;
     }
-    if (!assist.active) {
+    const wantedMode = cat1 ? 'CAT1_MANUAL' : 'MANUAL_TAKEOVER';
+    if (!assist.active || !MANUAL_ASSIST_MODES.has(assist.mode)) {
       const pending = !!assist.pendingDisconnect;
       Object.assign(assist, freshLandingAssist());
       assist.active = true;
-      assist.mode = 'CAT1_MANUAL';
+      assist.mode = wantedMode;
       assist.source = pending ? 'ap-disconnected' : ((md.cmdA || md.cmdB) ? 'single-channel' : 'manual');
-      pmModeCallout('cat1-assist-engage', 'CAT I manual landing — glide path and flare assist active.', 'state');
+      if (wantedMode === 'CAT1_MANUAL') {
+        pmModeCallout('cat1-assist-engage', 'CAT I manual landing — glide path and flare assist active.', 'state');
+      } else {
+        pmModeCallout('manual-takeover-engage', `Manual takeover — flying the ${ACTIVE.short || 'approach'} to landing.`, 'state', { audio: null });
+        toast(`<b>Manual takeover</b> — flying the ${ACTIVE.short || 'approach'} to landing.`, 'info', 3200);
+      }
     }
     const ra = runwayRa();
     if (!assist.flare && ra <= 50 && ra > 0) {
       assist.flare = true;
       assist.flareEntryVs = Math.max(350, Math.abs(sim.vs || 700));
-      pmModeCallout('cat1-flare-assist', 'CAT I flare assist — 50 feet.', 'state');
+      if (assist.mode === 'CAT1_MANUAL') pmModeCallout('cat1-flare-assist', 'CAT I flare assist — 50 feet.', 'state');
+      else pmModeCallout('manual-takeover-flare', 'Manual takeover — flare at 50 feet.', 'state', { audio: null });
     }
-    if (assist.flare && state.mcp.at && md.atMode === 'MCP SPD' && ra <= 27) {
-      md.atMode = 'RETARD';
+    if (assist.flare && ra <= 27 && !assist.retard) {
       assist.retard = true;
-      pmModeCallout('cat1-retard-assist', 'RETARD', 'state');
+      if (state.mcp.at && (md.atMode === 'MCP SPD' || md.atMode === 'FMC SPD' || md.atMode === 'RETARD')) md.atMode = 'RETARD';
+      if (assist.mode === 'CAT1_MANUAL') pmModeCallout('cat1-retard-assist', 'RETARD', 'state');
+      else pmModeCallout('manual-takeover-retard', 'Manual takeover — retard.', 'state', { audio: null });
     }
   }
 
@@ -4689,8 +4720,9 @@
     const onRunway = withinLateral && withinLong;
     const flapsOk = landingFlapsSet();
     const manualFlare = !!(ACTIVE.procedural && sim.manualFlare);
+    const assistActive = manualAssistActive();
     const cat1Assist = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
-    const assistFlare = !!(cat1Assist && sim.landingAssist.flare);
+    const assistFlare = !!(assistActive && sim.landingAssist.flare);
     const flareUsed = (sim.flareUsed && md.flareEngaged && flapsOk) || manualFlare || assistFlare;
     const flareRequired = ACTIVE.isIls;
     const hard = tdVs < -600;
@@ -4714,6 +4746,7 @@
       flareUsed,
       manualFlare,
       cat1Assist,
+      manualTakeover: assistActive,
       hard,
       success: reason === null,
       reason,
@@ -4776,9 +4809,8 @@
     } else {
       clearModesAfterTouchdown();
     }
-    if (!reason && cat1Assist) {
+    if (!reason && assistActive) {
       sim.landingAssist.active = true;
-      sim.landingAssist.mode = 'CAT1_MANUAL';
       sim.landingAssist.rollout = true;
     } else if (dualAutoland) {
       sim.landingAssist = Object.assign(freshLandingAssist(), { mode: 'DUAL_AUTOLAND', rollout: true });
@@ -4875,9 +4907,8 @@
     }
     // ROLLOUT guidance and the CAT I manual rollout assist track the localizer
     // centreline with rudder/nosewheel steering.
-    const cat1Rollout = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' &&
-      sim.landingAssist.active && sim.landingAssist.rollout);
-    if ((md.rolloutActive && (md.cmdA || md.cmdB) && !md.cws) || cat1Rollout) {
+    const manualRollout = !!(manualAssistActive() && sim.landingAssist.rollout);
+    if ((md.rolloutActive && (md.cmdA || md.cmdB) && !md.cws) || manualRollout) {
       sim.runwayCrossNm *= Math.max(0, 1 - 2.5 * s);
       if (Math.abs(sim.runwayCrossNm) < 1e-6) sim.runwayCrossNm = 0;
     }
@@ -5136,7 +5167,7 @@
       md.atMode = 'RETARD';
     }
     updateLandingAssist();
-    const assistActive = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
+    const assistActive = manualAssistActive();
 
     const apCmd = md.cmdA || md.cmdB;
     const cws = !!md.cws;
@@ -5232,8 +5263,9 @@
     } else {
       cmdBank = Math.abs(sim.roll) <= 6 && !cwsRollHeadingHoldInhibited(md) ? 0 : sim.roll;
     }
-    // CAT I manual landing assist: track LOC/G/S, flare below 50 ft and command
-    // RETARD near 27 ft without synthesizing dual/autoland FMA annunciations.
+    // Manual takeover assist (CAT I ILS or generic A/P + A/T off): fly the
+    // runway course and path, flare below 50 ft and retard near 27 ft without
+    // synthesizing dual/autoland FMA annunciations.
     if (assistActive) {
       hasRoll = true;
       hasPitch = true;
@@ -5275,7 +5307,12 @@
     const idleN1 = idleN1ForConfig();
     const n1Need = requiredN1(sim.ias, sim.vs, sim.alt);
     let n1Cmd;
-    if (!m.at) {
+    if (assistActive && !m.at) {
+      // Pilot disconnected A/T: the takeover flies approach thrust manually.
+      const targetIas = manualTakeoverTargetIas();
+      n1Cmd = sim.landingAssist.retard ? idleN1 : n1Need + (targetIas - sim.ias) * 2.0;
+      md.atMode = '';
+    } else if (!m.at) {
       n1Cmd = sim.manualN1;
       md.atMode = '';
     } else {
@@ -6556,6 +6593,7 @@
     else if (sim.phase === 'unsafe') title = 'UNSAFE TOUCHDOWN';
     const dual = isDualCmd(md);
     const cat1AssistOn = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
+    const takeoverOn = !!(sim.landingAssist && sim.landingAssist.mode === 'MANUAL_TAKEOVER' && sim.landingAssist.active);
     let mode = md.cmdA || md.cmdB ? (ACTIVE.isIls ? (dual ? 'DUAL CMD' : 'SINGLE CH') : ACTIVE.kindLabel + ' · AP') : 'MANUAL';
     if (sim.phase === 'air') {
       if (md.flareEngaged) mode += ' · FLARE';
@@ -6563,6 +6601,9 @@
       else if (md.flareArmed) mode += ' · FLARE ARM';
       if (cat1AssistOn) {
         mode = (md.cmdA || md.cmdB ? 'SINGLE CH' : 'MANUAL') + ' · CAT I ASSIST';
+        if (sim.landingAssist.retard || md.atMode === 'RETARD') mode += ' · RETARD';
+      } else if (takeoverOn) {
+        mode = `MANUAL · TAKEOVER · ${ACTIVE.short || 'APP'}`;
         if (sim.landingAssist.retard || md.atMode === 'RETARD') mode += ' · RETARD';
       }
     } else if (sim.phase === 'taxi' && taxi) {
@@ -9082,12 +9123,18 @@
       if (!sim.landingAssist) sim.landingAssist = freshLandingAssist();
       sim.landingAssist.pendingDisconnect = true;
       updateLandingAssist();
-      const assistActive = !!(sim.landingAssist && sim.landingAssist.mode === 'CAT1_MANUAL' && sim.landingAssist.active);
+      const assistActive = manualAssistActive();
+      const assistMode = sim.landingAssist ? sim.landingAssist.mode : null;
       pmWarningCallout('ap-disconnect',
-        assistActive ? 'Autopilot disconnected — CAT I manual landing, assist active.' :
+        assistMode === 'CAT1_MANUAL' ? 'Autopilot disconnected — CAT I manual landing, assist active.' :
+          assistMode === 'MANUAL_TAKEOVER' ? `Autopilot disconnected — manual takeover flying the ${ACTIVE.short || 'approach'}.` :
           (state.fd.capt ? 'Autopilot disconnected — flight director guidance remains.' : 'Autopilot disconnected — flight director off.'),
-        'ap-disconnect', { audio: assistActive ? 'ap-disconnect-cat1' : 'ap-disconnect' });
-      if (assistActive) toast('<b>Manual takeover</b> — CAT I assist is flying LOC/G/S, flare and rollout.', 'info', 3200);
+        'ap-disconnect', { audio: assistMode === 'CAT1_MANUAL' ? 'ap-disconnect-cat1' : 'ap-disconnect' });
+      if (assistActive) {
+        toast(assistMode === 'CAT1_MANUAL'
+          ? '<b>Manual takeover</b> — CAT I assist is flying LOC/G/S, flare and rollout.'
+          : `<b>Manual takeover</b> — flying the ${ACTIVE.short || 'approach'} to landing.`, 'info', 3200);
+      }
     }
     if (!isVnavMode(md.pitchMode)) state.mcp.spdIntv = false;
     syncFlareValidity(md);
@@ -9548,8 +9595,8 @@
         md.atMode = 'ARM';
       }
       sound.click();
-      renderMCP();
-      renderDisplays();
+      updateLandingAssist();
+      renderAll();
     };
     dom.mcpPanel.addEventListener('click', (e) => {
       const btn = e.target.closest('button');

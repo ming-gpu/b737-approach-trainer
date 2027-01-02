@@ -12,9 +12,9 @@ const base = pathToFileURL(path.join(root, 'index.html')).href;
 
 function exposeHook() {
   window.__cf = {
-    setupProceduralFinal() {
-      const weather = EHEHApproaches.exerciseWeather('21', 'ILSX', 'clear');
-      const s = EHEHApproaches.buildScenario({ runway: '21', variant: 'ILSX', weather });
+    setupProceduralFinal(variant = 'ILSX') {
+      const weather = EHEHApproaches.exerciseWeather('21', variant, 'clear');
+      const s = EHEHApproaches.buildScenario({ runway: '21', variant, weather });
       installScenario({ ...s, procedural: true });
       resetRun(true);
       startShortFinal();
@@ -172,6 +172,83 @@ function exposeHook() {
       assert.ok(st.sim.touchdown, 'manual takeover did not reach touchdown');
       assert.equal(st.sim.touchdown.success, true);
       assert.equal(st.sim.touchdown.cat1Assist, true);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+
+    // 3b. Generic A/P + A/T-off manual takeover on RNP, RNP LNAV and LOC.
+    for (const variant of ['RNP', 'LNAV', 'LOCX']) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on('pageerror', e => errors.push(e.message));
+      await p.route('**/app.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: app.replace('  init();', () => `  init(); (${exposeHook.toString()})();`)
+      }));
+      await p.goto(base);
+      await p.waitForTimeout(60);
+      await p.evaluate(v => window.__cf.setupProceduralFinal(v), variant);
+      let st = await p.evaluate(() => window.__cf.snap());
+      assert.equal(st.state.mcp.at, true);
+      // A/T first, then A/P: takeover engages on disconnect.
+      await p.locator('#mcpAt').click();
+      await p.waitForTimeout(40);
+      st = await p.evaluate(() => window.__cf.snap());
+      assert.equal(st.state.mcp.at, false);
+      assert.equal(st.assist.active, false, variant + ' engaged before A/P disconnect');
+      await p.locator('[data-mcp="cmdA"]').click();
+      await p.waitForTimeout(40);
+      st = await p.evaluate(() => window.__cf.snap());
+      assert.equal(st.state.mcp.modes.cmdA, false);
+      assert.equal(st.assist.mode, 'MANUAL_TAKEOVER', variant + ' takeover mode: ' + st.assist.mode);
+      assert.equal(st.assist.active, true, variant + ' takeover inactive');
+      assert.equal(await p.locator('#flightControls').evaluate(el => el.hidden), true, variant + ' manual pad should stay hidden during takeover');
+      await p.evaluate(() => window.__cf.tick(2));
+      assert.match(await p.locator('#fpMode').textContent(), /MANUAL · TAKEOVER/, variant + ' panel mode missing takeover');
+      const alt0 = st.sim.alt;
+      await p.evaluate(() => window.__cf.tick(20));
+      st = await p.evaluate(() => window.__cf.snap());
+      assert.ok(st.sim.alt < alt0 - 5, variant + ' takeover did not continue descent');
+      let steps = 0;
+      while (!st.sim.touchdown && steps++ < 1200) {
+        await p.evaluate(() => window.__cf.tick(2));
+        st = await p.evaluate(() => window.__cf.snap());
+      }
+      assert.ok(st.sim.touchdown, variant + ' takeover did not reach touchdown');
+      assert.equal(st.sim.touchdown.success, true, variant + ' touchdown unsuccessful: ' + JSON.stringify(st.sim.touchdown));
+      assert.equal(st.sim.touchdown.manualTakeover, true, variant + ' touchdown not marked manual takeover');
+      assert.equal(st.sim.touchdown.cat1Assist, false, variant + ' wrongly labelled CAT I');
+      assert.equal(st.sim.touchdown.flareUsed, true, variant + ' takeover flare not used');
+      assert.deepEqual(errors, [], variant + ' errors');
+      await ctx.close();
+    }
+
+    // 3c. Order check: disconnect A/P first (A/T still on), then A/T off.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on('pageerror', e => errors.push(e.message));
+      await p.route('**/app.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: app.replace('  init();', () => `  init(); (${exposeHook.toString()})();`)
+      }));
+      await p.goto(base);
+      await p.waitForTimeout(60);
+      await p.evaluate(() => window.__cf.setupProceduralFinal('RNP'));
+      await p.locator('[data-mcp="cmdA"]').click();
+      await p.waitForTimeout(40);
+      let st = await p.evaluate(() => window.__cf.snap());
+      assert.equal(st.state.mcp.modes.cmdA, false);
+      assert.equal(st.state.mcp.at, true);
+      assert.equal(st.assist.active, false, 'RNP takeover must wait for A/T disconnect');
+      await p.locator('#mcpAt').click();
+      await p.waitForTimeout(40);
+      st = await p.evaluate(() => window.__cf.snap());
+      assert.equal(st.state.mcp.at, false);
+      assert.equal(st.assist.mode, 'MANUAL_TAKEOVER');
+      assert.equal(st.assist.active, true);
       assert.deepEqual(errors, []);
       await ctx.close();
     }
